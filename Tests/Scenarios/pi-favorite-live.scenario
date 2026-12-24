@@ -1,0 +1,30 @@
+# promise: #801
+# A ⌘-click on a Favorite separates its page, as in Arc 1.174.2 (measured 25 Nov 2026): the page moves to a new
+# Today tab at the top, left in the background, and the Favorite stays shown, back on its pinned page if it was
+# away. At home too, the page gets a Today tab of its own. The clicks go through the event queue to the tile with ⌘
+# held (mods=1048576), as the pointer's would; the pages say where they are.
+budget rss=750 stalls50=18
+seed settings.json {"hasSeenImportPrompt": true, "toolbarDefaultMigrated": true, "showToolbar": false}
+cra://debug?windowSize=1280x800
+cra://open?url=${PAGE}?n=home
+expect-log loaded 127\.0\.0\.1 \(HTTP 200\)
+cra://action/favoriteTab
+wait 1
+cra://debug?cdp=Page.navigate&params={"url":"${PAGE}?n=away"}
+wait 1.5
+cra://debug?cdp=Runtime.evaluate&params={"expression":"'at=' + location.search"}
+expect-log "value":"at=\?n=away"
+
+# Verify an address alone is insufficient to pass this check. All markers are transient.
+cra://debug?cdp=Runtime.evaluate&params={"expression":"(()=>{let f=document.createElement('textarea');f.id='piDraft';f.value='unsaved';document.body.prepend(f);document.body.style.height='4000px';scrollTo(0,350);window.piMarker='live';sessionStorage.setItem('test','kept');history.pushState({},'','?n=awaystep');return 'marked='+location.search})()"}
+expect-log "value":"marked=[?]n=awaystep"
+until-log cra://debug?cdp=Runtime.evaluate&params={"expression":"scrollY"} "value":350
+cra://debug?clickAt=40,105&mods=1048576
+expect-log favorite separated: page to a new Today tab at the top, favorite back on its pinned page
+until-log cra://debug?todayOrder=moved today order moved: [^ |]*[?]n=awaystep( |$)
+until-log cra://debug?cdp=Runtime.evaluate&params={"expression":"'home='+location.search+'|'+typeof(window.piMarker)"} "value":"home=[?]n=home\|undefined"
+cra://debug?selectTab=awaystep
+until-log cra://debug?cdp=Runtime.evaluate&params={"expression":"[window.piMarker,sessionStorage.getItem('test'),document.getElementById('piDraft')?.value,scrollY,location.search,history.length].join('|')"} "value":"live\|kept\|unsaved\|350\|[?]n=awaystep\|3"
+reject-log GET /page\.html\?n=awaystep
+cra://debug?checkStore=1
+reject-log fault:

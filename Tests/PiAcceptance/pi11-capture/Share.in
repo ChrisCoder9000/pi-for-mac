@@ -1,0 +1,106 @@
+private extension CaptureOverlayTests {
+    @MainActor static func checkPicker(_ fixtures: Fixture, overlay: CaptureOverlay, panel: NSWindow, copied: Data) {
+        func findShare(_ view:NSView) -> NSButton? {
+            if view.identifier?.rawValue == "pi.capture.share" { return view as? NSButton }
+            for child in view.subviews { if let button = findShare(child) { return button } }
+            return nil
+        }
+        let current = RecordingPicker.shown
+        let choices = RecordingPicker.choices
+        let messages = FixtureService.attempts
+        let host = panel.contentView!
+        let button = findShare(host)!
+        let rect = host.convert(button.bounds, from:button)
+        expect(button.accessibilityLabel() == "Share..." && host.bounds.intersects(rect), "accessible Share button visible in capture")
+        expect(host.hitTest(host.convert(NSPoint(x:rect.midX,y:rect.midY),to:host.superview)) === button,
+               "pointer reaches the share button")
+        let currentRows = overlay.debugMenu(typed:"",run:nil)
+        expect(currentRows.contains("Saved to Library|Copy|Save...|Send via iMessage...|—|Edit|Retake|—|New Easel"),
+               "ordinary rows stay in their original order")
+        let result = overlay.debugMenu(typed:"sHaRe",run:nil)
+        expect(result.contains("rows=Share..."), "Share appears on a mixed-case search")
+        spin(timeout:0.1) { false }
+        expect(RecordingPicker.shown == current && RecordingPicker.choices == choices, "typing does not present or send")
+        let clipboard = NSBitmapImageRep(data:copied)!
+        func inspect() {
+            guard let picker = RecordingPicker.current, let image = picker.items.first as? NSImage,
+                  let bitmap = image.representations.first as? NSBitmapImageRep else {
+                fatalError("missing in-memory image")
+            }
+            expect(picker.items.count == 1 && image.isValid, "only one image, no URL or metadata items")
+            expect(bitmap.pixelsWide == clipboard.pixelsWide && bitmap.pixelsHigh == clipboard.pixelsHigh,
+                   "only selected pixels are shared")
+            let pixels = bitmap.representation(using:.png,properties:[:])
+            expect(pixels != nil && pixels == clipboard.representation(using:.png,properties:[:]),
+                   "re-encoded pixels match the selected clipboard image")
+            expect(picker.host === host && picker.anchor == rect, "picker points at the originating button")
+            expect(overlay.isAway && overlay.isOpen && RecordingPicker.shown > current, "picker owns focus")
+        }
+        func returned() {
+            spin { !overlay.isAway && panel.firstResponder is NSTextView }
+            expect(overlay.isOpen && !overlay.isAway && panel.firstResponder is NSTextView,
+                   "capture regained keyboard focus")
+            expect(RecordingPicker.current == nil, "picker and its payload released")
+        }
+        let before = fixtures.peek.toasts.count
+        panel.sendEvent(key("\r",code:36,in:panel))
+        spin { RecordingPicker.current != nil }
+        inspect()
+        expect(RecordingPicker.shown == current + 1 && RecordingPicker.choices == choices,
+               "Return opened only the picker")
+        overlay.shareImage(copied) { fatalError("duplicate invocation") }
+        expect(RecordingPicker.shown == current + 1, "duplicate invocation ignored while picker visible")
+        RecordingPicker.current!.cancel()
+        returned()
+        expect(fixtures.peek.toasts.count == before && RecordingPicker.choices == choices,
+               "dismissing the picker caused no error and never activated a service")
+        _ = overlay.debugMenu(typed:"",run:nil)
+        for action in ["cancel", "success", "failure"] {
+            button.performClick(nil)
+            inspect()
+            let prior = fixtures.peek.toasts.count
+            RecordingPicker.current!.select(success:action == "success",cancel:action == "cancel")
+            returned()
+            expect(fixtures.peek.toasts.count == prior + (action == "failure" ? 1 : 0),
+                   "one error only on actual service failure")
+        }
+        expect(fixtures.peek.toasts.last == "Failed to Share Capture", "share failure is visible")
+        expect(RecordingPicker.choices == choices + 3 && FixtureService.attempts == messages,
+               "selecting a service never invokes the separate Messages shortcut")
+        expect(fixtures.main.copiedCaptures == [copied], "picker did not modify the copied capture")
+        let invalid = CaptureImagePicker()
+        var replies = [Bool]()
+        invalid.present(Data("no image".utf8),over:panel) { replies.append($0) }
+        expect(replies == [false] && RecordingPicker.current == nil, "invalid image aborts before opening a picker")
+        let first = CaptureImagePicker()
+        let second = CaptureImagePicker()
+        var repliesBySession = [String]()
+        first.present(copied,over:panel) { ok in repliesBySession.append(ok ? "A" : "A-failed") }
+        let firstView = { [weak picker = RecordingPicker.current] in picker }
+        second.present(copied,over:panel) { ok in repliesBySession.append(ok ? "B" : "B-failed") }
+        expect(firstView() != nil && firstView() !== RecordingPicker.current, "independent sessions")
+        firstView()?.cancel()
+        expect(repliesBySession == ["A"] && firstView() == nil && RecordingPicker.current != nil,
+               "cancelling one picker released only its own session")
+        RecordingPicker.current?.select(success:false)
+        expect(repliesBySession == ["A","B-failed"] && RecordingPicker.current == nil, "independent second result")
+        print("PASS C10 explicit Share, cancellation, service success or error, keyboard return and release")
+    }
+
+    @MainActor static func checkPickerClosed(_ fixtures:Fixture, overlay:CaptureOverlay) {
+        let closes = RecordingPicker.closes
+        let choices = RecordingPicker.choices
+        _ = overlay.debugMenu(typed:"share",run:"Share...")
+        spin { RecordingPicker.current != nil }
+        expect(overlay.isAway && overlay.isOpen, "picker on screen before capture closed")
+        let stale = RecordingPicker.current?.delegate
+        let notifications = fixtures.peek.toasts.count
+        overlay.close()
+        stale?.sharingService(RecordingService(),didFailToShareItems:[],error:CocoaError(.fileWriteNoPermission))
+        spin { !overlay.isAway }
+        expect(fixtures.peek.toasts.count == notifications, "late error never reaches a closed capture")
+        expect(RecordingPicker.current == nil && RecordingPicker.closes == closes+1, "closing capture dismisses the picker once")
+        expect(RecordingPicker.choices == choices && !overlay.isAway && !overlay.isOpen,
+               "closing capture cannot send or restore a closed overlay")
+    }
+}

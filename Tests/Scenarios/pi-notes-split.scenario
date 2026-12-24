@@ -1,0 +1,14 @@
+# A local fixture keeps its web runtime beside the new native note.
+# The same harmless devtools read must work only on the fixture.
+home
+budget rss=900 stalls50=30
+pace 0.4
+cra://debug?windowSize=1200x800
+cra://open?url=${PAGE}?n=notes-fixture
+expect-log loaded 127\.0\.0\.1 \(HTTP 200\)
+cra://action/piNewNoteSplit
+until-log cra://debug?split=note-side split note-side: panes=\S+n=notes-fixture \| pinote:///[0-9a-f-]{36} selected=pinote:///[0-9a-f-]{36} downloads=0$
+until-log cra://debug?splitPanes=note-check&eval=location.search split pane note-check 1: pinote:///[0-9a-f-]{36} → error: Notes are local documents$
+expect-log split pane note-check 0: .*n=notes-fixture → .*"value":"\?n=notes-fixture"
+cra://action/previousSplitPane
+until-log cra://debug?split=page-side split page-side: panes=\S+n=notes-fixture \| pinote:///[0-9a-f-]{36} selected=\S+n=notes-fixture downloads=0$

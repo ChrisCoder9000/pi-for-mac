@@ -1,0 +1,30 @@
+# Synthetic request only. Provider selection and sending are deliberately absent.
+home
+budget rss=1000 stalls50=35
+seed settings.json {"searchSuggestions":false,"hasSeenImportPrompt":true,"toolbarDefaultMigrated":true}
+cra://open?url=${PAGE}?n=pi-review
+expect-log loaded 127\.0\.0\.1 \(HTTP 200\)
+wait 1
+cra://commandbar?query=Ask%20Pi%20dry%20run
+wait 1
+cra://debug?commandBarTarget=before
+expect-log command bar target before: piQuestion Ask Pi dry run preview=-$
+cra://debug?commandBarRows=question
+expect-log command bar rows question: open=1 mode=newTab selected=0 other:Ask Pi… completion=-$
+cra://dismiss
+wait 1
+cra://debug?browserWindows=cancel
+expect-log browser windows cancel: kind=normal listed=1 tabs=1 open=1 commandBar=0 pages=1$
+cra://commandbar?query=ask%20pi%20revised%20question
+wait 1
+cra://debug?commandBarTarget=revised
+expect-log command bar target revised: piQuestion ask pi revised question preview=-$
+cra://debug?commandBarReturn=review
+expect-log command bar return review: pressed$
+wait 1
+cra://debug?appWindows=review
+expect-log app window review: NSWindow 620x[0-9]+ at
+cra://debug?browserWindows=review
+expect-log browser windows review: kind=normal listed=1 tabs=1 open=1 commandBar=0 pages=1$
+cra://debug?cdp=Runtime.evaluate&params={"expression":"location.search","returnByValue":true}
+expect-log "value":"\?n=pi-review"

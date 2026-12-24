@@ -1,0 +1,86 @@
+# A plain same-host click stays in the Favorite. A regular link to the second
+# loopback host opens a Peek when the browser is flush with the right edge.
+home
+budget rss=1100 stalls50=40
+seed settings.json {"hasSeenImportPrompt":true,"toolbarDefaultMigrated":true,"showToolbar":false,"peekInEveryTab":false,"peekLinksToOtherSites":true}
+cra://debug?windowSize=640x420
+cra://debug?sidebarWidth=211
+cra://debug?windowAtEdge=right
+expect-log window at the screen's right:
+cra://open?url=${PAGE}?n=home
+expect-log loaded 127\.0\.0\.1 \(HTTP 200\)
+cra://action/favoriteTab
+wait 1
+cra://debug?cdp=Runtime.evaluate&params={"expression":"(()=>{const a=document.createElement('a');a.textContent='same';a.href='/page.html?n=local';a.style='position:fixed;inset:0;display:block;z-index:50000';document.body.appendChild(a);return 'sameReady'})()"}
+expect-log "value":"sameReady"
+cra://debug?cdp=Input.dispatchMouseEvent&params={"type":"mousePressed","x":60,"y":50,"button":"left","buttons":1,"clickCount":1}
+cra://debug?cdp=Input.dispatchMouseEvent&params={"type":"mouseReleased","x":60,"y":50,"button":"left","buttons":0,"clickCount":1}
+expect-log GET /page\.html\?n=local
+until-log cra://debug?cdp=Runtime.evaluate&params={"expression":"location.search"} "value":"\?n=local"
+reject-log peek: from
+cra://debug?cdp=Runtime.evaluate&params={"expression":"(()=>{const a=document.createElement('a');a.textContent='other';a.href='${WEBKIT}/page.html?n=away';a.style='position:fixed;inset:0;display:block;z-index:50000';document.body.appendChild(a);scrollTo(0,273);window.favoriteMarker='retained';return 'awayReady'})()"}
+expect-log "value":"awayReady"
+cra://debug?cdp=Input.dispatchMouseEvent&params={"type":"mousePressed","x":60,"y":50,"button":"left","buttons":1,"clickCount":1}
+cra://debug?cdp=Input.dispatchMouseEvent&params={"type":"mouseReleased","x":60,"y":50,"button":"left","buttons":0,"clickCount":1}
+expect-log peek: from
+until-log cra://debug?peeks=first peeks first: shown http://localhost:[0-9]+/page\.html\?n=away$
+wait 1
+cra://debug?windowState=right
+expect-log window state right: main0 .*sidebar=left edge=left w=211
+cra://debug?peekButtons=edge
+expect-log peek buttons edge: close,expand,addToSplit$
+cra://debug?peekShown=edge
+expect-log peek shown edge: veiled=1 alpha=0\.30 inset=9\.0,9\.0 holes=0
+cra://debug?peekShadow=edge
+expect-log peek shadow edge: system=0 drawn=343x396 off the card by -?0[.]0,-?0[.]0
+cra://debug?peekCatcher=edge
+expect-log peek catcher edge: sidebar=clear
+cra://debug?windowAtEdge=left
+wait 1
+cra://debug?windowState=left
+cra://debug?peekButtons=left
+expect-log peek buttons left: close,expand,addToSplit$
+cra://debug?peekShown=left
+expect-log peek shown left: veiled=1 alpha=0\.30 inset=9\.0,9\.0 holes=0
+# Return to the right edge before pressing the close control.
+cra://debug?windowAtEdge=right
+wait 1
+cra://debug?clickAt=620,35
+until-log cra://debug?peekShown=closed peek shown closed: veiled=0 alpha=1\.00 inset=0\.0,0\.0
+cra://debug?cdp=Runtime.evaluate&params={"expression":"[location.hostname,location.search,scrollY,window.favoriteMarker].join(':')"}
+expect-log "value":"127\.0\.0\.1:\?n=local:273:retained"
+reject-log fault:
+
+# Reopen the link and press Add to Split. Check pane order and which tab survives.
+cra://debug?cdp=Input.dispatchMouseEvent&params={"type":"mousePressed","x":60,"y":50,"button":"left","buttons":1,"clickCount":1}
+cra://debug?cdp=Input.dispatchMouseEvent&params={"type":"mouseReleased","x":60,"y":50,"button":"left","buttons":0,"clickCount":1}
+until-log cra://debug?peeks=second peeks second: shown http://localhost:[0-9]+/page\.html\?n=away$
+wait 1
+cra://debug?clickAt=620,122
+wait 2
+cra://debug?split=paired
+expect-log split paired: panes=http://127\.0\.0\.1:[0-9]+/page\.html\?n=local \| http://localhost:[0-9]+/page\.html\?n=away selected=\S+n=away
+cra://debug?peeks=afterPair
+expect-log peeks afterPair: none$
+cra://debug?todayOrder=pair
+expect-log today order pair: \[\S+n=local \+ \S+n=away\]$
+cra://action/closeSplitPane
+wait 1
+cra://debug?split=afterClose
+expect-log split afterClose: panes=none selected=\S+n=local
+# A fresh Favorite also sends new-window links to Peek. Press Expand at this width.
+cra://open?url=${PAGE}?n=other
+expect-log GET /page\.html\?n=other
+wait 1
+cra://action/favoriteTab
+wait 1
+cra://debug?cdp=Runtime.evaluate&params={"expression":"String(!!window.open('${WEBKIT}/page.html?n=expand'))","userGesture":true}
+until-log cra://debug?peeks=third peeks third: shown http://localhost:[0-9]+/page\.html\?n=expand$
+wait 1
+cra://debug?clickAt=620,79
+wait 1.5
+cra://debug?peeks=expanded
+expect-log peeks expanded: none$
+cra://debug?todayOrder=expanded
+expect-log today order expanded: \S+n=expand \| \S+n=local$
+reject-log fault:

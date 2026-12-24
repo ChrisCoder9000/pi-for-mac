@@ -1,0 +1,41 @@
+@main @MainActor private enum Probe {
+    static func main() {
+        _ = NSApplication.shared
+        NSApp.setActivationPolicy(.prohibited)
+        precondition(ProcessInfo.processInfo.environment["PI_DATA_DIR"]?.contains("/pi-shortcut-tests.") == true)
+        let registry = KeyBindingRegistry()
+        let panel = NSPanel(contentRect: NSRect(x:0,y:0,width:300,height:50), styleMask:[.titled], backing:.buffered,defer:false)
+        let bar = FindBarView(frame:panel.contentView!.bounds)
+        panel.contentView!.addSubview(bar)
+        bar.field.frame=bar.bounds
+        bar.addSubview(bar.field)
+        bar.field.stringValue="PiMarker"
+        precondition(panel.makeFirstResponder(bar.field))
+        func send(_ letter: String,_ flags: NSEvent.ModifierFlags,_ code: UInt16 = 5) -> Bool {
+            let e = NSEvent.keyEvent(with:.keyDown, location:.zero, modifierFlags:flags, timestamp:1, windowNumber:panel.windowNumber, context:nil, characters:letter, charactersIgnoringModifiers:letter, isARepeat:false,keyCode:code)!
+            return FindBarView.routeNavigation(e, in:panel,bindings:registry)
+        }
+        let rev: NSEvent.ModifierFlags = [.shift,.command]
+        precondition(send("G",rev) && send("g",rev) && send("g",.command))
+        precondition(bar.steps == [false,false,true])
+        precondition(!send("a",.command,0) && !send("z",.command,6))
+        registry.setShortcuts([],for:"findPrevious")
+        precondition(send("G",rev) && send("g",rev))
+        precondition(bar.steps.count == 3)
+        let alt:NSEvent.ModifierFlags = [.command,.option,.control]
+        registry.setShortcuts([Shortcut("j",alt)],for:"findPrevious")
+        precondition(send("j",alt,38) && send("G",rev))
+        precondition(bar.steps == [false,false,true,false])
+        registry.setShortcuts([Shortcut("g",rev)],for:"findNext")
+        precondition(send("G",rev) && send("g",rev))
+        precondition(bar.steps == [false,false,true,false,true,true])
+        bar.overlay.findVisible=false
+        precondition(!send("j",alt,38))
+        bar.overlay.findVisible=true
+        let other=NSTextField(frame:bar.bounds)
+        panel.contentView!.addSubview(other)
+        precondition(panel.makeFirstResponder(other) && !send("j",alt,38))
+        precondition(bar.steps.count == 6)
+        print("PASS panel navigation • key case, direction, custom keys, cleared bindings, new owner, editing and unrelated field")
+    }
+}

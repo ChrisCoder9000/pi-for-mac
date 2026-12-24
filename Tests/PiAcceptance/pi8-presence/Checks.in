@@ -1,0 +1,191 @@
+
+// No AppKit windows, Apple accounts or networking. This target does not link PiSharedCloud.swift.
+@MainActor private final class NSAlert {
+    var messageText = "", informativeText = ""
+    var accessoryView: NSView?
+    var window: NSWindow { fatalError("Unexpected alert") }
+    var actions = [String]()
+    func addButton(withTitle title: String) { actions.append(title) }
+    func runModal() -> NSApplication.ModalResponse {
+        precondition(actions == ["Cancel", "Send This Revision"])
+        return .alertSecondButtonReturn
+    }
+}
+
+@MainActor private final class PiSharedCloud: PiSharingTransport {
+    static let server = PiSharedCloud()
+    static let supported = true
+    static func connect() async throws -> PiSharedCloud { server }
+    let myAddress = PiShareAddress(owner: "A", account: "A", participant: false)
+    let guest = PiShareAddress(owner: "A", account: "B", participant: true)
+    var grants: [String: PiShareRole] = ["A": .owner, "B": .editor]
+    var document: UUID?
+    var latest: PiShareRevision?
+    var author = ""
+    var offline = Set<String>()
+    var reads = 0, writes = 0
+    var holdNextWrite = false
+    var gate: CheckedContinuation<Void, Never>?
+    // Test control ONLY. Access membership is independent of the simulated online set.
+    var seconds = 0
+    var activeUntil = [String: Int]()
+    func access(_ id: UUID, _ address: PiShareAddress) throws -> PiShareRole {
+        guard id == document, let role = grants[address.account] else { throw PiShareIssue.denied }
+        guard !offline.contains(address.account) else { throw PiShareIssue.offline }
+        activeUntil[address.account] = seconds + 60
+        return role
+    }
+    func fetch(_ id: UUID, address: PiShareAddress) async throws -> PiRemoteCopy {
+        let role = try access(id, address)
+        reads += 1
+        return PiRemoteCopy(revision: latest!, role: role, members: grants.keys.sorted(), author: author)
+    }
+    func save(_ id: UUID, address: PiShareAddress, expected: UUID?, revision: PiShareRevision) async throws {
+        if holdNextWrite {
+            holdNextWrite = false
+            await withCheckedContinuation { gate = $0 }
+        }
+        guard try access(id, address).writes else { throw PiShareIssue.denied }
+        guard latest?.id == expected else { throw PiShareIssue.changed }
+        writes += 1
+        latest = revision
+        author = address.account
+    }
+    struct Invitation { let id: UUID, title: String, owner: String, role: PiShareRole }
+    func inspect(_ u: URL) async throws -> Invitation { fatalError() }
+    func accept(_ i: Invitation) async throws -> PiShareBook { fatalError() }
+    func invite(_ e: String, role: PiShareRole, book: PiShareBook) async throws -> URL { fatalError() }
+    func link(_ book: PiShareBook) async throws -> URL { fatalError() }
+    func revoke(_ e: String, book: PiShareBook) async throws { fatalError() }
+    func stop(_ book: PiShareBook) async throws { fatalError() }
+}
+
+@MainActor private extension PiDocumentsView {
+    var status: String { label(model.book!) }
+    func row(_ revision: PiShareRevision) -> String { historyLabel(revision, model.book!) }
+}
+
+@MainActor private extension PiDocumentPanel {
+    var view: PiDocumentsView { PiDocumentsView(model: self) }
+    func enqueue() {
+        update({ try $0.queue() }, status: "queued")
+        precondition(book!.pending == book!.head && view.status == "Queued on this Mac")
+    }
+    func waitIdle() async {
+        for _ in 0..<20000 {
+            if !busy { return }
+            await Task.yield()
+        }
+        fatalError("Timed out waiting for panel")
+    }
+    func sync(send: Bool = false) async {
+        precondition(!busy && !dirty)
+        exchange(send: send)
+        precondition(busy)
+        await waitIdle()
+    }
+}
+
+@main private struct CollaborationCheck {
+    @MainActor static func main() async throws {
+        let host = PiSharedCloud.server
+        let profile = UUID()
+        var owner = PiDocumentPanel(profile: profile)
+        let editor = PiDocumentPanel(profile: UUID())
+        precondition(editor.library.folder != owner.library.folder)
+        let first = try PiShareBook(.note("Fixture", "original\nsecond"))
+        host.document = first.id
+        try owner.put(first, "")
+        owner.enqueue()
+        await owner.sync(send: true)
+        let copy = try await host.fetch(first.id, address: host.guest)
+        try editor.put(PiShareBook(id: first.id, address: host.guest, copy: copy), "")
+        owner.text = "changed\nsecond"
+        owner.save()
+        owner.enqueue()
+        await owner.sync(send: true)
+        await editor.sync()
+        let previous = owner.book!.current
+        precondition(previous.content.body == "changed\nsecond" && previous == editor.book!.current)
+        precondition(owner.people == ["A", "B"] && editor.people == owner.people)
+        let other = try PiShareBook(.note("Unrelated", "separate"))
+        try editor.put(other, "")
+        precondition(editor.people.isEmpty)
+        editor.select(editor.books.first { $0.id == first.id }!)
+        precondition(editor.people.isEmpty)
+        await editor.sync()
+        precondition(editor.people == owner.people)
+        print("PASS two isolated profiles, explicit access refresh, document switch clears members")
+
+        // Select an earlier row and use the exact Restore as New Revision action.
+        owner.select(owner.book!, revision: first.current)
+        let selected = owner.revision!
+        owner.update({ try $0.record(selected.content, label: "Restored") }, status: "restored")
+        let restored = owner.book!.current
+        precondition(restored.content == first.current.content && restored.id != first.head)
+        precondition(restored.parent == previous.id && owner.book!.history == [first.current, previous, restored])
+        precondition(owner.view.row(restored).hasPrefix("Current · Restored · "))
+        owner.enqueue()
+        host.holdNextWrite = true
+        owner.exchange(send: true)
+        for _ in 0..<20000 {
+            if host.gate != nil { break }
+            await Task.yield()
+        }
+        guard let resume = host.gate, owner.busy else { fatalError("Owner never reached save") }
+        editor.text = "concurrent\nsecond"
+        editor.save()
+        editor.enqueue()
+        await editor.sync(send: true)
+        let concurrent = editor.book!.current
+        precondition(host.latest == concurrent && concurrent.parent == previous.id && owner.busy)
+        host.gate = nil
+        resume.resume()
+        await owner.waitIdle()
+        precondition(owner.message == PiShareIssue.changed.localizedDescription)
+        precondition(host.writes == 3 && host.latest == concurrent)
+        owner = PiDocumentPanel(profile: profile)
+        owner.reload()
+        precondition(owner.people.isEmpty && owner.book!.pending == restored.id && owner.view.status == "Queued on this Mac")
+        await owner.sync()
+        precondition(owner.view.status == "Review both versions" && !owner.book!.canEdit)
+        precondition(owner.book!.pending == nil && owner.book!.conflict == concurrent.id)
+        precondition(owner.book!.current == restored && owner.book!.history.contains(concurrent))
+        precondition(owner.view.row(concurrent).hasPrefix("Shared · B · "))
+        print("PASS restore creates a new revision, concurrent editor wins race, queue survives reload, both versions retained")
+
+        owner.update({ try $0.resolve(useRemote: false) }, status: "resolved")
+        let resolved = owner.book!.current
+        precondition(resolved.parent == concurrent.id && resolved.content == restored.content)
+        precondition(host.writes == 3 && owner.book!.pending == nil)
+        owner.enqueue()
+        await owner.sync(send: true)
+        await editor.sync()
+        precondition(host.writes == 4 && owner.book!.current == editor.book!.current && host.latest == resolved)
+        precondition(editor.book!.history.contains(concurrent) && owner.book!.history.contains(concurrent))
+        print("PASS explicit conflict resolution creates a child of the editor revision and both clients converge after send")
+
+        host.offline.insert("B")
+        await editor.sync()
+        precondition(editor.message == PiShareIssue.offline.localizedDescription)
+        let count = host.reads
+        host.seconds += 3600
+        await Task.yield()
+        precondition(host.activeUntil["B"]! < host.seconds && host.reads == count)
+        await owner.sync()
+        precondition(owner.people == ["A", "B"])
+        precondition(editor.people.isEmpty && editor.book!.role == .editor)
+        print("PASS offline refresh clears stale names, while a later owner refresh still reports granted access")
+        host.grants.removeValue(forKey: "B")
+        precondition(owner.people == ["A", "B"])
+        await owner.sync()
+        precondition(owner.people == ["A"])
+        host.offline.remove("B")
+        await editor.sync()
+        precondition(editor.book!.role == .revoked && !editor.book!.canEdit)
+        precondition(host.writes == 4)
+        print("PASS revocation updates membership on explicit refresh and blocks editor writes")
+        precondition(editor.people.isEmpty)
+        print("PASS denied refresh clears the prior access snapshot on the revoked panel")
+    }
+}

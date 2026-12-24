@@ -1,0 +1,73 @@
+# Changing NSApp.appearance affects only this disposable app. Both origins resolve to the fixture server.
+budget rss=1100 stalls50=45
+pace 0.5
+arg --host-resolver-rules=MAP nas.local 127.0.0.1
+seed boosts.json [{"id":"0E5B6E0A-5C3B-4F8D-9C55-4A7C5F2B9E11","host":"127.0.0.1","name":"Home","enabled":true,"hue":0,"strength":0,"invert":false,"contrast":50,"brightness":50,"saturation":50,"textScale":1,"textCase":"none","zapped":[],"css":"html { --pi-profile: tested !important; }","js":""}]
+
+cra://debug?systemAppearance=light
+wait 0.6
+cra://open?url=${PAGE}?n=editor-light
+expect-log loaded 127\.0\.0\.1 \(HTTP 200\)
+wait 1.1
+cra://debug?boostOpen=Home
+expect-log boost open Home: opened
+wait 1
+cra://debug?boostMenu=light-shuffle&edit=shuffle
+expect-log boost menu light-shuffle: rename=1 reset=1 delete=1$
+cra://debug?boostDrag=46,20
+wait 2
+expect-log boost drag 46,20: moved 40,30 reopened at 10,215$
+cra://debug?cdp=Runtime.evaluate&params={"expression":"(location.href='/redirect?to='+encodeURIComponent(location.origin.replace('127.0.0.1','nas.local')+'/page.html?n=next-light'),'followed')","userGesture":true}
+expect-log loaded nas\.local \(HTTP 200\)
+wait 1.1
+cra://debug?cdp=Runtime.evaluate&params={"expression":"'light other '+location.hostname+' '+(getComputedStyle(document.documentElement).getPropertyValue('--pi-profile').trim()||'none')"}
+expect-log Cra cdp Runtime.evaluate .*"value":"light other nas\.local none"
+cra://debug?boostMenu=light-reset&edit=reset
+expect-log boost menu light-reset: rename=1 reset=0 delete=1$
+cra://debug?boostClose=1
+expect-log boost editor closed
+cra://debug?cdp=Runtime.evaluate&params={"expression":"(location.href=location.href.replace('nas.local','127.0.0.1').replace('next','back'),'followed back')","userGesture":true}
+wait 2
+cra://debug?cdp=Runtime.evaluate&params={"expression":"'light back '+location.hostname+' '+(getComputedStyle(document.documentElement).getPropertyValue('--pi-profile').trim()||'none')"}
+expect-log Cra cdp Runtime.evaluate .*"value":"light back 127\.0\.0\.1 none"
+cra://debug?boostOpen=Home
+expect-log boost open Home: opened
+wait 1
+cra://debug?boostMenu=light-reopened
+expect-log boost menu light-reopened: rename=1 reset=0 delete=1$
+cra://debug?boostClose=1
+expect-log boost editor closed
+
+cra://debug?systemAppearance=dark
+wait 0.6
+cra://open?url=${PAGE}?n=editor-dark
+expect-log loaded 127\.0\.0\.1 \(HTTP 200\)
+wait 1.1
+cra://debug?boostOpen=Home
+expect-log boost open Home: opened
+wait 1
+cra://debug?boostMenu=dark-shuffle&edit=shuffle
+expect-log boost menu dark-shuffle: rename=1 reset=1 delete=1$
+cra://debug?boostDrag=46,20
+wait 2
+expect-log boost drag 46,20: moved 40,30 reopened at 10,215$
+cra://debug?cdp=Runtime.evaluate&params={"expression":"(location.href='/redirect?to='+encodeURIComponent(location.origin.replace('127.0.0.1','nas.local')+'/page.html?n=next-dark'),'followed')","userGesture":true}
+expect-log loaded nas\.local \(HTTP 200\)
+wait 1.1
+cra://debug?cdp=Runtime.evaluate&params={"expression":"'dark other '+location.hostname+' '+(getComputedStyle(document.documentElement).getPropertyValue('--pi-profile').trim()||'none')"}
+expect-log Cra cdp Runtime.evaluate .*"value":"dark other nas\.local none"
+cra://debug?boostMenu=dark-reset&edit=reset
+expect-log boost menu dark-reset: rename=1 reset=0 delete=1$
+cra://debug?boostClose=1
+expect-log boost editor closed
+cra://debug?cdp=Runtime.evaluate&params={"expression":"(location.href=location.href.replace('nas.local','127.0.0.1').replace('next','back'),'followed back')","userGesture":true}
+wait 2
+cra://debug?cdp=Runtime.evaluate&params={"expression":"'dark back '+location.hostname+' '+(getComputedStyle(document.documentElement).getPropertyValue('--pi-profile').trim()||'none')"}
+expect-log Cra cdp Runtime.evaluate .*"value":"dark back 127\.0\.0\.1 none"
+cra://debug?boostOpen=Home
+expect-log boost open Home: opened
+wait 1
+cra://debug?boostMenu=dark-reopened
+expect-log boost menu dark-reopened: rename=1 reset=0 delete=1$
+cra://debug?boostClose=1
+expect-log boost editor closed

@@ -1,0 +1,34 @@
+# Direct attachment URLs should not silently download or prompt a second time after relaunch.
+home
+budget rss=1100 stalls50=35
+pace 0.4
+seed settings.json {"hasSeenImportPrompt":true,"toolbarDefaultMigrated":true,"searchSuggestions":false,"downloadLocations":{"Default":{"folder":"@folder@/chosen","askWhereToSave":false}}}
+cra://open?url=${PAGE}?n=transfers
+wait 1.5
+cra://open?url=${ORIGIN}/b10/A
+wait 1
+cra://debug?downloadState=one&hosts=1&until=progress
+cra://open?url=${ORIGIN}/b10/B
+wait 1.5
+cra://debug?downloadState=both&hosts=1
+cra://debug?download=pause
+wait 0.8
+cra://debug?downloadState=paused&hosts=1
+cra://debug?download=resume
+wait 0.8
+cra://debug?downloadState=resumed&hosts=1
+cra://debug?download=cancel
+wait 1
+cra://debug?downloadState=interrupted&hosts=1
+wait 9
+cra://debug?downloadState=done&hosts=1
+cra://debug?libraryDownloads=survivor
+cra://open?url=${ORIGIN}/b10/C
+wait 2
+cra://debug?downloadState=duplicate&hosts=1
+cra://debug?libraryDownloads=duplicate
+relaunch
+wait 3
+cra://debug?downloadState=restarted&hosts=1
+cra://debug?libraryDownloads=restarted
+reject-log fault:

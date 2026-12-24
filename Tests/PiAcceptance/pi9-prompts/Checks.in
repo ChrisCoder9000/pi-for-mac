@@ -1,0 +1,428 @@
+@MainActor @main struct Checks {
+    static let a = "https://meet.example.test:8443"
+    static let b = "https://meet.example.test:9443"
+    static let c = "https://chat.example.test"
+
+    static func main() async {
+        allPromptKinds()
+        captureMatrix()
+        queue()
+        close()
+        privateSites()
+        await abort()
+        await migrate()
+        await webkit()
+        indicators()
+        sharing()
+        resetRoute()
+        precondition(PermissionPopover.shown.isEmpty && MCPPage.pending.isEmpty)
+        print("PASS No prompts or outstanding blockers remained after cleanup")
+    }
+
+    static func turn() async {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.main.async { continuation.resume() }
+        }
+    }
+
+    static func allPromptKinds() {
+        let manager = BrowserManager(), page = CraBrowser()
+        let id = manager.attach(page)
+        manager.show(id)
+        var holds = [Bool]()
+        let anchor = CGRect(x: 18, y: 4, width: 20, height: 20)
+        manager.siteControlsAnchor = { _ in anchor }
+        manager.holdSiteControls = { holds.append($0) }
+        let kinds = (0...28).map { UInt(1) << $0 } + [3, 7, 15, 31]
+        let symbols = [1: "camera.fill", 2: "mic.fill", 4: "location.fill", 8: "bell.fill",
+                       32: "doc.on.clipboard.fill", 128: "network", 8192: "pianokeys"]
+        var responses = [Bool]()
+        for kind in kinds {
+            for allowed in [true, false] {
+                let before = responses.count
+                manager.browser(page, requestsPermissionForOrigin: a, kinds: kind) { responses.append($0) }
+                let up = PermissionPopover.single
+                precondition(manager.active == id && up.anchor == anchor && up.page == nil)
+                precondition(up.actions.count == 2 && up.actions.first?.role == .accept && up.actions.last?.role == .cancel)
+                precondition(up.title.contains(a) && up.question?.contains("meet.example.test:8443") == true)
+                if let symbol = symbols[Int(kind)] { precondition(up.symbol == symbol) }
+                precondition(holds.last == true && MCPPage.pending.count == 1)
+                let blocker = MCPPage.pending.values.first!.1
+                precondition(blocker.origin == "meet.example.test:8443" && blocker.detail == kind && blocker.state == .waiting)
+                let stale = up.done!
+                up.finish(allowed ? .alertFirstButtonReturn : .alertSecondButtonReturn)
+                stale(allowed ? .alertSecondButtonReturn : .alertFirstButtonReturn)
+                precondition(holds.last == false && responses.count == before + 1 && responses.last == allowed)
+                precondition(allowed ? MCPPage.pending.isEmpty : MCPPage.pending.values.first?.1.state == .denied)
+                MCPPage.removeBlocker(for: page)
+            }
+        }
+        precondition(holds.count == 132 && manager.container.window?.contentView?.layouts == 66)
+        precondition(responses.count == 66 && manager.active == nil)
+        print("PASS 29 individual permission bits and 4 combinations. All 66 allow and deny dispatches were single-use, with anchored prompts and balanced controls")
+    }
+
+    static func captureMatrix() {
+        let manager = BrowserManager(), page = CraBrowser()
+        let id = manager.attach(page)
+        manager.show(id)
+        let values: [PermissionAsk.DeviceAccess] = [.allowed, .denied, .restricted, .notAsked]
+        var total = 0, restricted = 0, denied = 0
+        for camera in values {
+            for microphone in values {
+                CaptureAccess.camera = camera
+                CaptureAccess.microphone = microphone
+                for kind: UInt in [1, 2, 3] {
+                    for choice in [true, false] {
+                        var answers = [Bool]()
+                        manager.browser(page, requestsPermissionForOrigin: a, kinds: kind) { answers.append($0) }
+                        PermissionPopover.single.finish(choice ? .alertFirstButtonReturn : .alertSecondButtonReturn)
+                        // The site decision and the local blocker are separate channels.
+                        precondition(answers == [choice])
+                        let statuses = (kind == 1 ? [camera] : kind == 2 ? [microphone] : [camera, microphone])
+                        if !choice || statuses.contains(.denied) || statuses.contains(.restricted) {
+                            precondition(MCPPage.pending.values.first?.1.state == .denied)
+                            if choice {
+                                if statuses.contains(.denied) { denied += 1 } else { restricted += 1 }
+                            }
+                        } else {
+                            precondition(MCPPage.pending.isEmpty)
+                        }
+                        total += 1
+                        MCPPage.removeBlocker(for: page)
+                    }
+                }
+            }
+        }
+        CaptureAccess.camera = .notAsked
+        CaptureAccess.microphone = .notAsked
+        precondition(total == 96 && denied == 15 && restricted == 13)
+        print("PASS 96 simulated camera, microphone and combined decisions across all four authorization states. The blocker stayed denied in 15 allowed site decisions with simulated system denial")
+        print("PASS 13 allowed site decisions with simulated restricted access and no explicit denial kept the local blocker denied. Actual OS access was never attempted")
+    }
+
+    static func queue() {
+        let manager = BrowserManager(), front = CraBrowser(), back = CraBrowser(), other = CraBrowser()
+        let first = manager.attach(front), second = manager.attach(back), third = manager.attach(other)
+        let pane = View()
+        pane.window = manager.container.window
+        manager.paneHost = { $0 == second ? pane : nil }
+        manager.show(first)
+        var answers = [String]()
+        manager.browser(back, requestsPermissionForOrigin: b, kinds: 2) { answers.append($0 ? "mic+" : "mic-") }
+        manager.browser(other, requestsPermissionForOrigin: c, kinds: 4) { answers.append($0 ? "geo+" : "geo-") }
+        precondition(manager.waiting == [second, third] && PermissionPopover.shown.isEmpty)
+        manager.browser(front, requestsPermissionForOrigin: a, kinds: 1) { answers.append($0 ? "camera+" : "camera-") }
+        manager.browser(front, requestsPermissionForOrigin: a, kinds: 8) { answers.append($0 ? "notify+" : "notify-") }
+        let original = PermissionPopover.single
+        precondition(original.title.contains(a) && original.page === manager.container)
+        let stale = original.done!
+        manager.show(second)
+        precondition(manager.waiting == [first, third, first] && manager.active == second)
+        let current = PermissionPopover.single
+        precondition(current.title.contains(b) && current.page === pane)
+        stale(.alertFirstButtonReturn)
+        precondition(PermissionPopover.single === current && answers.isEmpty)
+        current.finish(.alertSecondButtonReturn)
+        precondition(answers == ["mic-"] && PermissionPopover.shown.isEmpty)
+        manager.show(first, third)
+        precondition(manager.active == first && PermissionPopover.single !== original)
+        PermissionPopover.single.finish(.alertFirstButtonReturn)
+        precondition(manager.active == third && PermissionPopover.single.title.contains(c))
+        PermissionPopover.single.finish(.alertSecondButtonReturn)
+        precondition(manager.active == first && PermissionPopover.single.symbol == "bell.fill")
+        PermissionPopover.single.finish(.alertFirstButtonReturn)
+        precondition(answers == ["mic-", "camera+", "geo-", "notify+"])
+        precondition(manager.waiting.isEmpty && PermissionPopover.shown.isEmpty)
+        manager.unload(first); manager.unload(second); manager.unload(third)
+        precondition(MCPPage.pending.isEmpty)
+        print("PASS Three tabs, four overlapping requests, split panes, two ports, FIFO on visible pages and stale responses after a tab switch")
+    }
+
+    static func close() {
+        for fromPage in [true, false] {
+            for visible in [true, false] {
+                let manager = BrowserManager(), dying = CraBrowser(), survivor = CraBrowser()
+                let id = manager.attach(dying), open = manager.attach(survivor)
+                if visible { manager.show(id, open) } else { manager.show(open) }
+                var answers = [String]()
+                manager.browser(dying, requestsPermissionForOrigin: a, kinds: 1) { _ in answers.append("closed-camera") }
+                manager.browser(dying, requestsPermissionForOrigin: a, kinds: 2) { _ in answers.append("closed-mic") }
+                let old = PermissionPopover.shown.first?.done
+                manager.browser(survivor, requestsPermissionForOrigin: c, kinds: 8) { _ in answers.append("survivor") }
+                precondition(manager.waiting.count == 2 && MCPPage.pending.count == 3)
+                if fromPage {
+                    dying.closedByPage = true
+                    manager.browserDidClose(dying)
+                    precondition(manager.delegate?.dismissed == [id])
+                } else {
+                    manager.unload(id)
+                    precondition(dying.closed)
+                }
+                old?(.alertFirstButtonReturn)
+                precondition(answers.isEmpty && manager.waiting.isEmpty && manager.active == open)
+                precondition(MCPPage.pending.count == 1 && PermissionPopover.single.title.contains(c))
+                let replacement = CraBrowser()
+                manager.attach(replacement, id: id)
+                manager.browser(dying, requestsPermissionForOrigin: a, kinds: 4) { _ in answers.append("late") }
+                manager.browserDidClose(dying)
+                precondition(manager.tabID(of: replacement) == id)
+                PermissionPopover.single.finish(.alertFirstButtonReturn)
+                manager.show(id)
+                precondition(answers == ["survivor"] && PermissionPopover.shown.isEmpty)
+                manager.browser(replacement, requestsPermissionForOrigin: b, kinds: 4) { _ in answers.append("new") }
+                let withdrawn = PermissionPopover.single.done!
+                manager.browserWithdrewPermissionRequest(replacement)
+                withdrawn(.alertFirstButtonReturn)
+                precondition(answers == ["survivor"] && PermissionPopover.shown.isEmpty && MCPPage.pending.isEmpty)
+            }
+        }
+        print("PASS Unload and page close each retired both waiting and visible requests. Delayed close, reused tab IDs, withdrawal and late clicks left the surviving tab intact")
+    }
+
+    static func privateSites() {
+        let manager = BrowserManager(), page = CraBrowser()
+        page.isIncognito = true
+        let tab = manager.attach(page)
+        CraLog.lines.removeAll()
+        manager.browser(page, requestsPermissionForOrigin: c, kinds: 8) { _ in }
+        manager.show(tab)
+        precondition(MCPPage.pending.count == 1 && MCPPage.pending.values.first?.1.origin == nil)
+        precondition(PermissionPopover.single.title.contains(c))
+        manager.show()
+        manager.show(tab)
+        PermissionPopover.single.finish(.alertSecondButtonReturn)
+        manager.unload(tab)
+        precondition(!CraLog.lines.isEmpty && CraLog.lines.allSatisfy { !$0.contains("chat.example.test") })
+        print("PASS Private host appeared on its prompt but stayed out of recorded logs and blocker origins")
+    }
+
+    static func abort() async {
+        let manager = BrowserManager(), page = CraBrowser()
+        let id = manager.attach(page)
+        manager.show(id)
+        var answers = [Bool]()
+        manager.browser(page, requestsPermissionForOrigin: a, kinds: 1) { answers.append($0) }
+        let first = PermissionPopover.single
+        first.finish(.abort)
+        precondition(answers.isEmpty && manager.waiting == [id])
+        await turn()
+        precondition(PermissionPopover.single !== first && manager.active == id)
+        manager.container.window?.isVisible = false
+        PermissionPopover.single.finish(.abort)
+        await turn()
+        precondition(answers.isEmpty && manager.waiting == [id] && PermissionPopover.shown.isEmpty)
+        manager.unload(id)
+        manager.container.window = nil
+        let absent = manager.attach(page)
+        manager.show(absent)
+        manager.browser(page, requestsPermissionForOrigin: a, kinds: 2) { answers.append($0) }
+        precondition(answers == [false] && MCPPage.pending.isEmpty && PermissionPopover.shown.isEmpty)
+        print("PASS Prompt abort retried only in a visible window. A missing window denied without presenting a prompt")
+    }
+
+    static func migrate() async {
+        let source = BrowserManager(), destination = BrowserManager(), little = LittleWindowController()
+        let page = CraBrowser(), id = source.attach(page)
+        source.show(id)
+        var answers = [Bool]()
+        source.browser(page, requestsPermissionForOrigin: a, kinds: 1) { answers.append($0) }
+        source.browser(page, requestsPermissionForOrigin: a, kinds: 2) { answers.append($0) }
+        let stale = PermissionPopover.single.done!
+        _ = source.release(id)
+        little.window?.alphaValue = 0
+        page.delegate = little
+        await turn()
+        stale(.alertFirstButtonReturn)
+        precondition(answers.isEmpty && PermissionPopover.shown.isEmpty && little.permissionRequests.count == 2)
+        precondition(MCPPage.pending.isEmpty)
+        little.window?.alphaValue = 1
+        little.syncPermissionCard()
+        let peek = PermissionPopover.single
+        precondition(peek.page === little.shell.page && peek.title.contains(a))
+        little.syncPermissionCard()
+        precondition(peek.follows == 1)
+        let late = peek.done!
+        little.isParked = true
+        little.syncPermissionCard()
+        late(.alertFirstButtonReturn)
+        precondition(PermissionPopover.shown.isEmpty && answers.isEmpty)
+        little.isParked = false
+        little.syncPermissionCard()
+        precondition(PermissionPopover.single !== peek)
+        PermissionPopover.single.finish(.alertSecondButtonReturn)
+        precondition(answers == [false] && little.permissionRequests.count == 1)
+        let asked = little.takePermissionRequests()
+        precondition(PermissionPopover.shown.isEmpty && little.permissionRequests.isEmpty)
+        let moved = destination.attach(page)
+        for r in asked {
+            page.delegate?.browser(page, requestsPermissionForOrigin: r.origin, kinds: r.kinds, completion: r.completion)
+        }
+        precondition(destination.waiting == [moved] && PermissionPopover.shown.isEmpty)
+        destination.show(moved)
+        precondition(PermissionPopover.single.symbol == "mic.fill")
+        PermissionPopover.single.finish(.alertFirstButtonReturn)
+        precondition(answers == [false, true])
+        page.delegate = little
+        little.browser(page, requestsPermissionForOrigin: b, kinds: 8) { answers.append($0) }
+        little.browser(page, requestsPermissionForOrigin: b, kinds: 4) { answers.append($0) }
+        little.closingPeek = true
+        little.syncPermissionCard()
+        little.dropPermissionRequests(.tabGone)
+        precondition(little.permissionRequests.isEmpty && PermissionPopover.shown.isEmpty && answers == [false, true])
+        page.delegate = destination
+        destination.browser(page, requestsPermissionForOrigin: a, kinds: 4) { answers.append($0) }
+        _ = destination.release(moved)
+        await turn()
+        precondition(answers == [false, true] && MCPPage.pending.isEmpty && PermissionPopover.shown.isEmpty)
+        print("PASS Two requests moved between tab and Peek. Opening, following, parking, returning, detaching, closing and losing the owner preserved callback ownership")
+    }
+
+    static func webkit() async {
+        for type in [WKMediaCaptureType.camera, .microphone, .cameraAndMicrophone] {
+            for action in ["allow", "deny", "waiting-close", "closing", "withdraw", "orphan"] {
+                let manager = BrowserManager(), page = CraBrowser()
+                let tab = manager.attach(page)
+                if action != "waiting-close" { manager.show(tab) }
+                if action == "orphan" { page.delegate = nil }
+                var answers = [WKPermissionDecision]()
+                page.webView(WKWebView(), requestMediaCapturePermissionFor: WKSecurityOrigin(host: "meet.example.test", port: 8443),
+                             initiatedByFrame: WKFrameInfo(), type: type) { answers.append($0) }
+                if action != "waiting-close" && action != "orphan" {
+                    precondition(PermissionPopover.single.title.contains(a))
+                    let expected: UInt = type == .camera ? 1 : type == .microphone ? 2 : 3
+                    precondition(MCPPage.pending.values.first?.1.detail == expected)
+                }
+                switch action {
+                case "allow": PermissionPopover.single.finish(.alertFirstButtonReturn)
+                case "deny": PermissionPopover.single.finish(.alertSecondButtonReturn)
+                case "waiting-close": manager.unload(tab)
+                case "closing": manager.browserDidClose(page)
+                case "withdraw": manager.browserWithdrewPermissionRequest(page)
+                default: break
+                }
+                await turn()
+                precondition(answers == [action == "allow" ? .grant : .deny], "WebKit callback mismatch " + action)
+                manager.unload(tab)
+                await turn()
+                precondition(answers.count == 1 && MCPPage.pending.isEmpty && PermissionPopover.shown.isEmpty)
+            }
+        }
+        print("PASS WebKit adapter delivered one decision in all 18 camera, microphone and combined cases including a waiting tab close, visible close, withdrawal and lost delegate")
+    }
+
+    static func indicators() {
+        let manager = BrowserManager(), page = CraBrowser(), ignored = CraBrowser()
+        let tab = manager.attach(page)
+        let player = manager.nowPlaying!
+        manager.browser(ignored, didChangeMediaCapture: true)
+        manager.browserDidChangeTabSharing(ignored)
+        precondition(player.entries.isEmpty && manager.delegate?.sharing == 0)
+        manager.browser(page, didChangeMediaCapture: true)
+        manager.browser(page, didChangeMediaCapture: true)
+        precondition(player.entries.count == 1 && player.entries.first?.id == tab && manager.refreshes == [tab, tab])
+        manager.browserDidChangeTabSharing(page)
+        precondition(manager.delegate?.sharing == 1)
+        manager.browser(page, didChangeMediaCapture: false)
+        precondition(player.entries.isEmpty)
+        player.entries.append(.init(id: tab, playing: true))
+        manager.browser(page, didChangeMediaCapture: true)
+        precondition(player.entries.count == 1)
+        manager.browser(page, didChangeMediaCapture: false)
+        precondition(player.entries.count == 1 && player.entries.first?.call == nil)
+        for mic in ["on", "off"] {
+            for camera in ["on", "off"] {
+                for actions in [[], ["togglemicrophone"], ["togglecamera"], ["togglemicrophone", "togglecamera"]] {
+                    let state = PlayerCall.read(capturing: true, actions: actions, microphone: mic, camera: camera)!
+                    precondition(state.symbol(.camera) == (camera == "on" ? "video.fill" : "video.slash.fill"))
+                    precondition(state.symbol(.microphone) == (mic == "on" ? "mic" : "mic.slash"))
+                    precondition(state.enabled(.camera) == actions.contains("togglecamera"))
+                    precondition(state.enabled(.microphone) == actions.contains("togglemicrophone"))
+                }
+            }
+        }
+        precondition(PlayerCall.read(capturing: false, actions: [], microphone: nil, camera: nil) == nil)
+        print("PASS Recorded capture start, duplicate start, end and sharing updates. Call cards preserved music, ignored unknown pages and matched 16 control and recording combinations")
+    }
+
+    static func sharing() {
+        let app = RecorderApp(), left = Controller(app), right = Controller(app)
+        let call = CraBrowser(), candidate = CraBrowser()
+        call.isBeingShared = true
+        candidate.canShareInstead = true
+        let callID = left.browsers.attach(call), target = right.browsers.attach(candidate)
+        left.syncTabSharing()
+        for owner in [left, right] {
+            precondition(owner.sidebarUI.sharedTabIDs == [callID])
+            precondition(owner.shell.sharedTabIDs == [callID])
+            precondition(owner.sidebarUI.shareInsteadTabIDs == [target])
+        }
+        // A refused action must leave the current page and indicator alone.
+        left.shareTabInstead(target)
+        precondition(candidate.shareCalls == 1 && left.store.selected.isEmpty && left.toasts.count == 1)
+        let duplicate = CraBrowser()
+        duplicate.canShareInstead = true
+        left.browsers.attach(duplicate, id: target)
+        left.shareTabInstead(target)
+        precondition(duplicate.shareCalls == 0 && candidate.shareCalls == 1)
+        precondition(left.sidebarUI.shareInsteadTabIDs.isEmpty && left.store.selected.isEmpty)
+        left.browsers.unload(target)
+        candidate.acceptsShare = true
+        right.browsers.runtime(for: target)?.discarded = true
+        left.shareTabInstead(target)
+        precondition(candidate.shareCalls == 1 && left.store.selected.isEmpty)
+        right.browsers.runtime(for: target)?.discarded = false
+        left.shareTabInstead(target)
+        precondition(candidate.shareCalls == 2 && left.store.selected == [target])
+        precondition(left.shell.sharedTabIDs == [callID])
+        candidate.isBeingShared = true
+        call.isBeingShared = false
+        right.syncTabSharing()
+        precondition(left.shell.sharedTabIDs == [target] && left.sidebarUI.shareInsteadTabIDs.isEmpty)
+        left.shareTabInstead(target)
+        precondition(candidate.shareCalls == 2 && left.store.selected == [target])
+        candidate.close()
+        left.shareTabInstead(target)
+        precondition(candidate.shareCalls == 2 && left.store.selected == [target])
+        precondition(left.shell.sharedTabIDs.isEmpty && right.sidebarUI.sharedTabIDs.isEmpty && left.toasts.count == 5)
+        print("PASS Two windows reconciled sharing marks. Refused, ambiguous, discarded, already sharing and closed targets never changed selection. An accepted switch waited for engine state before moving the mark")
+    }
+
+    static func resetRoute() {
+        let one = SiteSettingsPage.url(for: a + "/call?x=1")
+        let two = SiteSettingsPage.url(for: b + "/call?x=2")
+        precondition(one != nil && two != nil && one != SiteSettingsPage.url(for: c))
+        precondition(one != SiteSettingsPage.url(for: "http://meet.example.test"))
+        precondition(SiteSettingsPage.url(for: "about:blank") == nil)
+        precondition(SiteSettingsPage.opensInPeek(fromPeek: false) && !SiteSettingsPage.opensInPeek(fromPeek: true))
+        precondition(one != two && one!.contains("8443") && two!.contains("9443"))
+        var addresses = 0
+        let app = RecorderApp(), controller = Controller(app)
+        let from = UUID()
+        controller.selectedTabID = from
+        let prefix = "chrome://settings/content/siteDetails?site="
+        for host in ["meet.example.test", "127.0.0.1", "[::1]", "[2001:db8::7]"] {
+            for (scheme, standardPort) in [("http", 80), ("https", 443)] {
+                let base = "\(scheme)://\(host)"
+                let destinations = ["", ":\(standardPort)", ":8443", ":9443", ":8443", ""]
+                let canonical = ["", "", ":8443", ":9443", ":8443", ""]
+                for (port, expected) in zip(destinations, canonical) {
+                    let url = base + port + "/call?a=2&private=3#path"
+                    let result = SiteSettingsPage.url(for: url)?.removingPercentEncoding
+                    precondition(result == prefix + base + expected, "Site Settings mapped " + url + " to " + (result ?? "nil"))
+                    controller.settings(url, fromPeek: false)()
+                    controller.settings(url, fromPeek: true)()
+                    precondition(app.opened.last?.0.removingPercentEncoding == result && app.opened.last?.1 == from)
+                    precondition(controller.opened.last?.removingPercentEncoding == result)
+                    addresses += 1
+                }
+            }
+        }
+        controller.settings("about:blank", fromPeek: false)()
+        controller.settings("about:blank", fromPeek: true)()
+        precondition(addresses == 48 && app.opened.count == addresses && controller.opened.count == addresses)
+        print("PASS 48 repeated Site Settings targets across HTTP and HTTPS, DNS, IPv4 and two IPv6 hosts. Defaults collapsed correctly and ports 8443 and 9443 stayed distinct")
+        print("PASS The Site Control Center dispatched all 48 tab actions to Peek and all 48 Peek actions to new tabs, without forwarding paths or queries")
+        print("GAP No live permission database, OS prompts, native device chooser, screen sharing picker or rendered recording indicator was exercised")
+    }
+}

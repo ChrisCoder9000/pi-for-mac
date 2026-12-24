@@ -1,0 +1,94 @@
+import Foundation
+
+@MainActor enum Controls {
+    static var actions = [String: () -> Void]()
+    static var keys = [Key: String]()
+    static var shareCandidate: String?
+    enum Key { case cancelAction, defaultAction }
+    struct ButtonLabel {
+        let title: String
+        @MainActor func keyboardShortcut(_ key: Key) { Controls.keys[key] = title }
+    }
+}
+
+@discardableResult @MainActor func Button(_ title: String, action: @escaping () -> Void) -> Controls.ButtonLabel {
+    Controls.actions[title] = action
+    return .init(title: title)
+}
+@MainActor func Spacer() {}
+@MainActor func ShareLink(item: String) { Controls.shareCandidate = item }
+
+@MainActor final class NSPasteboard {
+    static let general = NSPasteboard()
+    enum Flavor { case string }
+    var value = "original clipboard"
+    var writes = 0
+    func clearContents() { writes += 1; value = "" }
+    func setString(_ text: String, forType: Flavor) { writes += 1; value = text }
+}
+
+@MainActor final class NSSavePanel {
+    enum ContentType { case html }
+    enum Response { case OK, cancel }
+    static var accepts = false, prompts = 0
+    static let path = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("quote.html")
+    var allowedContentTypes: [ContentType] = []
+    var nameFieldStringValue = ""
+    var url: URL? { Self.path }
+    func runModal() -> Response {
+        precondition(nameFieldStringValue == "Pi Quote.html" && allowedContentTypes == [.html])
+        Self.prompts += 1
+        return Self.accepts ? .OK : .cancel
+    }
+}
+
+@main @MainActor private enum Test {
+    static func main() throws {
+        precondition(NSSavePanel.path.path.contains("/pi-quote-cancel."))
+        let source = "https://fixture.invalid/story?token=QUOTE_QUERY#top"
+        let selection = "π – selected words\n</blockquote><img src='forbidden'>"
+        let browser = MainWindowController()
+        let window = browser.window!
+        func start() {
+            browser.commandPage = .init(url: source)
+            browser.presentPiQuote()
+            browser.supply(selection)
+            let preview = window.attachedSheet!.contentView!.rootView
+            preview.installActions()
+            precondition(preview.quote.page == source && preview.quote.text == selection)
+            precondition(Controls.shareCandidate == preview.quote.plain)
+            precondition(Controls.keys[.cancelAction] == "Cancel" && Controls.keys[.defaultAction] == "Copy")
+        }
+        let board = NSPasteboard.general
+        for url in ["file:///tmp/fixture", "https://user:pass@fixture.invalid/", "javascript:void(0)"] {
+            browser.commandPage = .init(url: url)
+            browser.presentPiQuote()
+            browser.supply(selection)
+            precondition(window.attachedSheet == nil)
+        }
+        precondition(browser.rejected == 3 && Controls.actions.isEmpty)
+        start()
+        Controls.actions["Cancel"]!()
+        precondition(window.attachedSheet == nil && NSSavePanel.prompts == 0)
+        start()
+        Controls.actions["Save HTML…"]!()
+        precondition(NSSavePanel.prompts == 1 && window.attachedSheet != nil)
+        Controls.actions[Controls.keys[.cancelAction]!]!()
+        precondition(window.attachedSheet == nil)
+        precondition(!FileManager.default.fileExists(atPath: NSSavePanel.path.path))
+        precondition(board.writes == 0 && board.value == "original clipboard")
+        print("PASS S12 Quote review rejected file, script and credential URLs. Cancel and save-panel cancellation left the file and simulated clipboard unchanged.")
+        start()
+        Controls.actions[Controls.keys[.defaultAction]!]!()
+        precondition(window.attachedSheet == nil && board.value == Controls.shareCandidate && board.writes == 2)
+        precondition(board.value.contains("QUOTE_QUERY") && board.value.contains(selection))
+        NSSavePanel.accepts = true
+        start()
+        Controls.actions["Save HTML…"]!()
+        let saved = try String(contentsOf: NSSavePanel.path, encoding: .utf8)
+        precondition(window.attachedSheet == nil && saved.contains("QUOTE_QUERY") && saved.contains("&lt;img"))
+        precondition(!saved.contains("<img") && board.writes == 2)
+        print("PASS S12 Explicit Copy and Save reached their recorders and HTML escaped the synthetic markup.")
+        print("GAP S12 The reviewed quote preserves the full source query on copy and save. No per-query removal control.")
+    }
+}

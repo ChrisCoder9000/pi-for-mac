@@ -1,0 +1,15 @@
+# Native panels against disposable local browser data. Cancel before applying.
+home
+cra://open?url=${PAGE}
+expect-log loaded 127\.0\.0\.1 \(HTTP 200\)
+cra://debug?cdp=Runtime.evaluate&params={"expression":"document.body.textContent='Testing a Pi quotation';getSelection().selectAllChildren(document.body)"}
+wait 1
+cra://action/piQuote
+wait 1
+cra://debug?windowState=quote
+expect-log window state quote: main0 .*sheet=1
+cra://debug?key=%1B,53,0&target=sheet
+wait 1
+cra://debug?windowState=quoteClosed
+expect-log window state quoteClosed: main0 .*sheet=0
+reject-log fault:

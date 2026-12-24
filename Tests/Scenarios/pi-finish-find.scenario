@@ -1,0 +1,37 @@
+# A Peek drawn in the browser window (CRA_FLAGS=sidebar=window, #1927) has its own find bar in its card, not in a window of
+# its own (panel=0): ⌘F gives the bar the keyboard, Escape gives it back to the Peek's page, and ⌘W from the bar closes the
+# Peek, not the tab under it.
+budget rss=1200 stalls50=40
+pace 0.5
+env CRA_FLAGS=sidebar=window
+seed settings.json {"hasSeenImportPrompt": true, "toolbarDefaultMigrated": true, "showToolbar": true, "peekInEveryTab": true}
+cra://debug?windowSize=1200x800
+cra://open?url=${PAGE}?n=hub
+expect-log GET /page\.html\?n=hub
+wait 1
+cra://debug?cdp=Runtime.evaluate&params={"expression":"String(!!window.open('${PAGE}?n=peeked'))","userGesture":true}
+expect-log GET /page\.html\?n=peeked
+wait 2
+cra://debug?cdp=Runtime.evaluate&target=little&params={"expression":"document.body.textContent='uniquePeekMarker in this pane and uniquePeekMarker in this pane';'changed'"}
+expect-log "value":"changed"
+cra://debug?key=f,3,1048576&page=1&target=little
+wait 1
+cra://debug?littleFindQuery=uniquePeekMarker
+wait 1
+cra://debug?littleFind=entry
+expect-log little find entry: visible=1 .*count=2 active=1 query=uniquePeekMarker$
+cra://debug?key=g,5,1179648&target=littleFind
+wait 1
+cra://debug?littleFind=reverse
+expect-log little find reverse: visible=1 .*count=2 active=2 query=uniquePeekMarker$
+cra://debug?key=g,5,1048576&target=littleFind
+wait 1
+cra://debug?littleFind=forward
+expect-log little find forward: visible=1 .*count=2 active=1 query=uniquePeekMarker$
+cra://debug?findBar=main
+expect-log findBar main: visible=0
+cra://debug?key=%1B,53,0&target=littleFind
+wait 1
+cra://debug?littleFindPlace=escaped
+expect-log little find place escaped: no bar keys=page$
+reject-log fault:

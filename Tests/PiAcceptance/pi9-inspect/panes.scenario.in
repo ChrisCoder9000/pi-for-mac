@@ -1,0 +1,75 @@
+home
+budget rss=1400 stalls50=35
+pace 0.4
+seed settings.json {"hasSeenImportPrompt":true,"toolbarDefaultMigrated":true,"searchSuggestions":false}
+seed keybindings.json {"inspectElement":[{"key":"c","modifiers":1572864,"priority":"overrideWebView"}]}
+cra://debug?windowSize=1500x900
+cra://open?url=${PAGE}?n=left
+expect-log loaded 127\.0\.0\.1 \(HTTP 200\)
+wait 1
+cra://debug?cdp=Runtime.evaluate&params={"expression":"if(location.search.endsWith('@other@')){console.log('PiProbeConsole@other@');fetch('/page.html?req=@other@')}"}
+cra://action/addRightSplit
+cra://navigate?url=${PAGE}?n=right
+expect-log GET /page.html\?n=right
+cra://dismiss
+wait 1
+cra://debug?cdp=Runtime.evaluate&params={"expression":"if(location.search.endsWith('@other@')){console.log('PiProbeConsole@other@');fetch('/page.html?req=@other@')}"}
+@focus@
+wait 1
+expect-log GET /page.html\?req=@other@
+cra://debug?paneFrames=@pane@
+cra://debug?cdp=Runtime.evaluate&params={"expression":"document.body.innerHTML='<button id=probe@pane@>Probe</button>';document.body.firstChild.style.cssText='position:fixed;inset:0;width:180px;height:120px';window.addEventListener('keydown',e=>window.testKey=e.code);location.search+document.hasFocus()"}
+expect-log pane frames @pane@: horizontal [0-9,]+x[0-9]+ [|] [0-9,]+x[0-9]+
+# Inspect uses a personal shortcut with Prefer Pi so a page handler cannot claim the chord.
+cra://debug?key=c,8,1572864&page=1
+wait 6
+cra://debug?devToolsShown=inspect
+cra://debug?devtoolsjs=import('./ui/legacy/legacy.js').then(function(m){console.error('cra picker '+m.ActionRegistry.ActionRegistry.instance().getAction('elements.toggle-element-search').toggled())})
+wait 1
+cra://debug?cdp=Input.dispatchMouseEvent&params={"type":"mouseMoved","x":32,"y":44,"button":"none","pointerType":"mouse"}
+wait 1
+cra://debug?cdp=Input.dispatchMouseEvent&params={"type":"mousePressed","x":32,"y":44,"button":"left","clickCount":1}
+cra://debug?cdp=Input.dispatchMouseEvent&params={"type":"mouseReleased","x":32,"y":44,"button":"left","clickCount":1}
+wait 2
+cra://debug?devtoolsjs=Promise.all([import('./ui/legacy/legacy.js'),import('./core/sdk/sdk.js')]).then(([u,s])=>console.error('PiToolDOM '+u.Context.Context.instance().flavor(s.DOMModel.DOMNode)?.getAttribute('id'))).catch(e=>console.error('PiToolDOMError '+e))
+wait 1
+expect-log tab devtools inspect: windows=0 open=1 .*focus=devtools .*panel=elements$
+expect-log "cra picker true"
+expect-log "PiToolDOM probe@pane@"
+reject-log PiToolDOMError
+cra://action/networkPanel
+wait 6
+cra://debug?devToolsShown=network
+cra://debug?cdp=Runtime.evaluate&params={"expression":"console.log('PiProbeConsole@pane@');fetch('/page.html?req=@pane@');location.search"}
+wait 1
+cra://debug?devtoolsjs=import('./core/sdk/sdk.js').then(function(m){let t=m.TargetManager.TargetManager.instance().primaryPageTarget();console.error('PiToolTarget '+t.inspectedURL());console.error('PiToolMsg '+t.model(m.ConsoleModel.ConsoleModel).messages().map(e=>e.messageText).join(':'));return t.model(m.DOMModel.DOMModel).requestDocument()}).then(d=>console.error('PiToolDoc '+d.documentURL)).catch(e=>console.error('PiToolSDKError '+e))
+cra://debug?devtoolsjs=import('./models/logs/logs.js').then(m=>console.error('PiToolNet '+m.NetworkLog.NetworkLog.instance().requests().map(r=>r.url()).join(':'))).catch(e=>console.error('PiToolNetError '+e))
+wait 1
+expect-log GET /page.html\?req=@pane@
+expect-log tab devtools network: windows=0 open=1 .*focus=devtools .*panel=network$
+expect-log "PiToolTarget http://127\.0\.0\.1:[0-9]+/page\.html\?n=@pane@"
+expect-log "PiToolDoc http://127\.0\.0\.1:[0-9]+/page\.html\?n=@pane@"
+expect-log "PiToolNet .*page\.html\?req=@pane@
+expect-log "PiToolMsg .*PiProbeConsole@pane@
+reject-log "PiToolMsg .*PiProbeConsole@other@
+reject-log "PiToolNet .*page\.html\?req=@other@
+reject-log PiToolSDKError|PiToolNetError
+cra://debug?key=j,38,1572864&page=1&devtools=1
+wait 2
+cra://debug?devToolsShown=console
+expect-log tab devtools console: windows=0 open=1 .*focus=devtools .*panel=console$
+cra://debug?key=i,34,1572864&page=1&devtools=1
+wait 2
+cra://debug?devToolsShown=closed
+expect-log tab devtools closed: windows=0 open=0
+# Record the AppKit responder before any command that could put focus back on the page.
+cra://debug?zoomLevel=1
+cra://debug?key=z,6,0&page=1&target=focused&heard=after
+wait 1
+cra://debug?cdp=Runtime.evaluate&params={"expression":"'AfterClose'+location.search+document.hasFocus()+window.testKey"}
+expect-log "AfterClose\?n=@pane@
+cra://debug?key=u,32,1572864&page=1
+wait 2
+cra://debug?browserWindows=source
+expect-log Cra browser windows source: .*open=view-source:http://127\.0\.0\.1:[0-9]+/page\.html\?n=@pane@ page=1
+reject-log fault:

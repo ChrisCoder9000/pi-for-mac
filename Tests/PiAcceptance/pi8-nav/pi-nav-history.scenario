@@ -1,0 +1,60 @@
+budget rss=1100 stalls50=35
+pace 0.35
+seed settings.json {"hasSeenImportPrompt":true,"toolbarDefaultMigrated":true,"searchSuggestions":false,"showToolbar":false}
+cra://open?url=${PAGE}?n=original
+wait 1.5
+cra://debug?cdp=Runtime.evaluate&params={"expression":"scrollTo(0,1450);'scrolled'","userGesture":true,"returnByValue":true}
+wait 1.4
+cra://debug?cdp=Runtime.evaluate&params={"expression":"location.href='/redirect?to=/page.html?n=landing'","userGesture":true,"returnByValue":true}
+wait 1.3
+cra://debug?cdp=Runtime.evaluate&params={"expression":"scrollTo(0,780);'scrolled'","userGesture":true,"returnByValue":true}
+wait 1.4
+cra://debug?back=redirect
+cra://debug?scroll=redirect
+cra://debug?pageState=redirect
+cra://debug?windowState=redirect
+cra://debug?cdp=Runtime.evaluate&params={"expression":"'redirect='+location.pathname+location.search+' at '+scrollY+' '+document.title","userGesture":true,"returnByValue":true}
+cra://debug?clickAt=760,400&sideButton=back
+wait 1.3
+cra://debug?back=mouseBack
+cra://debug?scroll=mouseBack
+cra://debug?pageState=mouseBack
+cra://debug?windowState=mouseBack
+cra://debug?cdp=Runtime.evaluate&params={"expression":"'mouseBack='+location.pathname+location.search+' at '+scrollY+' '+document.title","userGesture":true,"returnByValue":true}
+cra://debug?key=%5D,30,1048576
+wait 1.2
+cra://debug?back=keyForward
+cra://debug?scroll=keyForward
+cra://debug?pageState=keyForward
+cra://debug?windowState=keyForward
+cra://debug?cdp=Runtime.evaluate&params={"expression":"'keyForward='+location.pathname+location.search+' at '+scrollY+' '+document.title","userGesture":true,"returnByValue":true}
+cra://debug?key=%5B,33,1048576
+wait 1.2
+cra://debug?back=keyBack
+cra://debug?scroll=keyBack
+cra://debug?pageState=keyBack
+cra://debug?windowState=keyBack
+cra://debug?cdp=Runtime.evaluate&params={"expression":"'keyBack='+location.pathname+location.search+' at '+scrollY+' '+document.title","userGesture":true,"returnByValue":true}
+cra://debug?clickAt=760,400&sideButton=forward
+wait 1.3
+cra://debug?back=mouseForward
+cra://debug?scroll=mouseForward
+cra://debug?pageState=mouseForward
+cra://debug?windowState=mouseForward
+cra://debug?cdp=Runtime.evaluate&params={"expression":"'mouseForward='+location.pathname+location.search+' at '+scrollY+' '+document.title","userGesture":true,"returnByValue":true}
+cra://debug?clickAt=238,23&button=right
+wait 1
+cra://debug?historyMenu=backList
+cra://debug?clickAt=100,40&target=historyMenu
+wait 1.4
+cra://debug?back=mouseList
+cra://debug?scroll=mouseList
+cra://debug?clickAt=272,23&button=right
+wait 1
+cra://debug?historyMenu=forwardList
+cra://debug?key=%EF%9C%81,125,0
+cra://debug?historyMenu=focused
+cra://debug?key=%0D,36,0
+wait 1.5
+cra://debug?back=keyList
+cra://debug?scroll=keyList

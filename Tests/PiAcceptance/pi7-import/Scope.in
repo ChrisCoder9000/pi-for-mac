@@ -1,0 +1,78 @@
+import Foundation
+
+/// Exercise the production history selector without requiring a window. Only the source and
+/// the preset profile labels are synthetic. Record just the folder and requested categories.
+@MainActor final class HistoryReviewProbe {
+    struct Origin {
+        let kind: ImportSource.Kind
+        let dataDir: URL
+    }
+    let source: Origin?
+    let historyProfiles: [ImportedProfile]
+    var review = PiImportReview()
+    var proposedNames: [String: String] = [:]
+    var choices = PiImportChoices()
+    var reviewing = true
+    init(_ root: URL) {
+        source = Origin(kind: .chromium, dataDir: root)
+        historyProfiles = ["Default", "Other", "Broken"].map {
+            ImportedProfile(folder: $0, name: $0)
+        }
+        for profile in historyProfiles {
+            review.targets[profile.folder] = .create
+            proposedNames[profile.folder] = profile.name
+        }
+    }
+    nonisolated static func record(_ root: URL, _ folder: String, _ parts: Set<PiHistoryPart>) {
+        let name = "read-" + folder + "-" + parts.map(\.rawValue).sorted().joined(separator: "-")
+        try! Data().write(to: root.appendingPathComponent(name))
+    }
+    func run() async throws {
+        let root = source!.dataDir
+        func calls() throws -> Set<String> {
+            Set(try FileManager.default.contentsOfDirectory(atPath: root.path).filter { $0.hasPrefix("read-") })
+        }
+        func finish() async throws {
+            for _ in 0..<300 where reviewingHistory {
+                try await Task.sleep(nanoseconds: 20_000_000)
+            }
+            precondition(!reviewingHistory)
+        }
+        chooseHistory(false)
+        prepareHistory()
+        try await finish()
+        let first = try calls()
+        precondition(first.isEmpty)
+        review.targets["Broken"] = .skip
+        chooseHistoryPart(.typed, enabled: true)
+        chooseHistoryPart(.typed, enabled: false, folder: "Default")
+        chooseHistoryPart(.visits, enabled: true)
+        chooseHistoryPart(.visits, enabled: false, folder: "Other")
+        prepareHistory()
+        try await finish()
+        let second = try calls()
+        precondition(second == ["read-Default-visits", "read-Other-typed"])
+        precondition(historyBatches["Default"]?.visits.count == 2 && historyBatches["Default"]?.typed.isEmpty == true)
+        precondition(historyBatches["Other"]?.typed.count == 1 && historyBatches["Other"]?.visits.isEmpty == true)
+        precondition(historyBatches["Broken"] == nil)
+        // A mapping change must invalidate both the old rows and all their counts.
+        // Leave the previous results populated and start a competing read.
+        prepareHistory()
+        precondition(historySummaries.isEmpty && historyBatches.isEmpty)
+        proposedNames.removeValue(forKey: "Other")
+        chooseHistory(true)
+        prepareHistory()
+        try await finish()
+        let third = try calls()
+        precondition(third == second.union(["read-Default-browser-typed-visits"]))
+        precondition(historySummaries.count == 1)
+        precondition(historySummaries["Default"]?.contains("2 browser URL totals, no individual visit events") == true)
+        precondition(historySummaries["Default"]?.contains("Latest ") == true)
+        precondition(historyBatches.count == 1 && historyBatches["Other"] == nil)
+        chooseHistory(false)
+        prepareHistory()
+        try await finish()
+        precondition(!reviewingHistory && historySummaries.isEmpty && historyBatches.isEmpty)
+        print("PASS Old profile results cleared immediately and an in-flight read could not repopulate them")
+        print("PASS instrumented history preview read only selected profile categories and reported aggregate totals")
+    }

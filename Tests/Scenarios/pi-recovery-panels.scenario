@@ -1,0 +1,26 @@
+# Native panels against disposable local browser data. Cancel before applying.
+home
+cra://open?url=${PAGE}
+expect-log loaded 127\.0\.0\.1 \(HTTP 200\)
+cra://debug?menuRows=Pi
+expect-log menu rows Pi: About Pi.*Settings.*Share Pi Spaces.*Default Browser.*Import from Another Browser.*Check for Updates.*Pi Tools.*Services
+cra://debug?menuRows=Pi&submenu=Pi%20Tools&label=extra
+expect-log menu rows extra: .*Import & Export Documents.*Restore Window Layout.*Reconnect Downloads.*Open Password Manager.*Shared Documents.*Share Selected Quote.*Motion Settings
+cra://action/piDocumentRecovery
+wait 1
+cra://debug?windowState=doc
+expect-log window state doc: main0 .*sheet=1
+cra://debug?key=%1B,53,0&target=sheet
+wait 1
+cra://debug?windowState=docClosed
+expect-log window state docClosed: main0 .*sheet=0
+cra://action/piMediaRecovery
+wait 1
+cra://debug?windowState=media
+expect-log window state media: main0 .*sheet=1
+cra://debug?key=%1B,53,0&target=sheet
+wait 1
+cra://debug?windowState=mediaClosed
+expect-log window state mediaClosed: main0 .*sheet=0
+cra://debug?checkStore=1
+reject-log fault:

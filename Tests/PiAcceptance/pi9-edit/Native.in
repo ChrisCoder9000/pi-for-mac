@@ -1,0 +1,178 @@
+import AppKit
+
+func verify(_ result: Bool, _ label: String, line: Int = #line) {
+    if !result { print("FAIL", line, label); exit(1) }
+}
+enum L10n { static func tr(_ value: String) -> String { value } }
+
+@MainActor final class Recorder: NSObject {
+    var last: String?
+    @objc func undo(_ sender: Any?) { last = "undo" }
+    @objc func redo(_ sender: Any?) { last = "redo" }
+    @objc func paste(_ sender: Any?) { last = "paste" }
+    @objc func pasteAsPlainText(_ sender: Any?) { last = "match" }
+}
+
+@MainActor final class Field: NSTextView {
+    var board: NSPasteboard!
+    var styles = [String]()
+    convenience init(board: NSPasteboard) {
+        self.init(frame: NSRect(x:0,y:0,width:400,height:120))
+        self.board = board
+        isRichText = true
+        isEditable = true
+        isAutomaticSpellingCorrectionEnabled = false
+        isAutomaticTextReplacementEnabled = false
+        isAutomaticQuoteSubstitutionEnabled = false
+        isAutomaticDashSubstitutionEnabled = false
+        allowsUndo = true
+    }
+    // Chromium names this responder differently from AppKit.
+    @objc func pasteAndMatchStyle(_ sender: Any?) {
+        styles.append("matched")
+        verify(readSelection(from: board, type: .string), "plain transfer")
+    }
+}
+
+@MainActor final class Probe: NSObject {
+    let board = NSPasteboard.withUniqueName()
+    let testWindow = NSWindow(contentRect: NSRect(x:0,y:0,width:500,height:240), styleMask: .borderless, backing: .buffered, defer: true)
+    lazy var field = Field(board: board)
+    var nativePageShortcuts = [NSMenuItem]()
+    var actions = [String]()
+    let edit = NSMenu(title: "Edit")
+    // BUILDER
+    // BRIDGE
+    @objc func copy(_ sender: Any?) {
+        actions.append("copy")
+        transfer()
+    }
+    @objc func cut(_ sender: Any?) {
+        actions.append("cut")
+        transfer()
+        field.insertText("", replacementRange: field.selectedRange())
+    }
+    func transfer() {
+        let selection = field.selectedRange()
+        let plain = (field.string as NSString).substring(with: selection)
+        board.declareTypes([.string,.rtf], owner:nil)
+        verify(board.setString(plain, forType: .string), "plain write")
+        verify(board.setData(field.rtf(from: selection)!, forType: .rtf), "rich write")
+    }
+    @objc func paste(_ sender: Any?) {
+        actions.append("paste")
+        field.styles.append("rich")
+        verify(field.readSelection(from:board, type:.rtf), "rich transfer")
+    }
+    @objc func undo(_ sender: Any?) { actions.append("undo"); field.undoManager?.undo() }
+    @objc func redo(_ sender: Any?) { actions.append("redo"); field.undoManager?.redo() }
+    @objc func performTextFinderAction(_ sender: NSMenuItem) {
+        verify(sender.tag == NSTextFinder.Action.showReplaceInterface.rawValue, "replacement tag")
+        actions.append("replace")
+    }
+    func probeKey(_ value:String, _ code:UInt16, _ flags:NSEvent.ModifierFlags, ignoring:String) -> Bool {
+        let typed = flags.contains(.shift) ? value.uppercased() : value
+        let event = NSEvent.keyEvent(with:.keyDown, location:.zero, modifierFlags:flags, timestamp:0, windowNumber:0,
+                                      context:nil, characters:typed, charactersIgnoringModifiers:ignoring, isARepeat:false, keyCode:code)!
+        return edit.performKeyEquivalent(with:event)
+    }
+    func key(_ value:String, _ code:UInt16, _ flags:NSEvent.ModifierFlags = .command) {
+        verify(probeKey(value, code, flags, ignoring:value), "menu dispatch " + value)
+    }
+    func shiftedProbe(previousControl: Bool) {
+        let recorder = Recorder()
+        let originals = edit.items.map { ($0, $0.keyEquivalent, $0.keyEquivalentModifierMask) }
+        for item in edit.items where recorder.responds(to:item.action!) { item.target = recorder }
+        defer {
+            for (item, key, flags) in originals {
+                item.keyEquivalent = key
+                item.keyEquivalentModifierMask = flags
+                item.target = self
+            }
+        }
+        if previousControl {
+            for (item, key, flags) in originals where flags == [.shift,.command] {
+                item.keyEquivalent = key.lowercased()
+                item.keyEquivalentModifierMask = flags
+            }
+        }
+        for (key,code,wanted) in [("z",UInt16(6),"redo"), ("v",UInt16(9),"match")] {
+            for ignoring in [key.uppercased(),key] {
+                recorder.last = nil
+                let accepted = probeKey(key, code, [.shift,.command], ignoring:ignoring)
+                let actual = recorder.last ?? "unhandled"
+                if !previousControl && ignoring == key.uppercased() {
+                    verify(accepted && actual == wanted, "shifted key route " + ignoring)
+                }
+                let result = previousControl ? "CONTROL" : (accepted && actual == wanted ? "PASS" : "GAP")
+                print(result, "Offscreen Shift-Command-" + key + " with charactersIgnoringModifiers " + ignoring + " reached " + actual)
+            }
+        }
+    }
+    func dispatch(_ value:String, _ code:UInt16, _ flags:NSEvent.ModifierFlags = .command) {
+        field.undoManager!.beginUndoGrouping()
+        key(value,code,flags)
+        field.undoManager!.endUndoGrouping()
+    }
+    func check() {
+        defer { board.releaseGlobally() }
+        testWindow.contentView = field
+        verify(testWindow.makeFirstResponder(field), "offscreen responder")
+        verify(!testWindow.isVisible && !testWindow.isKeyWindow, "no visible or key window")
+        edit.autoenablesItems = false
+        // MENU
+        let find = edit
+        // FIND
+        verify(edit.items.count == 7, "seven commands")
+        for item in edit.items {
+            verify(item.target == nil, "normal responder-chain declaration")
+            verify(responds(to: item.action!), "local selector")
+            item.target = self
+        }
+        shiftedProbe(previousControl:false)
+        // A separate control varies only the casing of the two shifted rows.
+        // Restore the original key assignments before testing editing actions.
+        shiftedProbe(previousControl:true)
+        let history = field.undoManager!
+        history.groupsByEvent = false
+        field.string = "Start Bold End"
+        field.font = NSFont.systemFont(ofSize:15)
+        field.textStorage!.addAttribute(.font,value:NSFont.boldSystemFont(ofSize:31),range:NSRange(location:6,length:4))
+        field.setSelectedRange(NSRange(location:6,length:4))
+        history.removeAllActions()
+        key("c",8)
+        verify(board.string(forType:.string) == "Bold" && field.string == "Start Bold End", "copied only selection")
+        dispatch("x",7)
+        verify(board.string(forType:.string) == "Bold" && field.string == "Start  End", "cut only selection")
+        verify(history.canUndo, "cut history")
+        key("z",6)
+        verify(field.string == "Start Bold End", "undo cut")
+        verify(probeKey("z", 6, [.shift,.command], ignoring:"Z"), "redo by key")
+        verify(field.string == "Start  End", "redo cut")
+        print("PASS AppKit dispatched Copy, Cut, Undo and Redo by key to an offscreen editing target on a unique board")
+        func reset() {
+            field.string = "A red Z"
+            field.font = NSFont.systemFont(ofSize:15)
+            field.setSelectedRange(NSRange(location:2,length:3))
+            field.typingAttributes = [.font:NSFont.systemFont(ofSize:15)]
+            history.removeAllActions()
+        }
+        func size() -> CGFloat { (field.textStorage!.attribute(.font, at:2, effectiveRange:nil) as! NSFont).pointSize }
+        reset()
+        dispatch("v",9)
+        verify(field.string == "A Bold Z" && size() == 31, "style preserved")
+        reset()
+        history.beginUndoGrouping()
+        verify(probeKey("v", 9, [.shift,.command], ignoring:"V"), "paste matching style by key")
+        history.endUndoGrouping()
+        verify(field.string == "A Bold Z" && size() == 15, "style matched")
+        verify(field.styles == ["rich","matched"], "plain paste reached the Chromium selector")
+        key("f",3,[.option,.command])
+        verify(actions == ["copy","cut","undo","redo","paste","replace"], "command order")
+        verify(!testWindow.isVisible && !testWindow.isKeyWindow, "hidden test window")
+        print("PASS Command-V preserved the 31-point source. Shift-Command-V reached Pi’s Chromium selector and adopted the 15-point destination. Option-Command-F dispatched the replacement tag")
+    }
+}
+_ = NSApplication.shared
+NSApp.setActivationPolicy(.prohibited)
+MainActor.assumeIsolated { Probe().check() }

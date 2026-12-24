@@ -1,0 +1,33 @@
+# Pi opens the production import panel from the command registry. No user browser data.
+home
+env CRA_DIA_DIR=${FIXTURES}/Dia
+wait 1
+cra://action/importData
+wait 1
+cra://debug?importList=order
+expect-log import list order: arc\*,dia\*,.*bookmarks-file\*?$
+until-log cra://debug?importPreview=pick import preview pick: step=source favorites=[0-9]+
+cra://debug?importPreview=show
+wait 1
+cra://debug?importPreview=all
+expect-log import preview all: review=false spaces=2 tabs=[1-9][0-9]* folders=[0-9]+ archive=2 history=true enabled=true step=spaces
+cra://debug?importPreview=none
+expect-log import preview none: review=false spaces=0 tabs=0 folders=0 archive=0 history=false enabled=false step=spaces
+cra://debug?importPreview=review
+expect-log import preview review: review=false spaces=0 tabs=0 .* enabled=false
+cra://debug?importPreview=pinsOnly
+expect-log import preview pinsOnly: review=false spaces=1 tabs=[1-9][0-9]* .* archive=0 history=false enabled=true
+cra://debug?importPreview=review
+expect-log import preview review: review=true spaces=1 .* archive=0 history=false enabled=true step=spaces
+wait 1
+cra://debug?importPreview=back
+expect-log import preview back: review=false spaces=1
+cra://debug?importPreview=confirmFixture
+expect-log import preview confirmFixture: review=false spaces=1 .*step=spaces
+cra://debug?importPreview=review
+cra://debug?importPreview=confirmFixture
+expect-log import preview confirmFixture: review=true spaces=1 .*step=progress
+wait 2
+cra://debug?checkStore=1
+reject-log import: [0-9]+ typed addresses into history
+reject-log fault:

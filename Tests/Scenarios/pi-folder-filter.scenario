@@ -1,0 +1,39 @@
+# Filter a closed Project folder through its own search field, then open the matching row.
+port 47943
+budget rss=1200 stalls50=40
+seed settings.json {"hasSeenImportPrompt":true,"toolbarDefaultMigrated":true,"searchSuggestions":false,"autoArchiveEnabled":false,"tabHeight":32,"tabTextSize":12}
+seed sidebar.json {"version":1,"spaceOrder":["A0000000-0000-0000-0000-000000000001"],"spaces":[{"id":"A0000000-0000-0000-0000-000000000001","title":"Home","emoji":"🏠","theme":{"colors":["#8389FF","#8389FF"],"intensity":0.5,"noise":0,"appearance":"light","accent":"#8389FF","solid":true,"key":["#8389FF"]},"favoritesContainerID":"C0000000-0000-0000-0000-000000000011","pinnedContainerID":"C0000000-0000-0000-0000-000000000012","todayContainerID":"C0000000-0000-0000-0000-000000000013","createdAt":"2026-11-06T08:00:00Z"}],"items":[{"id":"C0000000-0000-0000-0000-000000000011","children":[],"isUnread":false,"createdAt":"2026-11-06T08:00:00Z","data":{"container":{"_0":{"favorites":{"spaceID":"A0000000-0000-0000-0000-000000000001"}}}}},{"id":"C0000000-0000-0000-0000-000000000012","children":["F0000000-0000-0000-0000-000000000001"],"isUnread":false,"createdAt":"2026-11-06T08:00:00Z","data":{"container":{"_0":{"pinned":{"spaceID":"A0000000-0000-0000-0000-000000000001"}}}}},{"id":"C0000000-0000-0000-0000-000000000013","children":["F0000000-0000-0000-0000-000000000005","E0000000-0000-0000-0000-000000000007"],"isUnread":false,"createdAt":"2026-11-06T08:00:00Z","data":{"container":{"_0":{"today":{"spaceID":"A0000000-0000-0000-0000-000000000001"}}}}},{"id":"F0000000-0000-0000-0000-000000000001","parentID":"C0000000-0000-0000-0000-000000000012","title":"Project","children":["E0000000-0000-0000-0000-000000000001","E0000000-0000-0000-0000-000000000002"],"isUnread":false,"createdAt":"2026-11-06T08:00:00Z","data":{"folder":{}}},{"id":"E0000000-0000-0000-0000-000000000001","parentID":"F0000000-0000-0000-0000-000000000001","children":[],"isUnread":false,"createdAt":"2026-11-06T08:00:00Z","data":{"tab":{"_0":{"url":"http://127.0.0.1:47943/page.html?n=overview","savedTitle":"Fixture overview","timeLastActiveAt":"2026-11-06T09:00:00Z","savedURL":"http://127.0.0.1:47943/page.html?n=overview"}}}},{"id":"E0000000-0000-0000-0000-000000000002","parentID":"F0000000-0000-0000-0000-000000000001","children":[],"isUnread":false,"createdAt":"2026-11-06T08:00:00Z","data":{"tab":{"_0":{"url":"http://127.0.0.1:47943/page.html?n=mock","savedTitle":"Fixture mock","timeLastActiveAt":"2026-11-06T08:30:00Z","savedURL":"http://127.0.0.1:47943/page.html?n=mock"}}}},{"id":"F0000000-0000-0000-0000-000000000005","parentID":"C0000000-0000-0000-0000-000000000013","title":"Reading","children":["E0000000-0000-0000-0000-000000000006","E0000000-0000-0000-0000-000000000008"],"isUnread":false,"createdAt":"2026-11-06T08:00:00Z","data":{"folder":{}},"tabGroup":true},{"id":"E0000000-0000-0000-0000-000000000006","parentID":"F0000000-0000-0000-0000-000000000005","children":[],"isUnread":false,"createdAt":"2026-11-06T08:00:00Z","data":{"tab":{"_0":{"url":"http://127.0.0.1:47943/page.html?n=wiki","savedTitle":"Fixture wiki","timeLastActiveAt":"2026-11-06T09:00:00Z"}}}},{"id":"E0000000-0000-0000-0000-000000000008","parentID":"F0000000-0000-0000-0000-000000000005","children":[],"isUnread":false,"createdAt":"2026-11-06T08:00:00Z","data":{"tab":{"_0":{"url":"http://127.0.0.1:47943/page.html?n=news","savedTitle":"Fixture news","timeLastActiveAt":"2026-11-06T08:30:00Z"}}}},{"id":"E0000000-0000-0000-0000-000000000007","parentID":"C0000000-0000-0000-0000-000000000013","children":[],"isUnread":false,"createdAt":"2026-11-06T08:00:00Z","data":{"tab":{"_0":{"url":"http://127.0.0.1:47943/page.html?n=loose","savedTitle":"Fixture loose","timeLastActiveAt":"2026-11-06T08:00:00Z"}}}}]}
+wait 2
+cra://debug?selectTab=n=loose
+wait 1
+cra://debug?selectedTab=before
+cra://debug?groupRows=before
+cra://debug?folderPreview=F0000000-0000-0000-0000-000000000001
+wait 0.6
+cra://debug?folderPreviewRows=before
+cra://debug?key=m,46,0&target=folderPreview
+cra://debug?key=o,31,0&target=folderPreview
+cra://debug?key=c,8,0&target=folderPreview
+cra://debug?key=k,40,0&target=folderPreview
+wait 0.5
+cra://debug?folderPreviewRows=filtered
+cra://debug?folderPreviewSelected=filtered
+cra://debug?selectedTab=filtering
+cra://debug?key=%0D,36,0&target=folderPreview
+wait 1
+cra://debug?selectedTab=chosen
+cra://debug?folderPreviewOpen=after
+cra://debug?groupRows=after
+cra://debug?cdp=Runtime.evaluate&params={"expression":"'folder-target='+location.search"}
+expect-log selected tab before: \S+n=loose$
+expect-log group rows before: Project d0, Reading d0
+reject-log group rows before: .*Fixture mock
+expect-log Cra folderPreview before: rows=Fixture overview, Fixture mock$
+expect-log Cra folderPreview filtered: rows=Fixture mock$
+expect-log Cra folderPreview filtered: selected=0$
+expect-log selected tab filtering: \S+n=loose$
+expect-log selected tab chosen: \S+n=mock$
+expect-log Cra folderPreview after: open=none$
+expect-log group rows after: Project d0, Fixture mock d1
+expect-log "value":"folder-target=\?n=mock"
+reject-log fault:

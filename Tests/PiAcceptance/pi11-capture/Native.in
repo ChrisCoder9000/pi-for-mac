@@ -1,0 +1,31 @@
+import AppKit
+import ObjectiveC
+
+// Verify runtime conformance without creating a sharing service or presenting UI.
+@main @MainActor private enum Native {
+    static func main() {
+        let picker = CaptureImagePicker()
+        let methods: [(Protocol, [String])] = [
+            (NSSharingServicePickerDelegate.self, [
+                "sharingServicePicker:delegateForSharingService:",
+                "sharingServicePicker:didChooseSharingService:"
+            ]),
+            (NSSharingServiceDelegate.self, [
+                "sharingService:sourceWindowForShareItems:sharingContentScope:",
+                "sharingService:didShareItems:",
+                "sharingService:didFailToShareItems:error:"
+            ])
+        ]
+        for (api, selectors) in methods {
+            precondition(picker.conforms(to: api))
+            for name in selectors {
+                let selector = NSSelectorFromString(name)
+                let method = protocol_getMethodDescription(api, selector, false, true)
+                precondition(method.name == selector && picker.responds(to: selector), name)
+                print("PASS C10 AppKit callback \(name)")
+            }
+        }
+        picker.close()
+        picker.close()
+    }
+}

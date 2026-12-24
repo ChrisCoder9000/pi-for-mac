@@ -1,0 +1,9 @@
+# B03 editing and Find checks
+
+From the repository root, run `CRA_APP="$PWD/build/Pi.app" Tests/PiAcceptance/pi8-find/run.sh` and `Tests/PiAcceptance/pi8-find/native.sh`. Set `PI_TEST_ROOT` to an absolute path for a different scratch directory. The web checks use test-local.sh, temporary profiles, fake inputs, the loopback fixture server and background debug events. They do not send system-wide input.
+
+The browser checks cover DOM selection replacement and read-only rejection, synthetic Chromium undo/redo commands, the Paste and Match Style responder, a three-match read-only document, and three shortcut priorities inside a contenteditable field. The document case exercises Find Previous by action. The reverse-page case uses Command-Shift-G targeted at the page. Both require the final ordinal and the scroll position. Undo and redo include explicit Chromium command names, so they do not prove the macOS menu dispatch path.
+
+Preview 9 runs both focused-field regressions in the default group. Run `run.sh reverse-key reverse-lowercase` with the same environment to exercise the exact uppercase and lowercase versions of the background Find panel key hook. In Preview 8 the uppercase event did not move the selection. Lowercase with the same modifier mask moved forward. Each test expects the correct backward wrap and the final scroll position. A physical foreground key is unverified.
+
+The AppKit probe extracts Pi's menu item builder and selection-to-find method. It replaces the Find board with a private named pasteboard, supplies the selection and observes the query. It explicitly serializes source string and RTF, simulates deletion, and imports into a second NSTextView using the two formats. It does not invoke system Cut, Copy or Paste, inspect the system clipboard or open a replacement window.

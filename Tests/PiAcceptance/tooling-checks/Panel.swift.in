@@ -1,0 +1,19 @@
+import Foundation
+import CraCore
+class NSSavePanel {
+    enum Response { case OK }
+    var nameFieldStringValue = ""
+    var message = ""
+    func runModal() -> Response { precondition(message.contains("cannot be updated or revoked")); return .OK }
+    var url: URL? { CKContainer.home.appendingPathComponent(nameFieldStringValue) }
+}
+@MainActor final class Panel {
+    var message = ""
+    var books: [PiShareBook] = []
+    var link = "", reviewed = "", go = false
+    var callback: (@MainActor (PiSharedCloud) async throws -> Void)?
+    func field(_ a: String, _ b: String, _ c: String) -> String? { link }
+    func cloud(_ action: @escaping @MainActor (PiSharedCloud) async throws -> Void) { callback = action }
+    func perform(_ action: () throws -> Void) { try! action() }
+    func confirm(_ a: String, _ b: String, _ c: String) -> Bool { reviewed = a + b; return go }
+    func put(_ book: PiShareBook, _ msg: String) throws { books.append(book); message = msg }

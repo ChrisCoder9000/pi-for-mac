@@ -1,0 +1,17 @@
+budget rss=1200 stalls50=40
+pace 0.4
+seed settings.json {"hasSeenImportPrompt":true,"toolbarDefaultMigrated":true,"showToolbar":false,"autoArchiveEnabled":false}
+cra://open?url=${PAGE}?n=two
+until-log cra://debug?pagesElsewhere=two pages elsewhere two: w0 live=n=two blurred=-$
+cra://open?url=${ORIGIN}/whole-page-link.html?n=one
+expect-log GET /whole-page-link\.html\?n=one
+wait 1.5
+cra://action/newWindow
+wait 1.5
+cra://debug?selectTab=n=one&window=1
+until-log cra://debug?pagesElsewhere=taken pages elsewhere taken: w0 live=- blurred=n=one \| w1 live=n=one blurred=-$
+until-log cra://debug?elsewhereLook=taken elsewhere look taken: w0 n=one:opacity=0\.60 blur=0 fill=0\.00 bar=0\.60 snapshot=1 full=1 \| w1 -$
+cra://debug?selectTab=n=two&window=1
+until-log cra://debug?pagesElsewhere=switched pages elsewhere switched: w0 live=n=one blurred=- \| w1 live=n=two blurred=-$
+reject-log GET /page\.html\?n=followed
+reject-log fault:

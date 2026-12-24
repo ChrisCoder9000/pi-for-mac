@@ -1,0 +1,30 @@
+# Run only on a build containing the Peek copy fix. A test-specific named board isolates this command.
+budget rss=1050 stalls50=60
+env CRA_TEST_PASTEBOARD=local.pi.synthetic.peek-sidebar
+seed settings.json {"hasSeenImportPrompt":true,"toolbarDefaultMigrated":true,"showToolbar":false,"peekInEveryTab":true,"defaultLinkDestination":{"littleWindow":{}}}
+
+cra://open?url=${PAGE}?n=parent%26utm_source=sample%26id=1
+expect-log loaded 127\.0\.0\.1 \(HTTP 200\)
+wait 1
+cra://action/copyURL
+wait 1
+cra://debug?pasteboard=parent
+expect-log pasteboard parent: \S*n=parent&id=1$
+
+cra://debug?cdp=Runtime.evaluate&params={"expression":"String(!!window.open('${PAGE}?n=peek'+String.fromCharCode(38)+'utm_source=fixture'+String.fromCharCode(38)+'id=2'+String.fromCharCode(35)+'top'))","userGesture":true}
+expect-log peek: from
+wait 2
+cra://debug?peeks=before
+expect-log Cra peeks before: shown \S*n=peek&utm_source=fixture&id=2#top$
+cra://debug?key=C,8,1179648&page=1&target=little&source=keyboard
+wait 1
+cra://debug?pasteboard=peek
+expect-log pasteboard peek: \S*n=peek&id=2#top$
+cra://debug?key=%1B,53,0&page=1&target=little
+wait 1
+cra://debug?peeks=away
+expect-log Cra peeks away: none$
+cra://action/copyURL
+wait 1
+cra://debug?pasteboard=back
+expect-log pasteboard back: \S*n=parent&id=1$

@@ -1,0 +1,14 @@
+# The File command opens a local document. Its tab survives a relaunch and
+# the Notes command reuses one library tab. Neither exposes a web document.
+home
+budget rss=900 stalls50=35
+pace 0.4
+cra://action/piNewNote
+until-log cra://debug?splitPanes=new-note&eval=location.href split pane new-note 0: pinote:///[0-9a-f-]{36} → error: Notes are local documents$
+expect-file sidebar.json Untitled Note
+relaunch
+until-log cra://debug?splitPanes=restored-note&eval=location.href split pane restored-note 0: pinote:///[0-9a-f-]{36} → error: Notes are local documents$
+cra://action/piNotes
+until-log cra://debug?splitPanes=notes-library&eval=location.href split pane notes-library 0: pinote:///library → error: Notes are local documents$
+cra://action/piNotes
+until-log cra://debug?browserWindows=one-library browser windows one-library: kind=normal listed=1 tabs=2 open=1

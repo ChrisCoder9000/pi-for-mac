@@ -1,0 +1,16 @@
+# The synthetic record omits the profile name. Work must request confirmation.
+# The fixture then approves both valid records, just as selecting both rows does.
+# Restore two ordinary windows and skip private, blank and unresolved records.
+env PI_WINDOW_FIXTURE=1
+budget rss=900 stalls50=35
+seed settings.json {"hasSeenImportPrompt": true, "toolbarDefaultMigrated": true}
+profile ${FIXTURES}/TwoProfiles
+cra://open?url=${PAGE}?n=workspace1&space=A0000000-0000-0000-0000-000000000001
+expect-log loaded 127\.0\.0\.1 \(HTTP 200\)
+wait 1
+cra://open?url=${PAGE}?n=workspace2&space=A0000000-0000-0000-0000-000000000002
+expect-log loaded 127\.0\.0\.1 \(HTTP 200\)
+wait 1
+cra://debug?piFixture=workspace
+expect-log workspace fixture: ready,confirm,missingSpace,excludedPrivate,excludedBlank opened=2 new=2 selected=2$
+reject-log fault:

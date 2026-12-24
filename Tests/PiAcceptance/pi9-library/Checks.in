@@ -1,0 +1,104 @@
+import AppKit
+
+@MainActor final class AppDelegate: NSObject, NSApplicationDelegate {
+    static let pasteboard = NSPasteboard.withUniqueName()
+    var store: SidebarStore { fatalError("unexpected running download") }
+    func openProfilePage(_ page: String, profileID: UUID?) -> NSWindowController { fatalError("unexpected manager") }
+}
+
+@MainActor final class RecordingWorkspace {
+    static let shared = RecordingWorkspace()
+    var revealed: [URL] = []
+    var recycleRequests: [[URL]] = []
+    func open(_ url: URL) { fatalError("unexpected open") }
+    func activateFileViewerSelecting(_ urls: [URL]) { revealed += urls }
+    func recycle(_ urls: [URL], completionHandler: @escaping ([URL: URL], Error?) -> Void) {
+        recycleRequests.append(urls)
+        completionHandler([:], CocoaError(.userCancelled))
+    }
+}
+
+@MainActor final class Drag {
+    var downAt: NSPoint? = .zero
+    var entry: DownloadHistory.Entry?
+    var captured: NSDraggingItem?
+    let card = NSView(frame: NSRect(x: 0, y: 0, width: 290, height: 48))
+    let thumb = NSView()
+    func dragImage() -> NSImage? { NSImage(size: card.frame.size) }
+    /* DRAG */
+}
+
+@main struct Checks {
+    @MainActor static func main() throws {
+        let root = URL(fileURLWithPath: ProcessInfo.processInfo.environment["PI_LIBRARY_WORK"]!, isDirectory: true)
+        precondition(root.lastPathComponent.hasPrefix("pi9-library."))
+        let fm = FileManager.default
+        _ = NSApplication.shared
+        let history = DownloadHistory.shared
+        precondition(history.entries.isEmpty)
+        let board = AppDelegate.pasteboard
+        defer { board.releaseGlobally() }
+        let source = root.appendingPathComponent("Source.png")
+        let bytes = try Data(contentsOf: source)
+        let file = root.appendingPathComponent("Café–Project.png")
+        let replacement = root.appendingPathComponent("Elsewhere.png")
+        try bytes.write(to: file)
+        let row = history.add(path: file.path, profile: "Default")
+        let other = history.add(path: source.path, profile: "Test")
+        precondition(history.recent().count == 2 && history.library(query: "").count == 2)
+        precondition(history.library(query: "PROJECT").map(\.path) == [file.path])
+        precondition(history.library(query: "elsewhere").isEmpty)
+        try fm.moveItem(at: file, to: replacement)
+        precondition(history.library(query: "project").isEmpty)
+        precondition(history.recent().map(\.path) == [source.path])
+        precondition(history.library(query: "").map(\.path) == [source.path])
+        try fm.moveItem(at: replacement, to: file)
+        precondition(history.library(query: "project").map(\.path) == [file.path])
+        print("PASS search, external rename, stale rows in tray and Library, restored file and unrelated profile")
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        DownloadRowMenu.fill(menu, for: .finished(row))
+        let kind = DownloadRowMenu.kind(of: row.name)
+        func invoke(_ action: DownloadMenu.Action) {
+            let title = DownloadMenu.title(action, kind: kind, fileName: row.name)
+            let index = menu.indexOfItem(withTitle: title)
+            precondition(index >= 0 && menu.items[index].isEnabled)
+            menu.performActionForItem(at: index)
+        }
+        let workspace = RecordingWorkspace.shared
+        invoke(.showInFinder)
+        precondition(workspace.revealed == [file])
+        invoke(.copy)
+        precondition(board.pasteboardItems?.count == 1)
+        precondition(board.string(forType: .fileURL) == file.absoluteString)
+        precondition(board.data(forType: .png) == bytes)
+        print("PASS production menu, recorded Show in Finder target, one file URL and matching image bytes on a named board")
+        let drag = Drag()
+        drag.entry = row
+        for distance in [3.0, 4.0] {
+            let event = NSEvent.mouseEvent(with: .leftMouseDragged, location: NSPoint(x: distance, y: 0), modifierFlags: [],
+                                           timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+            drag.mouseDragged(with: event)
+            if distance == 3 { precondition(drag.captured == nil) }
+        }
+        let item = drag.captured!
+        precondition(item.draggingFrame == drag.card.frame)
+        precondition((item.item as? NSURL)?.path == file.path)
+        print("PASS 3 pt drag threshold, 4 pt native drag item with original URL and a 48 pt row frame")
+        invoke(.hide)
+        precondition(history.entries == [other] && history.recent().map(\.path) == [source.path])
+        precondition(workspace.recycleRequests.isEmpty)
+        let preserved = try Data(contentsOf: file)
+        precondition(preserved == bytes)
+        let again = history.add(path: file.path, profile: "Default")
+        let trash = NSMenu()
+        trash.autoenablesItems = false
+        DownloadRowMenu.fill(trash, for: .finished(again))
+        let action = DownloadMenu.title(.moveToTrash, kind: kind, fileName: row.name)
+        let index = trash.indexOfItem(withTitle: action)
+        precondition(index >= 0)
+        trash.performActionForItem(at: index)
+        precondition(workspace.recycleRequests == [[file]] && history.entries.contains(again))
+        print("PASS Hide preserved the file without recycling. Move to Trash requested exactly one URL and simulated cancellation retained the row.")
+    }
+}

@@ -1,0 +1,91 @@
+import Foundation
+import CraCore
+
+@main @MainActor private enum Checks {
+    static func main() async throws {
+        let fm = FileManager.default
+        let root = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
+        precondition(root.path.contains("/pi-privacy-") && root.lastPathComponent == "home")
+        precondition(fm.homeDirectoryForCurrentUser.resolvingSymlinksInPath().path == root.resolvingSymlinksInPath().path)
+        precondition(AppPaths.supportDir.resolvingSymlinksInPath().path == root.appendingPathComponent("app").resolvingSymlinksInPath().path)
+        let clock = ManualScheduler()
+        let store = SidebarStore(clock: clock)
+        store.settings.sendAnonymousData = false
+        precondition(!store.settings.sendsCheckIn && !store.settings.sendsUsageStats && store.settings.crashReportsInEffect == .never)
+        let reporter = SharingService.shared
+        precondition(!reporter.mayReport)
+        reporter.start(store: store, clock: clock)
+        reporter.sendCheckInIfDue(force: true)
+        reporter.sendStatsIfDue(force: true)
+        reporter.checkCrashReports()
+        precondition(reporter.currentStats() == nil && reporter.attempts == 0)
+        precondition(!fm.fileExists(atPath: AppPaths.file("sharing.json").path))
+        print("PASS R06 Reporting startup and forced check-in, stats and crash checks left the reporting transport unused.")
+        store.settings.memberName = "SEED_MEMBER_NAME"
+        store.settings.downloadLocations = ["Default": DownloadLocation(folder: "/Volumes/SEED_DOWNLOAD_PATH")]
+        store.settings.personalBlockFilters = "SEED_FILTER_PATTERN"
+        store.settings.siteSearchAddresses = ["custom-search.invalid": "https://custom-search.invalid/SEED_CUSTOM_SEARCH?q=%s"]
+        store.settings.newTabPageAddress = "https://new-site.invalid/SEED_NEW_TAB"
+        store.settings.websiteAppearance = .dark
+        let sid = store.orderedSpaces.first!.id
+        _ = store.createTab(url: "https://known-site.invalid/PI_EXPORT_CONTROL?q=SEED_URL_QUERY",
+                            title: "Test", in: sid, pinned: true)
+        _ = store.createProfile(name: "SEED_PRIVATE_PROFILE")
+        _ = try PiNoteStore(root: AppPaths.supportDir, profile: nil).create(title: "Selection", body: "PI_SELECTION_CONTROL")
+        store.flushSaves()
+        try VaultChecks.run()
+        try await checkApproval()
+        let sync = SettingsSyncService(store: store, clock: clock, deviceID: "test-device")
+        sync.runPictures = { task, done in done(task.run()) }
+        let folders = ["paired", "export", "choices"].map { root.appendingPathComponent($0, isDirectory: true) }
+        for directory in folders { try fm.createDirectory(at: directory, withIntermediateDirectories: true) }
+        precondition(sync.enable(folder: folders[0]) == .synced)
+        sync.disable()
+        var completed = false
+        sync.export(to: folders[1]) { error in precondition(error == nil); completed = true }
+        precondition(completed)
+        let feed = PiSelectiveSync()
+        feed.start(sync)
+        var scope = PiSyncScope(deviceID: sync.deviceID, alias: "Lab", destination: folders[2], spaces: [sid])
+        scope.appearance = true
+        scope.shortcuts = true
+        scope.archive = true
+        scope.today = true
+        scope.notes = true
+        scope.boosts = true
+        scope.easels = true
+        let packet = try await feed.payload(scope)
+        _ = try packet.publish(scope)
+        precondition(Fixture.vault.count == 2)
+        print("PASS R06 Reporting gates disabled for check-in, usage and crashes. Only local export paths selected.")
+
+        let reports = root.appendingPathComponent("Library/Logs/DiagnosticReports")
+        try fm.createDirectory(at: reports, withIntermediateDirectories: true)
+        let raw = "TRACE_CONTROL " + NSHomeDirectory() + "/test https://USER_MARK:PASS_MARK@known-site.invalid/SECRET_PATH?q=SECRET_QUERY#SECRET_FRAGMENT --auth-server-allowlist=SECRET_SSO"
+        let hostile = #"https:\/\/novel-site.invalid\/ESCAPED_PATH?q=ESCAPED_QUERY https://known-site.invalid?MULTI_QUERY=1#SECOND_FRAGMENT free_text=FREE_QUERY profile=FREE_PROFILE"#
+        for url in [CraLog.file, CraLog.previousFile, AppPaths.log, CraLog.chromiumPreviousFile] {
+            precondition(url.deletingLastPathComponent().resolvingSymlinksInPath().path == AppPaths.supportDir.resolvingSymlinksInPath().path)
+            precondition((try? fm.destinationOfSymbolicLink(atPath: url.path)) == nil)
+            try Data((raw + "\n" + hostile).utf8).write(to: url)
+        }
+        for file in ["Cra-recent.ips", "Cra Helper (Renderer)-recent.ips", "Craft-other.ips", "Cra-old.ips"] {
+            let path = reports.appendingPathComponent(file)
+            try Data((raw + "\n" + hostile).utf8).write(to: path)
+            if file == "Cra-old.ips" {
+                try fm.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -9 * 86400)], ofItemAtPath: path.path)
+            }
+        }
+        func export(_ target: URL?) {
+            Diagnostics.save(pages: raw, gpu: raw, perf: [("perf/perf.json",raw + " perf-site.invalid")],
+                             perfSites: ["perf-site.invalid"], extensions: [raw], store: store, to: target)
+        }
+        export(nil)
+        let children = try fm.contentsOfDirectory(atPath: root.path)
+        precondition(!children.contains { $0.hasSuffix(".zip") })
+        for hide in [false, true] {
+            store.settings.perfHidesSiteNames = hide
+            export(root.appendingPathComponent(hide ? "hidden.zip" : "visible.zip"))
+        }
+        print("PASS R06 Cancel followed by visible and hidden site exports from the diagnostics archive writer.")
+    }
+}

@@ -1,0 +1,36 @@
+home
+env PI_BINDING_FIXTURE=1
+budget rss=1100 stalls50=60
+cra://debug?piBindingFixture=notesRead
+expect-log Pi Notes enabled=false single=false split=false commands=true
+cra://debug?piBindingFixture=notesOn
+expect-log Pi Notes enabled=true single=true split=true commands=true
+cra://debug?piBindingFixture=notesConflict
+expect-log Pi Notes enabled=true single=true split=false commands=true
+cra://debug?piBindingFixture=notesClearConflict
+expect-log Pi Notes enabled=true single=true split=true commands=true
+relaunch
+wait 2
+cra://debug?piBindingFixture=notesRead
+expect-log Pi Notes enabled=true single=true split=true commands=true
+cra://open?url=${PAGE}?n=note-keys
+expect-log loaded 127\.0\.0\.1 \(HTTP 200\)
+wait 2
+cra://debug?key=n,45,786432&page=1&source=keyboard
+until-log cra://debug?split=paired split paired: panes=\S+n=note-keys \| pinote:///[0-9a-f-]{36} selected=pinote:///[0-9a-f-]{36} downloads=0$
+cra://action/previousSplitPane
+wait 1
+cra://action/closeSplitPane
+wait 1
+until-log cra://debug?splitPanes=solo&eval=location.href split pane solo 0: pinote:///[0-9a-f-]{36} → error: Notes are local documents$
+cra://debug?piBindingFixture=notesRemove
+expect-log Pi Notes enabled=true single=true split=false commands=true
+cra://debug?piBindingFixture=notesOff
+expect-log Pi Notes enabled=false single=false split=false commands=true
+cra://debug?piBindingFixture=notesOn
+expect-log Pi Notes enabled=true single=true split=false commands=true
+relaunch
+wait 2
+cra://debug?piBindingFixture=notesRead
+expect-log Pi Notes enabled=true single=true split=false commands=true
+until-log cra://debug?splitPanes=reopen&eval=location.href split pane reopen 0: pinote:///[0-9a-f-]{36} → error: Notes are local documents$

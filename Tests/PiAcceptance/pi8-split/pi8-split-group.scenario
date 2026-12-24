@@ -1,0 +1,63 @@
+budget rss=900 stalls50=40
+pace 0.5
+seed settings.json {"hasSeenImportPrompt": true, "toolbarDefaultMigrated": true, "showToolbar": false, "newTabsAtTop": false, "autoArchiveEnabled": false}
+
+cra://debug?windowSize=1200x800
+cra://open?url=${PAGE}?n=other
+expect-log n=other HTTP
+cra://open?url=${PAGE}?n=left
+expect-log n=left HTTP
+wait 1
+cra://action/addSplitView
+cra://navigate?url=${PAGE}?n=right
+expect-log GET /page.html\?n=right
+wait 1
+
+cra://debug?splitPanes=set&eval=(window.tag=location.search.slice(3),sessionStorage.setItem('saved',window.tag),history.replaceState({tag:'one'},''),history.pushState({tag:'two'},'',location.search+'2'),window.tag)
+wait 0.6
+cra://debug?splitPanes=marked&eval=[location.search,history.length,history.state?.tag,sessionStorage.getItem('saved'),window.tag].join(':')
+cra://debug?folderCardsOn=1
+
+wait 1
+cra://debug?todayOrder=before
+expect-log today order before: \S+n=other \| \[\S+n=left2 \+ \S+n=right2\]$
+cra://debug?splitPanes=before&eval=[location.search,history.length,history.state?.tag,sessionStorage.getItem('saved'),window.tag].join(':')
+
+# ⌘T, then New Group with Tab on the pane in front: Group 1 in the split's place, the whole split in it.
+cra://commandbar?query=new%20group%20with
+wait 2
+cra://debug?commandBarPick=New%20Group%20with%20Tab
+expect-log command bar pick New Group with Tab: other
+wait 1
+cra://debug?todayOrder=grouped
+expect-log today order grouped: \S+n=other \| Group 1\{\[\S+n=left2 \+ \S+n=right2\]\}$
+cra://debug?splitPanes=grouped&eval=[location.search,history.length,history.state?.tag,sessionStorage.getItem('saved'),window.tag].join(':')
+
+# ⌘Z in the name field, before a name is typed: the group goes, and the split is back in its place, whole.
+cra://debug?key=z,6,1048576
+wait 1
+cra://debug?todayOrder=undone
+expect-log today order undone: \S+n=other \| \[\S+n=left2 \+ \S+n=right2\]$
+cra://debug?splitPanes=undone&eval=[location.search,history.length,history.state?.tag,sessionStorage.getItem('saved'),window.tag].join(':')
+reject-log fault:
+cra://debug?checkStore=1
+cra://debug?splitPanes=backaction&eval=history.back()
+wait 1
+cra://debug?splitPanes=back&eval=[location.search,history.length,history.state?.tag,sessionStorage.getItem('saved'),window.tag].join(':')
+cra://debug?splitPanes=forwardaction&eval=history.forward()
+wait 1
+cra://debug?splitPanes=forward&eval=[location.search,history.length,history.state?.tag,sessionStorage.getItem('saved'),window.tag].join(':')
+cra://debug?checkStore=1
+relaunch
+wait 3
+cra://debug?todayOrder=restarted
+cra://debug?split=afterRestart
+cra://debug?splitPanes=afterRestart&eval=[location.search,history.length,history.state?.tag,sessionStorage.getItem('saved'),window.tag].join(':')
+# The previous document is gone, but the URLs, selection, and both history entries must return.
+cra://debug?splitPanes=restoreBackAction&eval=history.back()
+wait 1.1
+cra://debug?splitPanes=restoreBack&eval=[location.search,history.length,history.state?.tag].join(':')
+cra://debug?splitPanes=restoreForwardAction&eval=history.forward()
+wait 1.1
+cra://debug?splitPanes=restoreForward&eval=[location.search,history.length,history.state?.tag].join(':')
+cra://debug?checkStore=1

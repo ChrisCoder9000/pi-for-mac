@@ -1,0 +1,21 @@
+# The existing menu sequence already verified Copy and an attached Save sheet.
+cra://debug?endSheets=1
+wait 1
+cra://debug?captureState=resumed
+expect-log capture state resumed: open=1 away=0$
+cra://debug?captureMenu=Sh
+expect-log capture menu: typed=Sh keyboard=field rows=Share\.\.\.$
+cra://debug?captureMenu=sHaRe
+expect-log capture menu: typed=sHaRe keyboard=field rows=Share\.\.\.$
+cra://debug?captureState=filtered
+expect-log capture state filtered: open=1 away=0$
+cra://debug?captureMenu=Save
+expect-log capture menu: typed=Save keyboard=field rows=Save to Library\|Save\.\.\.$
+cra://debug?captureMenu=-
+expect-log capture menu: typed= keyboard=field rows=Save to Library\|Copy\|Save\.\.\.\|Send via iMessage\.\.\.\|—\|Edit\|Retake\|—\|New Easel$
+cra://debug?captureState=clear
+expect-log capture state clear: open=1 away=0$
+cra://debug?pasteboardImage=filtered
+expect-log pasteboard image filtered: [0-9]+x[0-9]+
+reject-log capture menu: no row
+reject-log fault:

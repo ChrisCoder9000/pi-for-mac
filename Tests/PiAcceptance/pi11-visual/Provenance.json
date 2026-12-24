@@ -1,0 +1,43 @@
+{
+  "release": "0.1.0-pi.9",
+  "confirmedBuilds": [
+    "202612242159",
+    "202612242211",
+    "202612242222"
+  ],
+  "confirmations": 6,
+  "fixtures": {
+    "library-media-welcome": {
+      "pngSHA256": "188b4e33529ef47e540150911282c0999c67a113ef55fed2771075e7651fb77c",
+      "width": 608,
+      "height": 1764,
+      "priorRGBA": "97bf67ca5638426e5697ee8f00c928bfb4014b0d1e9b2e92b7dc4c532b4d4fab",
+      "sourceRGBA": "f18f1da67a13e6e625b5612b5ca0c645adf7805a31127488bb947019dbdd542f",
+      "sourceDifference": 1775
+    },
+    "toolbar-pinned-developer": {
+      "pngSHA256": "879b52ccb6eb600cf59c199d760262530b04a271799fc0dff5cacd9e3fea2ac0",
+      "width": 1884,
+      "height": 80,
+      "priorRGBA": "7f0ae2e4fb4125a16ff99850e8bc4cb48b68b3937aeb6516f0ebc85fdabb1a71",
+      "sourceRGBA": "f0900df800d7c6ad6253625cb8e6e192d836caa997780d1623467bc7ce71279d",
+      "sourceDifference": 10989
+    },
+    "toolbar-pinned-split-pane": {
+      "pngSHA256": "b19ebf625e639116431a4aafc345ec24b5cdd4e550a5641205bb590b60294c1f",
+      "width": 932,
+      "height": 64,
+      "priorRGBA": "9789f8156069499a5282030599114b7ed16810d77e10390b9610d0e2a36db920",
+      "sourceRGBA": "04a52d05ff0f88ab31cf8bfc3ff03865941d11705b2963921ba7a2b2691a6bb7",
+      "sourceDifference": 633
+    },
+    "toolbar-pinned-extensions": {
+      "pngSHA256": "c384733d2e17b189a8a8fb016cd2c59b73cb185ed8bf07b887689d7623e02ba2",
+      "width": 1884,
+      "height": 64,
+      "priorRGBA": "531dc967544be00bedf989a1cc403db63abbe8330dd22f3da91c742d788490c4",
+      "sourceRGBA": "54fca4e67b96205ae30ad3ff769df7497d7b32a1163f18ab051d1102cdafc750",
+      "sourceDifference": 0
+    }
+  }
+}

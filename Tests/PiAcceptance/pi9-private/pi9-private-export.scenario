@@ -1,0 +1,54 @@
+home
+env CRA_TEST_EXPORT_DATA=1
+budget rss=1400 stalls50=45
+seed settings.json {"hasSeenImportPrompt": true, "toolbarDefaultMigrated": true, "searchSuggestions":false}
+cra://open?url=${PAGE}?n=piguard-public-62742
+expect-log loaded 127\.0\.0\.1 \(HTTP 200\)
+wait 1
+cra://action/pinTab
+wait 1
+cra://action/newIncognitoWindow
+wait 3
+cra://debug?browserWindows=opened
+expect-log browser windows opened: count=2$
+expect-log browser windows opened: kind=normal listed=1 tabs=1 open=1 commandBar=0 pages=1$
+expect-log browser windows opened: kind=incognito listed=0 tabs=0 open=0 commandBar=1 pages=0$
+cra://dismiss
+wait 1
+cra://debug?browserWindows=dismissed
+expect-log browser windows dismissed: kind=normal listed=1 tabs=1 open=1 commandBar=0 pages=1$
+expect-log browser windows dismissed: kind=incognito listed=0 tabs=0 open=0 commandBar=0 pages=0$
+cra://commandbar?query=${PAGE}%3Fn%3Dpiguard-private-59371
+wait 1
+cra://debug?commandBarReturn=private
+expect-log loaded \(incognito\) \(HTTP 200\)
+wait 2
+cra://debug?browserWindows=page
+expect-log browser windows page: kind=normal listed=1 tabs=1 open=1 commandBar=0 pages=1$
+expect-log browser windows page: kind=incognito listed=0 tabs=1 open=1 commandBar=0 pages=1$
+reject-log fault:
+
+expect-log GET /page\.html\?n=piguard-private-59371
+cra://debug?exportData=1
+wait 2
+expect-file data-export.md piguard-public-62742
+pi-nine-snapshot open
+cra://action/closeWindow
+wait 2
+cra://debug?browserWindows=closed
+expect-log browser windows closed: count=1
+cra://debug?exportData=1
+wait 2
+expect-file data-export.md piguard-public-62742
+pi-nine-snapshot closed
+relaunch
+wait 4
+cra://debug?browserWindows=restored
+expect-log browser windows restored: count=1
+expect-log browser windows restored: kind=normal listed=1 tabs=1 open=1 commandBar=0 pages=1$
+expect-file sidebar.json n=piguard-public-62742
+cra://debug?exportData=1
+wait 2
+expect-file data-export.md piguard-public-62742
+pi-nine-snapshot restored
+reject-log fault:

@@ -1,0 +1,161 @@
+import Foundation
+import Security
+
+enum Fixture {
+    static var vault = [String:Data]()
+    static var denied = false
+    static var actions = 0
+    static func account(_ cf: CFDictionary) -> String {
+        actions += 1
+        let query = cf as NSDictionary
+        precondition(query[kSecClass] as? String == kSecClassGenericPassword as String)
+        precondition(query[kSecAttrService] as? String == "pi.local.optional-ai")
+        precondition(query[kSecUseDataProtectionKeychain] as? Bool == true)
+        precondition(query[kSecAttrSynchronizable] as? Bool == false)
+        let account = query[kSecAttrAccount] as! String
+        precondition(["api.openai.com", "api.anthropic.com", "generativelanguage.googleapis.com"].contains(account))
+        return account
+    }
+    static func secret(_ cf: CFDictionary) -> Data {
+        let query = cf as NSDictionary
+        precondition(query[kSecAttrAccessible] as? String == kSecAttrAccessibleWhenUnlockedThisDeviceOnly as String)
+        return query[kSecValueData] as! Data
+    }
+    static func add(_ cf: CFDictionary, _ result: Any?) -> OSStatus {
+        let key = account(cf)
+        if denied { return errSecMissingEntitlement }
+        if vault[key] != nil {return errSecDuplicateItem}
+        vault[key] = secret(cf)
+        return errSecSuccess
+    }
+    static func update(_ cf: CFDictionary, _ attrs: CFDictionary) -> OSStatus {
+        let key = account(cf)
+        guard !denied, vault[key] != nil else { return errSecItemNotFound }
+        vault[key] = secret(attrs)
+        return errSecSuccess
+    }
+    static func remove(_ cf: CFDictionary) -> OSStatus {
+        let name = account(cf)
+        if denied { return errSecMissingEntitlement }
+        return vault.removeValue(forKey:name) == nil ? errSecItemNotFound : errSecSuccess
+    }
+    static func lookup(_ cf: CFDictionary, _ result: inout CFTypeRef?) -> OSStatus {
+        let name = account(cf)
+        precondition((cf as NSDictionary)[kSecReturnData] as? Bool == true)
+        guard !denied, let key = vault[name] else { return errSecItemNotFound }
+        result = key as CFData
+        return errSecSuccess
+    }
+}
+actor FailOnSend: PiAITransport {
+    func post(_ request: URLRequest) async throws -> (Data, Int) { fatalError("no send") }
+}
+@MainActor enum VaultChecks {
+    static func run() throws {
+        let origin = PiAIOrigin(label:"fixture", isCurrent:{ true })
+        let model = PiAIModel(origin:origin, transport:FailOnSend())
+        let providers:[PiAIProvider] = [.openAI,.anthropic,.gemini]
+        for (i,p) in providers.enumerated(){
+            model.provider = p
+            precondition(!model.enabled && model.key == "" && Fixture.actions == i*3)
+            model.keyAction("Load")
+            precondition(Fixture.actions == i*3)
+            model.enabled = true
+            model.key = "offline-fake-key-\(i)"
+            model.keyAction("Save")
+            precondition(Fixture.vault.count == i+1)
+            model.key += "-replaced"
+            model.keyAction("Save")
+            precondition(Fixture.actions == i*3+3)
+        }
+        let restored = PiAIModel(origin:origin, transport:FailOnSend())
+        for (i,p) in providers.enumerated() {
+            restored.provider = p
+            precondition(restored.key.isEmpty && !restored.enabled)
+            restored.enabled = true
+            restored.keyAction("Load")
+            precondition(restored.key == "offline-fake-key-\(i)-replaced")
+        }
+        restored.provider = .anthropic
+        restored.enabled = true
+        restored.keyAction("Load")
+        restored.question = "offline-fake-prompt"
+        restored.model = "unit"
+        restored.preview()
+        precondition(restored.review != nil)
+        restored.keyAction("Forget")
+        precondition(restored.review == nil && restored.key.isEmpty && !restored.enabled && Fixture.vault.count == 2)
+        restored.submit()
+        precondition(!restored.busy)
+        restored.keyAction("Forget")
+        restored.enabled = true
+        restored.keyAction("Load")
+        precondition(restored.key.isEmpty && restored.message == PiAIError.credentials.localizedDescription)
+        for p in [PiAIProvider.openAI,.gemini] {
+            restored.provider = p
+            restored.enabled = true
+            restored.keyAction("Load")
+            precondition(!restored.key.isEmpty)
+        }
+        Fixture.denied = true
+        restored.keyAction("Save")
+        precondition(restored.message == PiAIError.credentials.localizedDescription)
+        restored.keyAction("Forget")
+        precondition(restored.key.isEmpty && !restored.enabled && restored.message == PiAIError.credentials.localizedDescription && Fixture.vault.count == 2)
+        print("PASS S32 All three provider accounts, device-only flags, disabled startup, update, independent removal, invalidation of pending approval, idempotent removal and missing entitlement using fake storage.")
+    }
+}
+
+actor Capture: PiAITransport {
+    private var seen: [URLRequest] = []
+    func post(_ request: URLRequest) async throws -> (Data, Int) {
+        seen.append(request)
+        return (Data(#"{"output":[{"type":"message","content":[{"type":"output_text","text":"offline-fake-answer"}]}]}"#.utf8), 200)
+    }
+    func inspected() -> [URLRequest] { seen }
+}
+@MainActor func checkApproval() async throws {
+    let capture = Capture(), gate = PiAIApproval()
+    let approved = PiAIRequest(provider: .openAI, model: "test", question: "offline-fake-prompt",
+                               excerpt: "offline-fake-excerpt", instructions: "offline-fake-instructions")
+    let key = String(decoding: Fixture.vault[approved.provider.host]!, as: UTF8.self)
+    func blocked(_ request: PiAIRequest, enabled: Bool = true) async throws {
+        do {
+            _ = try await gate.send(request, enabled: enabled, key: key, transport: capture)
+            fatalError("unexpected approval")
+        } catch PiAIError.permission { }
+    }
+    do {
+        try gate.review(approved, enabled: false)
+        fatalError("disabled provider allowed to approve")
+    } catch PiAIError.permission { }
+    try await blocked(approved)
+    try gate.review(approved, enabled: true)
+    try await blocked(approved, enabled: false)
+    try await blocked(approved)
+    try gate.review(approved, enabled: true)
+    var changed = approved
+    changed.instructions += "!"
+    try await blocked(changed)
+    try await blocked(approved)
+    try gate.review(approved, enabled: true)
+    gate.cancel()
+    try await blocked(approved)
+    let before = await capture.inspected()
+    precondition(before.isEmpty)
+    try gate.review(approved, enabled: true)
+    let response = try await gate.send(approved, enabled: true, key: key, transport: capture)
+    precondition(response == "offline-fake-answer")
+    try await blocked(approved)
+    let seen = await capture.inspected()
+    precondition(seen.count == 1)
+    let request = seen[0]
+    precondition(request.httpMethod == "POST" && !request.httpShouldHandleCookies)
+    precondition(request.url?.absoluteString == "https://api.openai.com/v1/responses")
+    precondition(request.value(forHTTPHeaderField:"Authorization") == "Bearer " + key)
+    let data = request.httpBody!
+    let body = try JSONSerialization.jsonObject(with: data) as! [String: Any]
+    precondition(body["input"] as? String == approved.text && body["store"] as? Bool == false)
+    precondition(!String(decoding: data, as: UTF8.self).contains(key))
+    print("PASS S32 One approved synthetic request reached the memory transport. Disabled, unreviewed, changed, cancelled and replayed drafts were blocked.")
+}

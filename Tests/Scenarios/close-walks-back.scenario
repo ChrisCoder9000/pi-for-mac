@@ -1,0 +1,57 @@
+# promise: #1443
+# An ordinary close checks one previous visit. Closing T selects P2, then closing
+# P2 leaves no selection. Closing Z selects X, then closing X chooses V above it.
+budget rss=900 stalls50=20
+seed settings.json {"hasSeenImportPrompt": true, "toolbarDefaultMigrated": true}
+cra://open?url=${PAGE}?n=p1
+expect-log n=p1 HTTP
+wait 1
+cra://action/pinTab
+wait 1
+cra://open?url=${PAGE}?n=p2
+expect-log n=p2 HTTP
+wait 1
+cra://action/pinTab
+wait 1
+cra://open?url=${PAGE}?n=t1
+expect-log n=t1 HTTP
+wait 1
+cra://debug?selectedTab=start
+expect-log selected tab start: \S+n=t1$
+cra://action/closeTab
+wait 1
+cra://debug?selectedTab=first
+expect-log selected tab first: \S+n=p2$
+cra://action/closeTab
+wait 1
+cra://debug?selectedTab=second
+expect-log selected tab second: none$
+reject-log selected tab second: \S+n=p1$
+cra://open?url=${PAGE}?n=yy
+expect-log n=yy HTTP
+cra://open?url=${PAGE}?n=xx
+expect-log n=xx HTTP
+cra://open?url=${PAGE}?n=zz
+expect-log n=zz HTTP
+cra://open?url=${PAGE}?n=vv
+expect-log n=vv HTTP
+wait 1
+cra://debug?selectTab=n=zz
+wait 0.5
+cra://debug?selectTab=n=xx
+wait 0.5
+cra://debug?selectTab=n=yy
+wait 0.5
+cra://debug?selectTab=n=xx
+wait 0.5
+cra://debug?selectTab=n=zz
+wait 0.5
+cra://action/closeTab
+wait 1
+cra://debug?selectedTab=third
+expect-log selected tab third: \S+n=xx$
+cra://action/closeTab
+wait 1
+cra://debug?selectedTab=fourth
+expect-log selected tab fourth: \S+n=vv$
+reject-log selected tab fourth: \S+n=yy$

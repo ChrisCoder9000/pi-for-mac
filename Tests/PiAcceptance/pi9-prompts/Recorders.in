@@ -1,0 +1,230 @@
+import Foundation
+import CraCore
+
+// The fixture has no browser engine or UI. Callbacks are manually delivered
+// and can be replayed after a sheet has closed to simulate late events.
+enum NSApplication {
+    enum ModalResponse { case abort, alertFirstButtonReturn, alertSecondButtonReturn }
+}
+struct DialogAction {
+    enum Role { case accept, cancel }
+    let text: String
+    let role: Role
+    init(_ text: String, role: Role = .accept) { self.text = text; self.role = role }
+}
+@MainActor final class View {
+    var window: Window?
+    var bounds = CGRect(x: 0, y: 0, width: 800, height: 600)
+    var isHidden = false
+    var layouts = 0
+    func layoutSubtreeIfNeeded() { layouts += 1 }
+}
+@MainActor final class Window {
+    var alphaValue = 1.0, isVisible = true
+    let contentView: View? = View()
+}
+@MainActor final class PermissionPopover {
+    static var shown = [PermissionPopover]()
+    let title: String, question: String?, symbol: String?, actions: [DialogAction]
+    var onEnd: (() -> Void)?
+    var done: ((NSApplication.ModalResponse) -> Void)?
+    var page: View?
+    var anchor: CGRect?
+    var follows = 0
+    init(title: String, actions: [DialogAction], question: String? = nil, symbol: String? = nil) {
+        self.title = title; self.actions = actions; self.question = question; self.symbol = symbol
+    }
+    func present(relativeTo: CGRect, of page: View, completion: @escaping (NSApplication.ModalResponse) -> Void) {
+        guard page.window != nil else { completion(.abort); return }
+        self.page = page; done = completion; Self.shown.append(self)
+    }
+    func present(from anchor: CGRect, in window: Window, completion: @escaping (NSApplication.ModalResponse) -> Void) {
+        guard window.contentView != nil else { completion(.abort); return }
+        self.anchor = anchor; done = completion; Self.shown.append(self)
+    }
+    func follow() { follows += 1 }
+    func finish(_ response: NSApplication.ModalResponse) {
+        guard let done else { preconditionFailure("Replied to a closed prompt") }
+        Self.shown.removeAll { $0 === self }
+        let ended = onEnd
+        onEnd = nil
+        ended?()
+        self.done = nil
+        done(response)
+    }
+    func close() { finish(.abort) }
+    static var single: PermissionPopover {
+        precondition(shown.count == 1, "Expected exactly one visible prompt")
+        return shown[0]
+    }
+}
+enum CaptureAccess {
+    static var camera: PermissionAsk.DeviceAccess = .notAsked
+    static var microphone: PermissionAsk.DeviceAccess = .notAsked
+}
+enum CraLog {
+    static var lines = [String]()
+    static func note(_ text: String) { lines.append(text) }
+    static func host(_ url: String) -> String { PermissionPrompt.host(url) }
+}
+struct MCPBlocker {
+    enum Kind { case permission }
+    enum Status { case waiting, denied }
+    var kind: Kind, state: Status, origin: String?, detail: UInt
+    static func permissionDetail(kinds: UInt) -> UInt { kinds }
+}
+enum MCPPage {
+    static var pending = [UUID: (ObjectIdentifier, MCPBlocker)]()
+    static func noteBlocker(_ value: MCPBlocker, for browser: CraBrowser) -> UUID {
+        let id = UUID()
+        pending[id] = (ObjectIdentifier(browser), value)
+        return id
+    }
+    static func clearBlocker(for browser: CraBrowser, token: UUID) {
+        precondition(pending[token]?.0 == ObjectIdentifier(browser))
+        pending[token] = nil
+    }
+    static func finishBlocker(for browser: CraBrowser, token: UUID, state: MCPBlocker.Status) {
+        precondition(pending[token]?.0 == ObjectIdentifier(browser))
+        pending[token]?.1.state = state
+    }
+    static func removeBlocker(for browser: CraBrowser) {
+        pending = pending.filter { $0.value.0 != ObjectIdentifier(browser) }
+    }
+}
+enum WKMediaCaptureType { case camera, microphone, cameraAndMicrophone }
+enum WKPermissionDecision { case grant, deny }
+struct WKSecurityOrigin { var host: String, port: Int, `protocol` = "https" }
+struct WKWebView {}
+struct WKFrameInfo {}
+@MainActor protocol Owner: AnyObject {
+    func browser(_ browser: CraBrowser, requestsPermissionForOrigin origin: String, kinds: UInt, completion: @escaping (Bool) -> Void)
+}
+@MainActor final class CraBrowser {
+    weak var delegate: Owner?
+    let containerView = View()
+    var isIncognito = false, closedByPage = false, closed = false, leftCall = false
+    var isClosed: Bool { closed }
+    var isBeingShared = false, canShareInstead = false, acceptsShare = false
+    var shareCalls = 0
+    func shareInstead() -> Bool { shareCalls += 1; return acceptsShare }
+    var incognitoPage: Bool { isIncognito }
+    func close() { closed = true }
+    func setCallLeftForPictureInPicture(_ left: Bool) { leftCall = left }
+    // WEBKIT
+}
+@MainActor final class LittleWindowController: Owner {
+    struct Shell { let page: View }
+    var closingPeek = false, isParked = false, isPeek = true
+    var window: Window? = Window()
+    let shell = Shell(page: View())
+    var permissionRequests = [PermissionRequest]()
+    init() { shell.page.window = window }
+}
+struct Store {
+    func isIncognito(item: UUID) -> Bool { false }
+}
+struct SelectionTranslator {
+    static let shared = Self()
+    func dismiss(ifOwnedBy: View) {}
+}
+struct Question {
+    func cancel() {}
+    func pageClosed() {}
+}
+final class TabRuntime {
+    var discarded = false
+    let browser: CraBrowser
+    var closeQuestion: Question?, playerCardRemoval: Question?
+    var callCard = false
+    init(_ browser: CraBrowser) { self.browser = browser }
+}
+final class Delegate {
+    var changes: [UUID] = [], dismissed: [UUID] = [], sharing = 0
+    func browserManagerDidUpdate(_ id: UUID) { changes.append(id) }
+    func browserManagerPageWindowsChanged(focus: Bool) {}
+    func browserManagerPageClosedTab(_ id: UUID) { dismissed.append(id) }
+    func browserManagerTabSharingChanged() { sharing += 1 }
+}
+final class Player {
+    struct Entry { var id: UUID, playing: Bool, call: PlayerCall? = nil }
+    var entries: [Entry] = []
+    func remove(_ id: UUID) { entries.removeAll { $0.id == id } }
+    func update(_ id: UUID, _ action: (inout Entry) -> Void) {
+        if let i = entries.firstIndex(where: { $0.id == id }) { action(&entries[i]) }
+    }
+}
+// REQUEST
+@MainActor final class BrowserManager: Owner {
+    var visibleTabIDs = [UUID]()
+    var byBrowser = [ObjectIdentifier: UUID](), runtimes = [UUID: TabRuntime]()
+    var closingBrowsers = [ObjectIdentifier: CraBrowser]()
+    private var waitingPermissions = [PermissionRequest]()
+    private var permissionSheet: (request: PermissionRequest, dialog: PermissionPopover)?
+    var nowPlaying: Player? = Player()
+    var delegate: Delegate? = Delegate()
+    let container = View(), store = Store()
+    var siteControlsAnchor: ((UUID) -> CGRect?)?
+    var holdSiteControls: ((Bool) -> Void)?
+    var paneHost: ((UUID) -> View?)?
+    var refreshes = [UUID]()
+    var waiting: [UUID] { waitingPermissions.map { $0.tabID } }
+    var active: UUID? { permissionSheet?.request.tabID }
+    init() { container.window = Window() }
+    func refreshMediaControls(_ id: UUID) { refreshes.append(id) }
+    func runtime(for tab: UUID) -> TabRuntime? { runtimes[tab] }
+    func clearClosedPageState(_ id: UUID) {}
+    func log(_ id: UUID, _ text: String) {}
+    @discardableResult
+    func attach(_ browser: CraBrowser, id: UUID = UUID()) -> UUID {
+        byBrowser[ObjectIdentifier(browser)] = id
+        browser.delegate = self
+        runtimes[id] = TabRuntime(browser)
+        return id
+    }
+    func release(_ tabID: UUID) -> TabRuntime? {
+        guard let rt = runtimes.removeValue(forKey: tabID) else { return nil }
+        nowPlaying?.remove(tabID)
+        byBrowser[ObjectIdentifier(rt.browser)] = nil
+        visibleTabIDs.removeAll { $0 == tabID }
+        handOffPermissions(of: tabID, browser: rt.browser)
+        return rt
+    }
+    func show(_ visible: UUID...) {
+        visibleTabIDs = visible
+        stepAsideIfHidden()
+        askNextPermission()
+    }
+    // MANAGER
+}
+
+// SHARING
+@MainActor final class RecorderApp {
+    var mainWindows = [Controller]()
+    var opened = [(String, UUID?)]()
+    func openPeek(url: String, over: Controller, fromTab: UUID?) { opened.append((url, fromTab)) }
+}
+final class Selection {
+    var selected = [UUID]()
+    func selectTab(_ tab: UUID, window: UUID) { selected.append(tab) }
+}
+final class SharingUI {
+    var sharedTabIDs = Set<UUID>(), shareInsteadTabIDs = Set<UUID>()
+}
+struct SiteActions { var siteSettings: () -> Void = {} }
+@MainActor final class Controller {
+    unowned let app: RecorderApp
+    let windowID = UUID(), store = Selection(), browsers = BrowserManager()
+    let sidebarUI = SharingUI(), shell = SharingUI()
+    var selectedTabID: UUID?
+    var toasts = [String](), opened = [String]()
+    init(_ app: RecorderApp) { self.app = app; app.mainWindows.append(self) }
+    func showToast(_ message: String) { toasts.append(message) }
+    func openTab(_ page: String) { opened.append(page) }
+    func settings(_ url: String, fromPeek: Bool) -> () -> Void {
+        var actions = SiteActions()
+        // SETTINGS
+        return actions.siteSettings
+    }
+    // CONTROLLER
+}

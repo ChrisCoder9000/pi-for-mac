@@ -1,0 +1,35 @@
+home
+budget rss=1100 stalls50=35
+pace 0.4
+seed settings.json {"hasSeenImportPrompt":true,"toolbarDefaultMigrated":true,"searchSuggestions":false,"downloadLocations":{"Default":{"folder":"@folder@/chosen","askWhereToSave":false}}}
+cra://open?url=${PAGE}?n=transfers
+wait 1.5
+cra://debug?cdp=Runtime.evaluate&params={"expression":"(()=>{const a=document.createElement('a');a.href='/b10/A';document.body.appendChild(a);a.click();a.remove()})()","userGesture":true}
+wait 1
+cra://debug?downloadState=one&hosts=1&until=progress
+cra://debug?cdp=Runtime.evaluate&params={"expression":"(()=>{const a=document.createElement('a');a.href='/b10/B';document.body.appendChild(a);a.click();a.remove()})()","userGesture":true}
+wait 0.9
+cra://debug?permissionCard=Allow&label=multiple
+wait 1.5
+cra://debug?downloadState=both&hosts=1
+cra://debug?download=pause
+wait 0.8
+cra://debug?downloadState=paused&hosts=1
+cra://debug?download=resume
+wait 0.8
+cra://debug?downloadState=resumed&hosts=1
+cra://debug?download=cancel
+wait 1
+cra://debug?downloadState=interrupted&hosts=1
+wait 9
+cra://debug?downloadState=done&hosts=1
+cra://debug?libraryDownloads=survivor
+cra://debug?cdp=Runtime.evaluate&params={"expression":"(()=>{const a=document.createElement('a');a.href='/b10/C';document.body.appendChild(a);a.click();a.remove()})()","userGesture":true}
+wait 3
+cra://debug?downloadState=duplicate&hosts=1
+cra://debug?libraryDownloads=duplicate
+relaunch
+wait 3
+cra://debug?downloadState=restarted&hosts=1
+cra://debug?libraryDownloads=restarted
+reject-log fault:

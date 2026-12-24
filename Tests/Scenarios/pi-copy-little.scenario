@@ -1,0 +1,13 @@
+# Run only on a build containing the Peek copy fix. A test-specific named board isolates this command.
+budget rss=1050 stalls50=60
+env CRA_TEST_PASTEBOARD=local.pi.synthetic.little
+seed settings.json {"hasSeenImportPrompt":true,"toolbarDefaultMigrated":true,"showToolbar":false,"peekInEveryTab":true,"defaultLinkDestination":{"littleWindow":{}}}
+
+cra://debug?externalURL=${PAGE}?n=little%26fbclid=sample%26id=3
+wait 3
+cra://debug?littleShown=loaded
+expect-log little shown loaded: windows=1
+cra://debug?key=C,8,1179648&page=1&target=little&source=keyboard
+wait 1
+cra://debug?pasteboard=little
+expect-log pasteboard little: \S*n=little&id=3$

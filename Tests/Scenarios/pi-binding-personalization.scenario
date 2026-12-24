@@ -1,0 +1,78 @@
+# M06/U54. Fixed synthetic overrides, three priorities, real page key events,
+# two emulated layouts and a restart. No system input source is changed.
+env PI_BINDING_FIXTURE=1
+home
+budget rss=1150 stalls50=70
+pace 0.6
+seed settings.json {"hasSeenImportPrompt":true,"toolbarDefaultMigrated":true,"searchSuggestions":false,"littleWindowShortcutEverywhere":false}
+cra://open?url=${PAGE}?n=original
+expect-log loaded 127\.0\.0\.1 \(HTTP 200\)
+wait 2
+cra://debug?piBindingFixture=apply
+expect-log Pi binding fixture applied three choices
+until-log cra://debug?piBindingFixture=read Pi binding fixture read window=⌥⇧⌘N little=⌃⇧⌘K consistent=true priorities=overrideWebView,promptAfterConsumedByWebView,low$
+relaunch
+wait 2
+cra://open?url=${PAGE}?n=after-restart
+expect-log GET /page\.html\?n=after-restart
+wait 1
+until-log cra://debug?piBindingFixture=read Pi binding fixture read window=⌥⇧⌘N little=⌃⇧⌘K consistent=true priorities=overrideWebView,promptAfterConsumedByWebView,low$
+cra://debug?browserWindows=beforekey
+expect-log browser windows beforekey: count=1$
+cra://debug?keyboardLayout=com.apple.keylayout.US
+expect-log keyboard layout: com\.apple\.keylayout\.US, types t: 1
+cra://debug?key=n,45,1048576&page=1
+wait 1
+cra://debug?browserWindows=old
+expect-log browser windows old: count=1$
+cra://debug?key=N,45,1703936&page=1
+wait 2
+cra://debug?browserWindows=us
+expect-log browser windows us: count=2$
+expect-log browser windows us: kind=normal .*commandBar=1
+reject-log browser windows us: kind=incognito
+cra://debug?key=w,13,1048576
+wait 1.5
+cra://debug?browserWindows=usclosed
+expect-log browser windows usclosed: count=1$
+cra://debug?keyboardLayout=com.apple.keylayout.Russian
+expect-log keyboard layout: com\.apple\.keylayout\.Russian, types t: 0
+cra://debug?key=%D0%A2,45,1703936&page=1
+wait 2
+cra://debug?browserWindows=russian
+expect-log browser windows russian: count=2$
+expect-log browser windows russian: kind=normal .*commandBar=1
+reject-log browser windows russian: kind=incognito
+cra://debug?key=w,13,1048576
+wait 1.5
+cra://debug?browserWindows=returned
+expect-log browser windows returned: count=1$
+cra://debug?piBindingFixture=clear
+wait 1
+until-log cra://debug?piBindingFixture=read Pi binding fixture read window=- little=⌃⇧⌘K consistent=true
+cra://debug?key=%D0%A2,45,1703936&page=1
+wait 1
+cra://debug?keyboardLayout=com.apple.keylayout.US
+cra://debug?key=N,45,1703936&page=1
+wait 1
+cra://debug?browserWindows=clear
+expect-log browser windows clear: count=1$
+cra://debug?piBindingFixture=single
+wait 1
+until-log cra://debug?piBindingFixture=read Pi binding fixture read window=⌘N little=⌃⇧⌘K consistent=true priorities=overrideWebView,promptAfterConsumedByWebView,low$
+relaunch
+wait 2
+cra://open?url=${PAGE}?n=reset
+expect-log GET /page\.html\?n=reset
+wait 1
+until-log cra://debug?piBindingFixture=read Pi binding fixture read window=⌘N little=⌃⇧⌘K consistent=true priorities=overrideWebView,promptAfterConsumedByWebView,low$
+cra://debug?key=n,45,1048576&page=1
+wait 2
+cra://debug?browserWindows=reset
+expect-log browser windows reset: count=2$
+expect-log browser windows reset: kind=normal .*commandBar=1
+reject-log browser windows reset: kind=incognito
+cra://debug?piBindingFixture=all
+wait 1
+until-log cra://debug?piBindingFixture=read Pi binding fixture read window=⌘N little=⌥⌘N consistent=true priorities=overrideWebView,overrideWebView,low$
+reject-log fault:

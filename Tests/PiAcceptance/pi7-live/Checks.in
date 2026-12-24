@@ -1,0 +1,94 @@
+
+@main @MainActor private enum Test {
+    static func main() throws {
+        let store = SidebarStore(clock: ManualScheduler())
+        let space = store.focusedSpaceID
+        let tab = store.createTab(url: "https://merge.invalid/", title: "Keep", in: space, select: true)
+        let note = store.createTab(url: "pinote:///" + UUID().uuidString, in: space, select: false)
+        let file = store.createTab(url: "file:///synthetic/local", in: space, select: false)
+        let base = store.document
+        let deleted = base.removing([tab.id])
+        store.rename(tab.id, to: "Edited")
+        let edited = store.document
+        let fm = FileManager.default
+        let folder = PiConflictCopies.folder
+        try PiConflictCopies.save(base: base, local: base, remote: deleted)
+        precondition(!fm.fileExists(atPath: folder.path))
+        for (one, other) in [(edited, deleted), (deleted, edited), (edited, deleted)] {
+            try PiConflictCopies.save(base: base, local: one, remote: other)
+            let result = SidebarMerge.merge(base: base, local: one, remote: other)
+            precondition(!result.items.contains { $0.id == tab.id })
+        }
+        let copies = try fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+        precondition(copies.count == 1)
+        let attrs = try fm.attributesOfItem(atPath: copies[0].path)
+        precondition(attrs[.posixPermissions] as? Int == 0o600)
+        let contents = try Data(contentsOf: copies[0])
+        let copy = try JSONDecoder().decode(PiConflictCopies.Copy.self, from: contents)
+        precondition(copy.changed == [tab.id])
+        precondition(copy.document.items.first { $0.id == tab.id }?.title == "Edited")
+        precondition(!copy.document.items.contains { $0.id == note.id || $0.id == file.id })
+        let plan = try SidebarSnapshot.read(copies[0])
+        precondition(plan.tabCount >= 1 && plan.piSourceFile == copies[0] && plan.piSourceHash != nil)
+        try Data("invalid".utf8).write(to: copies[0])
+        try PiConflictCopies.save(base: base, local: edited, remote: deleted)
+        let repaired = try Data(contentsOf: copies[0])
+        precondition(repaired == contents)
+        do {
+            try PiConflictCopies.save(base: base, local: edited, remote: deleted, directory: copies[0])
+            fatalError("Conflict writer swallowed a disk failure")
+        } catch { }
+        print("PASS Delete/edit in both orders, no resurrection, replay, local exclusions, mode 0600, restore preview, repair and disk error")
+        let config = LiveFolderPluginConfiguration(id:"custom.tasks", settings:[:], filters:["mine"], sessionOrigins:["https://example.test"])
+        let folderID = store.createPluginFolder(config, title:"Tasks", inSpace:space)!.id
+        let manager = AccessTest(store)
+        let context = store.liveRequestContext(folderID)!
+        precondition(manager.accessToken(folderID) == nil)
+        precondition(manager.setAccess(true, for:folderID, context:context))
+        let first = manager.accessToken(folderID)!
+        precondition(manager.starts == [folderID])
+        precondition(AccessTest(store).accessToken(folderID) == first)
+        let grant = manager.access[folderID.uuidString]!
+        var changed = context
+        changed.plugin?.sessionOrigins.append("https://unrelated.invalid")
+        precondition(!grant.matches(changed))
+        changed = context
+        changed.plugin?.id = "elsewhere"
+        precondition(!grant.matches(changed))
+        let profile = store.createProfile(name:"Office")
+        store.setProfile(profile.id, forSpace:space)
+        precondition(manager.accessToken(folderID) == nil)
+        precondition(!manager.setAccess(true, for:folderID, context:context))
+        let fresh = store.liveRequestContext(folderID)!
+        precondition(manager.setAccess(true, for:folderID, context:fresh))
+        let second = manager.accessToken(folderID)!
+        precondition(second != first)
+        let pending = Task<LiveFolderPluginSnapshot, Error> { try Task.checkCancellation(); return .init(items: []) }
+        manager.inFlightRefreshes[.init(grant:second)] = pending
+        precondition(manager.setAccess(false, for:folderID, context:fresh))
+        precondition(pending.isCancelled && manager.accessToken(folderID) == nil)
+        precondition(AccessTest(store).accessToken(folderID) == nil)
+        precondition(manager.setAccess(true, for:folderID, context:fresh))
+        precondition(manager.accessToken(folderID) != second)
+        print("PASS Initial denial, grant reload, origin and connector changes, profile move, stale confirmation, revoke, pending cancellation, reapproval")
+        let one = LiveFolderPluginItem(id:"1", url:"https://example.test/one", title:"One", subtitle:"Draft")
+        let two = LiveFolderPluginItem(id:"2", url:"https://example.test/two", title:"Two")
+        store.applyPluginResults(.init(items:[one, two]), to:folderID, context:context)
+        precondition(store.children(of:folderID).isEmpty)
+        store.applyPluginResults(.init(items:[one, two]), to:folderID, context:fresh)
+        let before = store.children(of:folderID).map(\.id)
+        precondition(before.count == 2)
+        store.selectTab(before[0])
+        store.applyLiveFailure(.notSignedIn, to:folderID, context:store.liveRequestContext(folderID))
+        precondition(store.item(folderID)?.liveFolder?.lastError == .notSignedIn)
+        precondition(store.children(of:folderID).map(\.id) == before && store.selectedTabID == before[0])
+        precondition(store.item(before[0])?.tab?.liveSubtitle == "Draft")
+        for _ in 0..<2 {
+            store.applyPluginResults(.init(items:[two, one]), to:folderID, context:store.liveRequestContext(folderID))
+            precondition(store.item(folderID)?.liveFolder?.lastError == nil)
+            precondition(store.children(of:folderID).map(\.id) == [before[1],before[0]])
+            precondition(store.selectedTabID == before[0] && store.item(before[0])?.tab?.liveSubtitle == "Draft")
+        }
+        print("PASS Stale result dropped, sign-in failure, label and selection retained, order recovered, replay without duplicate rows")
+    }
+}

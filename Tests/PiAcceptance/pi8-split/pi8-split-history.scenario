@@ -1,0 +1,115 @@
+# Check both navigation entries and page-local markers, then close and reopen one separated tab.
+budget rss=1200 stalls50=35
+pace 0.4
+seed settings.json {"hasSeenImportPrompt":true,"toolbarDefaultMigrated":true,"showToolbar":false}
+cra://debug?windowSize=1200x800
+cra://open?url=${PAGE}?n=pin
+expect-log loaded 127\.0\.0\.1 \(HTTP 200\)
+wait 1
+cra://debug?cdp=Runtime.evaluate&params={"expression":"(sessionStorage.setItem('saved','pin'),window.tag='pin',history.replaceState({tag:'one'},''),history.pushState({tag:'two'},'','?n=pin2'),'marked:pin')","userGesture":true,"returnByValue":true}
+cra://action/pinTab
+wait 0.7
+cra://action/addSplitView
+cra://navigate?url=${PAGE}?n=right
+wait 1.4
+cra://debug?cdp=Runtime.evaluate&params={"expression":"(sessionStorage.setItem('saved','right'),window.tag='right',history.replaceState({tag:'one'},''),history.pushState({tag:'two'},'','?n=right2'),'marked:right')","userGesture":true,"returnByValue":true}
+wait 0.6
+cra://debug?split=maderight
+cra://debug?todayOrder=maderight
+cra://debug?splitPanes=maderight&eval=[location.search,history.length,history.state?.tag,sessionStorage.getItem('saved'),window.tag].join(':')
+cra://action/addSplitView
+cra://navigate?url=${PAGE}?n=third
+wait 1.4
+cra://debug?cdp=Runtime.evaluate&params={"expression":"(sessionStorage.setItem('saved','third'),window.tag='third',history.replaceState({tag:'one'},''),history.pushState({tag:'two'},'','?n=third2'),'marked:third')","userGesture":true,"returnByValue":true}
+wait 0.6
+cra://debug?split=madethird
+cra://debug?todayOrder=madethird
+cra://debug?splitPanes=madethird&eval=[location.search,history.length,history.state?.tag,sessionStorage.getItem('saved'),window.tag].join(':')
+cra://debug?paneSplitMenu=swapped&pane=n=third2&run=Swap With&sub=Fixture pin
+wait 0.8
+cra://debug?split=swapped
+cra://debug?todayOrder=swapped
+cra://debug?splitPanes=swapped&eval=[location.search,history.length,history.state?.tag,sessionStorage.getItem('saved'),window.tag].join(':')
+cra://action/flipSplitOrientation
+wait 0.5
+cra://debug?paneLengths=vertical
+cra://action/expandSplitPane
+wait 0.4
+cra://debug?paneLengths=expanded
+# The pinned placeholder and its live Today copy share a URL. Give only the live copy
+# a distinct URL so the subsequent selection always reaches that document.
+cra://debug?splitPanes=detach&eval=window.tag==='pin'?history.replaceState({tag:'two'},'','?n=pinLive'):null
+wait 0.6
+cra://debug?splitMenu=1&label=first&run=Separate from Split View
+wait 0.9
+cra://debug?split=first
+cra://debug?todayOrder=first
+cra://debug?splitPanes=first&eval=[location.search,history.length,history.state?.tag,sessionStorage.getItem('saved'),window.tag].join(':')
+cra://debug?splitMenu=1&label=others&run=Separate All Tabs
+wait 0.9
+cra://debug?split=others
+cra://debug?todayOrder=others
+cra://debug?splitPanes=others&eval=[location.search,history.length,history.state?.tag,sessionStorage.getItem('saved'),window.tag].join(':')
+cra://debug?selectTab=n=third2
+wait 0.7
+cra://debug?split=selectedthird
+cra://debug?todayOrder=selectedthird
+cra://debug?splitPanes=selectedthird&eval=[location.search,history.length,history.state?.tag,sessionStorage.getItem('saved'),window.tag].join(':')
+cra://action/goBack
+wait 0.7
+cra://debug?split=backthird
+cra://debug?todayOrder=backthird
+cra://debug?splitPanes=backthird&eval=[location.search,history.length,history.state?.tag,sessionStorage.getItem('saved'),window.tag].join(':')
+cra://action/goForward
+wait 0.7
+cra://debug?split=forwardthird
+cra://debug?todayOrder=forwardthird
+cra://debug?splitPanes=forwardthird&eval=[location.search,history.length,history.state?.tag,sessionStorage.getItem('saved'),window.tag].join(':')
+cra://debug?selectTab=n=right2
+wait 0.7
+cra://debug?split=selectedright
+cra://debug?todayOrder=selectedright
+cra://debug?splitPanes=selectedright&eval=[location.search,history.length,history.state?.tag,sessionStorage.getItem('saved'),window.tag].join(':')
+cra://action/goBack
+wait 0.7
+cra://debug?split=backright
+cra://debug?todayOrder=backright
+cra://debug?splitPanes=backright&eval=[location.search,history.length,history.state?.tag,sessionStorage.getItem('saved'),window.tag].join(':')
+cra://action/goForward
+wait 0.7
+cra://debug?split=forwardright
+cra://debug?todayOrder=forwardright
+cra://debug?splitPanes=forwardright&eval=[location.search,history.length,history.state?.tag,sessionStorage.getItem('saved'),window.tag].join(':')
+cra://debug?selectTab=n=pinLive
+wait 0.7
+cra://debug?split=selectedpin
+cra://debug?todayOrder=selectedpin
+cra://debug?splitPanes=selectedpin&eval=[location.search,history.length,history.state?.tag,sessionStorage.getItem('saved'),window.tag].join(':')
+cra://action/goBack
+wait 0.7
+cra://debug?split=backpin
+cra://debug?todayOrder=backpin
+cra://debug?splitPanes=backpin&eval=[location.search,history.length,history.state?.tag,sessionStorage.getItem('saved'),window.tag].join(':')
+cra://action/goForward
+wait 0.7
+cra://debug?split=forwardpin
+cra://debug?todayOrder=forwardpin
+cra://debug?splitPanes=forwardpin&eval=[location.search,history.length,history.state?.tag,sessionStorage.getItem('saved'),window.tag].join(':')
+cra://debug?selectTab=n=right2
+wait 0.7
+cra://action/closeTab
+wait 0.8
+cra://debug?todayOrder=closed
+cra://action/reopenClosedTab
+wait 1.4
+cra://debug?split=restored
+cra://debug?todayOrder=restored
+cra://debug?splitPanes=restored&eval=[location.search,history.length,history.state?.tag,sessionStorage.getItem('saved'),window.tag].join(':')
+cra://debug?cdp=Page.getNavigationHistory&params={}
+cra://action/goBack
+wait 0.8
+cra://debug?splitPanes=reopenBack&eval=[location.search,history.length,history.state?.tag].join(':')
+cra://action/goForward
+wait 0.8
+cra://debug?splitPanes=reopenForward&eval=[location.search,history.length,history.state?.tag].join(':')
+cra://debug?checkStore=1

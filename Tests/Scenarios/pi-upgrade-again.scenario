@@ -1,0 +1,17 @@
+# Use Tests/PiAcceptance/pi6-upgrade/run.sh. Synthetic two-window workspace.
+fresh
+home
+budget rss=1200 stalls50=40
+pace 0.4
+env CRA_ARC_DIR=${DATA}/home/Library/MarkerArc
+wait 4
+cra://debug?windowState=upgradeagain
+expect-log window state upgradeagain: main0 .*sheet=0
+expect-log window state upgradeagain: main1 .*sheet=0
+cra://debug?browserWindows=upgradeagain
+expect-log browser windows upgradeagain: count=2
+expect-log browser windows upgradeagain: kind=normal space=Home .*open=data:text/html,pi-upgrade-first
+expect-log browser windows upgradeagain: kind=normal space=Work .*open=data:text/html,pi-upgrade-second
+cra://debug?checkStore=1
+reject-log Arc sidebar restored:
+reject-log fault:

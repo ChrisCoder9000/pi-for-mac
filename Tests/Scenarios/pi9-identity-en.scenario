@@ -1,0 +1,15 @@
+home
+budget rss=1000 stalls50=80
+env CRA_L10N_LANGUAGE=en
+seed settings.json {"memberName":"T","hasSeenImportPrompt":true,"toolbarDefaultMigrated":true,"searchSuggestions":false}
+wait 1
+cra://debug?menuRows=Pi&label=identity
+expect-log menu rows identity: About Pi.*Hide Pi.*Quit Pi
+cra://debug?menuRows=Help&label=help
+expect-log menu rows help: .*Pi Help\|Essential Keyboard Shortcuts\|Release Notes\|──
+reject-log menu rows help: .*(Discord|GitHub|crabrowser)
+cra://action/copyAppInfo
+wait 0.6
+cra://debug?pasteboard=info
+expect-log pasteboard info: Pi 0\.1\.0-pi\.11 \([0-9]+\)
+reject-log fault:

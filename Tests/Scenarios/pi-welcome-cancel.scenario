@@ -1,0 +1,34 @@
+# Disposable first run. Verify the welcome sheet stays dismissed after two restarts.
+fresh
+home
+budget rss=900 stalls50=35
+wait 2
+cra://debug?windowState=welcome
+expect-log window state welcome: main0 .*sheet=1
+cra://debug?key=%0D,36,0&target=sheet
+wait 2
+cra://debug?windowState=preview
+expect-log window state preview: main0 .*sheet=1
+cra://debug?key=%1B,53,0&target=sheet
+wait 2
+reject-log Arc sidebar restored:
+cra://debug?currentSpace=s0
+expect-log current space s0: Personal profile=Default$
+cra://debug?windowState=layout0
+expect-log window state layout0: main0 .*sheet=0
+cra://debug?checkStore=1
+relaunch
+wait 3
+cra://debug?currentSpace=s1
+expect-log current space s1: Personal profile=Default$
+cra://debug?windowState=layout1
+expect-log window state layout1: main0 .*sheet=0
+cra://debug?checkStore=1
+relaunch
+wait 3
+cra://debug?currentSpace=s2
+expect-log current space s2: Personal profile=Default$
+cra://debug?windowState=layout2
+expect-log window state layout2: main0 .*sheet=0
+cra://debug?checkStore=1
+reject-log fault:

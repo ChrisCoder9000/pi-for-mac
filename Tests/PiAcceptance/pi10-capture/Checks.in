@@ -1,0 +1,103 @@
+@main @MainActor private enum SheetChecks {
+    typealias Sheet = CaptureImageSaveSheet
+    static let path = DownloadsFolder.current
+    static let image = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")!
+    static func main() async throws {
+        precondition(path.path.contains("/pi-capture-sheet."))
+        let fm = FileManager.default
+        for bad in ["", "  ", "../escape", "/absolute", "a/b", "a:b", ".hidden", "a\nb", String(repeating:"π", count:130)] {
+            precondition(Sheet.pngName(bad) == nil)
+        }
+        precondition(Sheet.pngName(" π ") == "π.png" && Sheet.pngName("Screen.PNG") == "Screen.PNG")
+        let first = path.appendingPathComponent("first.png")
+        let symlink = path.appendingPathComponent("link.png")
+        try Data("old".utf8).write(to: first)
+        precondition(Sheet.store(image, at:first, replacing:false) == .exists)
+        let old = try Data(contentsOf: first)
+        precondition(old == Data("old".utf8))
+        try fm.createSymbolicLink(at: symlink, withDestinationURL: first)
+        precondition(Sheet.store(image, at:symlink, replacing:false) == .failed)
+        precondition(Sheet.store(image, at:symlink, replacing:true) == .failed)
+        precondition(Sheet.store(image, at:path, replacing:true) == .failed)
+        precondition(Sheet.store(image, at:first, replacing:true) == .saved)
+        let replaced = try Data(contentsOf:first)
+        precondition(replaced == image)
+        print("PASS Filename, no overwriting, directory, symlink and explicit replacement checks.")
+        let app = NSApplication.shared
+        app.setActivationPolicy(.accessory)
+        let parent = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 720, height: 480), styleMask: [.titled], backing: .buffered, defer: false)
+        parent.center()
+        parent.orderFront(nil)
+        var returns = 0
+        func show(_ title: String, _ folder: URL? = nil, owner: NSWindow? = nil) -> Sheet {
+            let start = ProcessInfo.processInfo.systemUptime
+            let sheet = Sheet(image: image, suggested: title, owner: owner ?? parent, downloads: folder ?? path)
+            sheet.present(over: parent) { returns += 1 }
+            precondition(parent.attachedSheet === sheet)
+            let ms = Int((ProcessInfo.processInfo.systemUptime - start) * 1000)
+            precondition(ms <= 1500)
+            print("PASS Sheet attached in \(ms) ms.")
+            return sheet
+        }
+        func key(_ sheet: Sheet, _ escape: Bool) {
+            let chars = escape ? "\u{1b}" : "s"
+            let event = NSEvent.keyEvent(with:.keyDown, location:.zero, modifierFlags:escape ? [] : .command,
+                                         timestamp:0,windowNumber:sheet.windowNumber, context:nil, characters:chars,
+                                         charactersIgnoringModifiers:chars, isARepeat:false,keyCode:escape ? 53 : 1)!
+            precondition(sheet.performKeyEquivalent(with:event))
+        }
+        func pause(_ duration: Int = 400) async throws {
+            try await Task.sleep(for:.milliseconds(duration))
+        }
+        let cancelled = show("cancel.png")
+        try await pause()
+        let field = cancelled.contentView!.subviews.first { $0.identifier?.rawValue == "pi.capture.filename" } as! NSTextField
+        precondition(cancelled.firstResponder === field.currentEditor() && field.currentEditor() != nil)
+        precondition(field.currentEditor()?.selectedRange.length == 6)
+        print("PASS Filename editor received focus and selected the stem only.")
+        key(cancelled,true)
+        try await pause()
+        precondition(returns == 1 && parent.attachedSheet == nil && !fm.fileExists(atPath:path.appendingPathComponent("cancel.png").path))
+        print("PASS Escape cancelled the real sheet, restored the caller once and created no file.")
+        let save = show("verified")
+        try await pause()
+        key(save,false)
+        key(save,false)
+        try await pause(600)
+        let bytes = try Data(contentsOf:path.appendingPathComponent("verified.png"))
+        precondition(bytes == image && returns == 2 && parent.attachedSheet == nil)
+        print("PASS Command-S saved identical PNG bytes and finished once.")
+        let duplicate = show("verified.png",path.appendingPathComponent("unused"))
+        try await pause()
+        key(duplicate,false)
+        try await pause()
+        guard let confirm = duplicate.attachedSheet else { fatalError("Missing replace prompt or previous location") }
+        duplicate.endSheet(confirm,returnCode:.alertFirstButtonReturn)
+        try await pause()
+        precondition(parent.attachedSheet === duplicate && returns == 2)
+        key(duplicate,true)
+        try await pause()
+        precondition(returns == 3 && parent.attachedSheet == nil)
+        print("PASS Existing-file prompt used the remembered folder. Declining replacement left the save sheet open.")
+        let restricted = path.appendingPathComponent("locked", isDirectory:true)
+        try fm.createDirectory(at: restricted, withIntermediateDirectories:false)
+        try fm.setAttributes([.posixPermissions: 0o500], ofItemAtPath:restricted.path)
+        defer { try? fm.setAttributes([.posixPermissions:0o700], ofItemAtPath:restricted.path) }
+        let otherOwner = NSPanel()
+        let attempt = show("retry", restricted, owner:otherOwner)
+        try await pause()
+        key(attempt,false)
+        try await pause()
+        let target = restricted.appendingPathComponent("retry.png")
+        precondition(!fm.fileExists(atPath:target.path) && parent.attachedSheet === attempt && returns == 3)
+        let labels = attempt.contentView!.subviews.compactMap { ($0 as? NSTextField)?.stringValue }
+        precondition(labels.contains(L10n.tr("Failed to Save Capture")))
+        try fm.setAttributes([.posixPermissions:0o700], ofItemAtPath:restricted.path)
+        key(attempt,false)
+        try await pause(600)
+        let retry = try Data(contentsOf:target)
+        precondition(retry == image && returns == 4 && parent.attachedSheet == nil)
+        print("PASS A second owner used its own destination. Access denial showed an error and retry saved without losing the image.")
+        parent.orderOut(nil)
+    }
+}

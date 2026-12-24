@@ -1,0 +1,32 @@
+budget rss=1100 stalls50=35
+pace 0.35
+seed settings.json {"hasSeenImportPrompt":true,"toolbarDefaultMigrated":true,"searchSuggestions":false,"showToolbar":false}
+cra://open?url=${PAGE}?n=original
+wait 1.5
+cra://debug?cdp=Runtime.evaluate&params={"expression":"scrollTo(0,835);'scrolled'","userGesture":true,"returnByValue":true}
+wait 1.4
+cra://debug?cdp=Network.emulateNetworkConditions&params={"offline":true,"latency":0,"downloadThroughput":-1,"uploadThroughput":-1}
+wait 0.6
+cra://debug?cdp=Runtime.evaluate&params={"expression":"location.href='/page.html?n=retry'","userGesture":true,"returnByValue":true}
+wait 1.3
+cra://debug?back=offline
+cra://debug?scroll=offline
+cra://debug?pageState=offline
+cra://debug?windowState=offline
+cra://debug?cdp=Runtime.evaluate&params={"expression":"'offline='+location.pathname+location.search+' at '+scrollY+' '+document.title","userGesture":true,"returnByValue":true}
+cra://debug?cdp=Network.emulateNetworkConditions&params={"offline":false,"latency":0,"downloadThroughput":-1,"uploadThroughput":-1}
+wait 0.6
+cra://debug?key=r,15,1048576&page=1
+wait 1.2
+cra://debug?back=reloaded
+cra://debug?scroll=reloaded
+cra://debug?pageState=reloaded
+cra://debug?windowState=reloaded
+cra://debug?cdp=Runtime.evaluate&params={"expression":"'reloaded='+location.pathname+location.search+' at '+scrollY+' '+document.title","userGesture":true,"returnByValue":true}
+cra://debug?clickAt=760,400&sideButton=back
+wait 1.3
+cra://debug?back=return
+cra://debug?scroll=return
+cra://debug?pageState=return
+cra://debug?windowState=return
+cra://debug?cdp=Runtime.evaluate&params={"expression":"'return='+location.pathname+location.search+' at '+scrollY+' '+document.title","userGesture":true,"returnByValue":true}

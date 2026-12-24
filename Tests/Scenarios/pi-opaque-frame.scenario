@@ -1,0 +1,16 @@
+budget rss=1350 stalls50=40
+home
+env CRA_TEST_PASTEBOARD=local.pi.synthetic.pi-eight-opaque
+seed settings.json {"hasSeenImportPrompt":true,"toolbarDefaultMigrated":true,"showToolbar":false,"soundEffects":false}
+cra://debug?windowSize=1280x800
+cra://open?url=${ORIGIN}/pi-tall.html
+expect-log loaded 127\.0\.0\.1 \(HTTP 200\)
+wait 1
+cra://debug?cdp=Runtime.evaluate&params={"expression":"blockedFrame()","returnByValue":true}
+expect-log "value":"frame installed"
+wait 0.6
+cra://action/captureFullPage
+expect-log Pi full page [0-9]+x[0-9]+ scaled=true review=true
+wait 1
+cra://debug?pasteboardImage=opaque
+expect-log pasteboard image opaque: [0-9]+x[0-9]+

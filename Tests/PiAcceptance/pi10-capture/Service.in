@@ -1,0 +1,41 @@
+
+protocol FixtureServiceDelegate: AnyObject {}
+@MainActor final class FixtureService {
+    enum Name { case composeMessage }
+    enum SharingContentScope { case standard }
+    static var available = true
+    static var accepts = true
+    static var active: FixtureService?
+    static var attempts = 0
+    static var opened = 0
+    weak var delegate: CaptureShare?
+    var pending: [Any] = []
+    init?(named name: Name) {
+        Self.attempts += 1
+        guard Self.available, name == .composeMessage else { return nil }
+    }
+    func canPerform(withItems items: [Any]) -> Bool {
+        guard items.count == 1, let url = items[0] as? URL else { return false }
+        return Self.accepts && url.isFileURL && url.path.contains("/pi-destinations.")
+    }
+    func perform(withItems items: [Any]) {
+        precondition(canPerform(withItems: items))
+        pending = items
+        Self.active = self
+        Self.opened += 1
+    }
+    func cancel() {
+        guard let delegate else { fatalError("Missing completion delegate") }
+        let failure = CocoaError(.userCancelled)
+        delegate.sharingService(self, didFailToShareItems: pending, error: failure)
+        // A second callback must not restore focus a second time.
+        delegate.sharingService(self, didFailToShareItems: pending, error: failure)
+        if Self.active === self { Self.active = nil }
+    }
+    func complete() {
+        guard let delegate else { fatalError("Missing completion delegate") }
+        delegate.sharingService(self, didShareItems: pending)
+        delegate.sharingService(self, didShareItems: pending)
+        if Self.active === self { Self.active = nil }
+    }
+}

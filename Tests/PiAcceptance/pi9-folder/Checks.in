@@ -1,0 +1,181 @@
+import AppKit
+import CraCore
+
+@main @MainActor private enum FolderInterruption {
+    typealias Sync = SettingsSyncService
+    static let fm = FileManager.default
+    static let link = "https://example.test/paired"
+
+    static func main() throws {
+        let home = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
+        let profile = CommandLine.arguments[2], stage = CommandLine.arguments[3]
+        let local = home.appendingPathComponent(profile, isDirectory: true)
+        guard home.lastPathComponent.hasPrefix("pi-folder-"), ["a", "b"].contains(profile),
+              local.resolvingSymlinksInPath().path == AppPaths.supportDir.resolvingSymlinksInPath().path else { exit(3) }
+        let host = home.appendingPathComponent("paired", isDirectory: true)
+        let remote = Sync.bundleFolder(in: host), manifestURL = remote.appendingPathComponent(SettingsSync.manifestName)
+        precondition(remote.lastPathComponent == "Pi")
+        let boards = AppPaths.file(SettingsSync.easelsName)
+        let clock = ManualScheduler()
+        let store = SidebarStore(clock: clock)
+        let sync = Sync(store: store, clock: clock, device: "Test " + profile, deviceID: profile, easels: boards)
+        let names = ["00000000-0000-4000-8000-000000000001.png", "00000000-0000-4000-8000-000000000002.png"]
+        let idURL = home.appendingPathComponent("board-id")
+        let enc = JSONEncoder(), dec = JSONDecoder()
+        enc.dateEncodingStrategy = .iso8601
+        dec.dateDecodingStrategy = .iso8601
+        if stage == "send-interrupt" {
+            let space = store.createSpace(title: "Shared source", emoji: "")
+            _ = store.createTab(url: link, title: "Test page", in: space.id, pinned: true)
+            store.settings.showToolbar = true
+            store.flushSaves()
+            let cards = names.map { Easel.Item(kind: .image(file: $0), frame: .init(x: 0, y: 0, width: 40, height: 40)) }
+            let board = Easel(title: "Two images", items: cards)
+            let directory = boards.appendingPathComponent(board.id.uuidString)
+            try fm.createDirectory(at: directory, withIntermediateDirectories: true)
+            try Data(board.id.uuidString.utf8).write(to: idURL, options: .atomic)
+            try enc.encode(board).write(to: boards.appendingPathComponent(board.id.uuidString + ".json"))
+            // Small distinct PNG patches. The service re-encodes each when sharing.
+            for (index, name) in names.enumerated() {
+                let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 2, pixelsHigh: 2,
+                    bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                    colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+                for x in 0..<2 { for y in 0..<2 {
+                    let offset = bitmap.bytesPerRow * y + x * 4
+                    let pixel: [UInt8] = index == 0 ? [240, 14, 14, 255] : [14, 14, 240, 255]
+                    for channel in 0..<4 { bitmap.bitmapData![offset + channel] = pixel[channel] }
+                } }
+                try bitmap.representation(using: .png, properties: [:])!.write(to: directory.appendingPathComponent(name))
+            }
+        }
+        let id = try String(contentsOf: idURL, encoding: .utf8)
+        let localBoard = boards.appendingPathComponent(id + ".json")
+        let remoteBoard = remote.appendingPathComponent("Easels/" + id + ".json")
+        let localPictures = names.map { boards.appendingPathComponent(id + "/" + $0) }
+        let remotePictures = names.map { remote.appendingPathComponent("Easels/" + id + "/" + $0) }
+        func exists(_ file: URL) -> Bool { fm.fileExists(atPath: file.path) }
+        func hasLocal() -> Bool { store.orderedSpaces.contains { $0.title == "Unrelated local" } }
+        func copies() -> Int { store.document.items.filter { $0.tab?.url == link }.count }
+        func digest(_ url: URL) -> String? { (try? Data(contentsOf: url)).map(Sync.hash) }
+        func inventory() throws {
+            let manifest = try dec.decode(SyncManifest.self, from: Data(contentsOf: manifestURL))
+            let files = manifest.files.merging(manifest.easels ?? [:]) { a, _ in a }
+            precondition(manifest.files.count == SettingsSync.fileNames.count)
+            precondition(manifest.easels?.count == 3 && files.count == 6)
+            for (name, expected) in files {
+                precondition(digest(remote.appendingPathComponent(name)) == expected, "wrong hash for " + name)
+            }
+            precondition(digest(remotePictures[0]) != digest(remotePictures[1]))
+        }
+        func completed() throws {
+            precondition(copies() == 1, "expected exactly one tab")
+            precondition(store.orderedSpaces.filter { $0.title == "Shared source" }.count == 1)
+            precondition(store.settings.showToolbar)
+            precondition(store.settings.downloadLocations["Default"] == DownloadLocation(folder: "/synthetic/local/downloads"))
+            let board = try dec.decode(Easel.self, from: Data(contentsOf: localBoard))
+            precondition(board.id.uuidString == id && board.items.count == 2)
+            precondition(Set(board.items.map(\.id)).count == 2)
+            let documents = try fm.contentsOfDirectory(atPath: boards.path).filter { $0.hasSuffix(".json") }
+            precondition(documents == [id + ".json"])
+            for index in names.indices {
+                precondition(digest(localPictures[index]) == digest(remotePictures[index]) && exists(localPictures[index]))
+            }
+        }
+        sync.runPictures = { task, done in
+            let interrupted = task.steps.filter { step in
+                switch step {
+                case .send: return stage == "send-interrupt"
+                case .take: return stage == "receive-interrupt"
+                case .hash: return false
+                }
+            }
+            if !interrupted.isEmpty {
+                precondition(interrupted.count == 2)
+                let first = Sync.PictureWork(steps: [interrupted[0]], known: task.known).run()
+                precondition(first.failed == nil)
+                if stage == "send-interrupt" {
+                    precondition(remotePictures.filter(exists).count == 1 && !exists(manifestURL) && !exists(remoteBoard))
+                    print("PASS first outbound picture reached Pi before the board and manifest")
+                } else {
+                    precondition(localPictures.filter(exists).count == 1 && !exists(localBoard))
+                    precondition(copies() == 0 && hasLocal() && !store.settings.showToolbar)
+                    print("PASS first inbound picture did not apply the sidebar, settings or board")
+                }
+                // Stop only this disposable test process without running any callbacks or cleanup.
+                fflush(stdout)
+                _exit(47)
+            }
+            done(task.run())
+        }
+        switch stage {
+        case "send-interrupt":
+            _ = sync.enable(folder: host)
+            preconditionFailure("missing send task")
+        case "inspect-fragment":
+            precondition(!exists(manifestURL) && !exists(remoteBoard) && remotePictures.filter(exists).count == 1)
+            let original = store.document
+            var invalid = false
+            sync.summary(ofBundleIn: host) { invalid = $0 == nil }
+            precondition(invalid && store.document == original && copies() == 0)
+            print("PASS incomplete sender output was not offered as an import")
+        case "send-retry":
+            precondition(copies() == 1)
+            _ = sync.enable(folder: host)
+            try inventory()
+            print("PASS restarted sender published six matching hashes, including two distinct images")
+        case "receive-cancel":
+            _ = store.createSpace(title: "Unrelated local", emoji: "")
+            store.settings.showToolbar = false
+            store.settings.downloadLocations = ["Default": DownloadLocation(folder: "/synthetic/local/downloads")]
+            store.flushSaves()
+            try inventory()
+            let hash = digest(manifestURL)
+            guard case .bundleFound = sync.enable(folder: host) else { fatalError("no receiving preview") }
+            // The alert's Cancel action. Neither sidebar should be replaced.
+            sync.disable()
+            clock.advance(by: SettingsSyncService.pollInterval * 2)
+            precondition(sync.location == nil && sync.pendingChoice == nil && hash == digest(manifestURL))
+            precondition(copies() == 0 && hasLocal() && !store.settings.showToolbar)
+            precondition(localPictures.allSatisfy { !exists($0) } && !exists(localBoard))
+            try inventory()
+            store.flushSaves()
+            print("PASS Cancel preserved the local Space and provider files, including all six hashes")
+        case "receive-interrupt", "receive-retry":
+            if stage == "receive-retry" {
+                precondition(localPictures.filter(exists).count == 1 && !exists(localBoard))
+            }
+            try inventory()
+            let hash = digest(manifestURL)
+            precondition(copies() == 0 && hasLocal() && !store.settings.showToolbar)
+            let status = sync.enable(folder: host)
+            guard case .bundleFound(let preview) = status else { fatalError("no receiving preview: \(status)") }
+            precondition(preview.tabs == 1 && preview.spaces == 2 && preview.device == "Test a")
+            precondition(copies() == 0 && hasLocal() && !store.settings.showToolbar && !exists(localBoard))
+            precondition(hash == digest(manifestURL))
+            print("PASS receiver showed two Spaces and one tab before any local replacement")
+            sync.useRemote()
+            precondition(stage == "receive-retry")
+            try completed()
+            precondition(hash == digest(manifestURL))
+            if !hasLocal() { print("GAP choosing the remote sidebar removes the unrelated local Space") }
+            store.flushSaves()
+            print("PASS after the interruption one tab and one board with two complete images arrived")
+        case "replay":
+            let hash = digest(manifestURL)
+            try completed()
+            sync.runPictures = { job, done in
+                for step in job.steps {
+                    if case .take = step { preconditionFailure("repeat downloaded an existing image") }
+                }
+                done(job.run())
+            }
+            _ = sync.enable(folder: host)
+            if sync.pendingChoice != nil { sync.useRemote() }
+            try completed()
+            precondition(hash == digest(manifestURL))
+            store.flushSaves()
+            print("PASS replay retained a single tab, Space and board without a second image transfer")
+        default: fatalError("unknown step")
+        }
+    }
+}

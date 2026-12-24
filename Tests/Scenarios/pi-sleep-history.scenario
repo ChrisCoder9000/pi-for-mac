@@ -1,0 +1,29 @@
+# The only background tab has two navigation entries. An accelerated sleep must
+# leave a single sidebar row that can still go back and forward after wake.
+budget rss=800 stalls50=35
+pace 0.45
+cra://open?url=${PAGE}?n=piStartA
+expect-log loaded 127\.0\.0\.1 \(HTTP 200\)
+cra://debug?cdp=Page.navigate&params={"url":"${PAGE}?n=piSecondB"}
+until-log cra://debug?cdp=Runtime.evaluate&params={"expression":"'at='+location.search+'|'+history.length"} "value":"at=[?]n=piSecondB\|2"
+wait 1.5
+cra://open?url=${PAGE}?n=piForeground
+expect-log GET /page\.html\?n=piForeground
+wait 2
+cra://debug?sleepTabs=1
+expect-log tab sleep (unloads|discards) 127\.0\.0\.1
+wait 2
+cra://debug?todayOrder=asleep
+expect-log today order asleep: .*piSecondB
+reject-log today order asleep: .*piSecondB.*piSecondB
+cra://debug?selectTab=piSecondB
+until-log cra://debug?cdp=Runtime.evaluate&params={"expression":"'wake='+location.search+'|'+history.length"} "value":"wake=[?]n=piSecondB\|2"
+cra://action/goBack
+until-log cra://debug?cdp=Runtime.evaluate&params={"expression":"'back='+location.search"} "value":"back=[?]n=piStartA"
+cra://action/goForward
+until-log cra://debug?cdp=Runtime.evaluate&params={"expression":"'forward='+location.search"} "value":"forward=[?]n=piSecondB"
+cra://debug?todayOrder=awake
+expect-log today order awake: .*piSecondB
+reject-log today order awake: .*piSecondB.*piSecondB
+cra://debug?checkStore=1
+reject-log fault:

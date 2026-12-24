@@ -1,0 +1,32 @@
+# Direct attachment URLs should not silently download or prompt a second time after relaunch.
+home
+budget rss=1100 stalls50=35
+pace 0.4
+env CRA_TEST_HOLD_DOWNLOAD_DESTINATION=1
+seed settings.json {"hasSeenImportPrompt":true,"toolbarDefaultMigrated":true,"searchSuggestions":false,"downloadLocations":{"Default":{"folder":"@folder@/chosen","askWhereToSave":true}}}
+cra://open?url=${PAGE}?n=transfers
+wait 1.5
+cra://open?url=${ORIGIN}/b10/D
+wait 1.4
+cra://debug?libraryDownloads=awaiting
+cra://debug?downloadDestination=save&path=@folder@/shifted/approved.bin
+# A 100% transfer can still be waiting for Chromium to finalize the destination.
+expect-log Download finished from a http: address
+cra://debug?downloadState=saved&hosts=1
+cra://debug?libraryDownloads=saved
+cra://open?url=${ORIGIN}/b10/E
+wait 1.5
+cra://debug?downloadDestination=cancel
+wait 1.6
+cra://debug?downloadState=declined&hosts=1
+cra://debug?libraryDownloads=declined
+relaunch
+wait 3
+cra://debug?downloadState=restarted&hosts=1
+cra://debug?libraryDownloads=restarted
+cra://open?url=${ORIGIN}/b10/G
+wait 1.5
+cra://debug?downloadDestination=cancel
+wait 1
+cra://debug?libraryDownloads=final
+reject-log fault:

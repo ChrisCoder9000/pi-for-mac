@@ -1,0 +1,115 @@
+
+@main @MainActor private enum Restore {
+    static func main() throws {
+        let local = AppPaths.supportDir
+        let root = local.deletingLastPathComponent()
+        precondition(root.lastPathComponent.hasPrefix("pi9-offline."))
+        let fs = FileManager.default
+        let snapshot = URL(fileURLWithPath: try String(contentsOf: root.appendingPathComponent("snapshot.path"), encoding: .utf8))
+        precondition(snapshot.path.hasPrefix(root.appendingPathComponent("destination").path + "/"))
+        let files = try fs.contentsOfDirectory(at: snapshot, includingPropertiesForKeys: nil)
+        let defaultNotes = snapshot.appendingPathComponent("Notes-Default.json")
+        let travelNotes = files.first { $0.lastPathComponent.hasPrefix("Notes-") && $0.lastPathComponent != "Notes-Default.json" }!
+        let canvas = files.first { $0.lastPathComponent.hasPrefix("Easel-") }!
+        let styles = snapshot.appendingPathComponent("Visual Boosts.json")
+        let original = PiDocumentReader.read([defaultNotes, travelNotes, canvas, styles])
+        precondition(original.issues.isEmpty && original.notesAwaitingPictures.isEmpty)
+        let docs = original.documents
+        precondition(docs.notes.count == 2 && docs.easels.count == 1 && docs.boosts.count == 1)
+        let store = PiNoteStore(root: local, profile: nil)
+        let stage = CommandLine.arguments[2]
+        let note = docs.notes[0]
+        precondition(note.body == "Offline π ![map](map.png)" && note.pictures?["map.png"] != nil)
+        if stage == "damage" {
+            precondition(!fs.fileExists(atPath: store.folder.path))
+            let malformed = local.appendingPathComponent("truncated.json")
+            try Data("{".utf8).write(to: malformed)
+            let invalid = PiDocumentReader.read([malformed])
+            precondition(invalid.documents.notes.isEmpty && !invalid.issues.isEmpty)
+            let excessive = local.appendingPathComponent("oversize.json")
+            fs.createFile(atPath: excessive.path, contents: nil)
+            let h = try FileHandle(forWritingTo: excessive)
+            try h.truncate(atOffset: UInt64(PiDocumentArchive.maxBytes + 1))
+            try h.close()
+            let giant = PiDocumentReader.read([excessive])
+            precondition(giant.documents.notes.isEmpty && giant.issues.first?.contains("128 MB") == true)
+            let linked = local.appendingPathComponent("symlink.json")
+            try fs.createSymbolicLink(at: linked, withDestinationURL: defaultNotes)
+            let redirected = PiDocumentReader.read([linked])
+            precondition(redirected.documents.notes.isEmpty && redirected.issues.first?.contains("unsafe") == true)
+            print("PASS Truncated, oversized and symlink inputs rejected before destination writes")
+            var broken = docs
+            broken.notes[0].pictures = nil
+            broken.easels[0].pictures.removeAll()
+            try broken.encoded().write(to: malformed)
+            let preview = PiDocumentReader.read([malformed])
+            precondition(preview.notesAwaitingPictures == IndexSet(integer: 0))
+            precondition(preview.documents.easels.isEmpty && preview.documents.boosts.count == 1)
+            precondition(!fs.fileExists(atPath: store.folder.path))
+            do {
+                try PiDocumentRow(.note(preview.documents.notes[0])).restore(to: store, boostProfile: nil)
+                fatalError("Missing picture accepted")
+            } catch PiDocumentArchive.Failure.missing {}
+            precondition(!fs.fileExists(atPath: store.folder.path))
+            print("PASS Damaged preview withheld both incomplete documents. No destination Notes folder created")
+            return
+        }
+        if stage == "interrupt" {
+            precondition(!fs.fileExists(atPath: store.folder.path))
+            try PiDocumentRow(.note(note)).restore(to: store, boostProfile: nil)
+            let first = try store.index().entries
+            precondition(first.count == 1 && first[0].id != note.id && first[0].pictures == note.pictures)
+            // Deterministic interruption between records, never while a system process is writing.
+            Darwin._exit(91)
+        }
+        if stage == "resume" {
+            let first = try store.index().entries
+            precondition(first.count == 1 && first[0].body == note.body && first[0].pictures == note.pictures)
+            precondition(!fs.fileExists(atPath: EaselFiles.folder.path))
+            let edited = try store.save(first[0], title: "Kept locally", body: note.body + " offline edit")
+            let folder = local.appendingPathComponent("edited.json")
+            var saved = PiDocumentArchive()
+            PiDocumentRow(.note(edited)).append(to: &saved)
+            try saved.encoded().write(to: folder)
+            let again = PiDocumentReader.read([folder])
+            precondition(again.issues.isEmpty && again.documents.notes == [edited])
+            let second = PiNoteStore(root: root.appendingPathComponent("fresh"), profile: nil)
+            try PiDocumentRow(.note(again.documents.notes[0])).restore(to: second, boostProfile: nil)
+            print("PASS First Note survived interrupted copy, remained editable and reopened as a local copy in a fresh profile")
+            try PiDocumentRow(.note(docs.notes[1])).restore(to: store, boostProfile: nil)
+            // The synthetic bridge only returns a URL. Production EaselFiles.folder
+            // creates this directory the first time it is read.
+            try fs.createDirectory(at: EaselFiles.folder, withIntermediateDirectories: true)
+            try PiDocumentRow(.board(docs.easels[0])).restore(to: store, boostProfile: nil)
+            try PiDocumentRow(.boost(docs.boosts[0])).restore(to: store, boostProfile: nil)
+            return
+        }
+        precondition(stage == "reopen")
+        let second = PiNoteStore(root: root.appendingPathComponent("fresh"), profile: nil)
+        let independent = try second.index().entries
+        let kept = try store.index().entries
+        precondition(kept.count == 2 && independent.count == 1)
+        let edited = kept.first { $0.title == "Kept locally" }!
+        precondition(edited.body == note.body + " offline edit" && independent[0].body == edited.body)
+        precondition(independent[0].pictures == note.pictures && independent[0].id != edited.id)
+        let boards = try fs.contentsOfDirectory(at: EaselFiles.folder, includingPropertiesForKeys: nil).filter { $0.pathExtension == "json" }
+        precondition(boards.count == 1)
+        let board = try JSONDecoder().decode(Easel.self, from: Data(contentsOf: boards[0]))
+        let copy = try PiDocumentArchive.Board.read(board, folder: EaselFiles.folder)
+        precondition(copy.easel.id != docs.easels[0].easel.id && copy.pictures.count == 1)
+        precondition(copy.pictures.values.first == docs.easels[0].pictures.values.first)
+        let boosts = try JSONDecoder().decode([Boost].self, from: Data(contentsOf: local.appendingPathComponent("boosts.json")))
+        precondition(boosts.count == 1 && boosts[0].enabled == false && boosts[0].js.isEmpty && boosts[0].css.isEmpty)
+        print("PASS Manual resume retained the edited Note, second Note, picture, local Easel and disabled visual Boost")
+        try PiDocumentRow(.note(note)).restore(to: store, boostProfile: nil)
+        let repeated = try store.index().entries
+        precondition(repeated.count == 2 && repeated.contains(edited))
+        var changed = note
+        changed.body += " newer source"
+        let added = try PiDocumentRow(.note(changed)).restore(to: store, boostProfile: nil)
+        let skipped = try PiDocumentRow(.note(changed)).restore(to: store, boostProfile: nil)
+        let latest = try store.index().entries
+        precondition(added && !skipped && latest.count == 3 && latest.contains(edited))
+        print("PASS Repeated recovery preserved the edited local copy after restart. A changed source created one independent copy.")
+    }
+}

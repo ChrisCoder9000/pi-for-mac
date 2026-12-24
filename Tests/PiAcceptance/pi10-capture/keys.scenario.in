@@ -1,0 +1,21 @@
+# A background Pi can have no key window. Post keys to the attached sheet only.
+cra://debug?front=save-cancel
+cra://debug?key=%1B,53,0&target=captureSheet
+expect-log capture sheet key 53 to CaptureImageSaveSheet
+wait 0.8
+cra://debug?captureState=escaped
+expect-log capture state escaped: open=1 away=0$
+cra://debug?captureMenu=-&run=Save...
+wait 1
+cra://debug?front=save-file
+cra://debug?captureState=confirm
+expect-log capture state confirm: open=1 away=1$
+cra://debug?key=KEYSTROKE&target=captureSheet
+expect-log capture sheet key KEYCODE to CaptureImageSaveSheet
+wait 1
+cra://debug?captureState=written
+expect-log capture state written: open=1 away=0$
+cra://debug?pasteboardImage=afterwrite
+expect-log pasteboard image afterwrite: [0-9]+x[0-9]+
+reject-log capture sheet key unavailable
+reject-log fault:

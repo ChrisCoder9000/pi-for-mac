@@ -1,0 +1,48 @@
+# Six recently visited local pins in the active Space, with no row selected.
+port 47944
+budget rss=1200 stalls50=40
+seed settings.json {"hasSeenImportPrompt":true,"toolbarDefaultMigrated":true,"searchSuggestions":false,"showToolbar":false,"autoArchiveEnabled":false}
+seed sidebar.json {"version":1,"spaceOrder":["A0000000-0000-0000-0000-000000000001","A0000000-0000-0000-0000-000000000002"],"spaces":[{"id":"A0000000-0000-0000-0000-000000000001","title":"Home","emoji":"🏠","theme":{"colors":["#8389FF","#8389FF"],"intensity":0.5,"noise":0,"appearance":"light","accent":"#8389FF","solid":true,"key":["#8389FF"]},"favoritesContainerID":"C0000000-0000-0000-0000-000000000011","pinnedContainerID":"C0000000-0000-0000-0000-000000000012","todayContainerID":"C0000000-0000-0000-0000-000000000013","createdAt":"2026-11-06T08:00:00Z"},{"id":"A0000000-0000-0000-0000-000000000002","title":"Work","emoji":"💼","theme":{"colors":["#8389FF","#8389FF"],"intensity":0.5,"noise":0,"appearance":"light","accent":"#8389FF","solid":true,"key":["#8389FF"]},"favoritesContainerID":"C0000000-0000-0000-0000-000000000021","pinnedContainerID":"C0000000-0000-0000-0000-000000000022","todayContainerID":"C0000000-0000-0000-0000-000000000023","createdAt":"2026-11-06T08:00:00Z"}],"items":[{"id":"C0000000-0000-0000-0000-000000000011","children":[],"isUnread":false,"createdAt":"2026-11-06T08:00:00Z","data":{"container":{"_0":{"favorites":{"spaceID":"A0000000-0000-0000-0000-000000000001"}}}}},{"id":"C0000000-0000-0000-0000-000000000012","children":["D0000000-0000-0000-0000-000000000001","D0000000-0000-0000-0000-000000000002","D0000000-0000-0000-0000-000000000003","D0000000-0000-0000-0000-000000000004","D0000000-0000-0000-0000-000000000005","D0000000-0000-0000-0000-000000000006"],"isUnread":false,"createdAt":"2026-11-06T08:00:00Z","data":{"container":{"_0":{"pinned":{"spaceID":"A0000000-0000-0000-0000-000000000001"}}}}},{"id":"C0000000-0000-0000-0000-000000000013","children":[],"isUnread":false,"createdAt":"2026-11-06T08:00:00Z","data":{"container":{"_0":{"today":{"spaceID":"A0000000-0000-0000-0000-000000000001"}}}}},{"id":"C0000000-0000-0000-0000-000000000021","children":[],"isUnread":false,"createdAt":"2026-11-06T08:00:00Z","data":{"container":{"_0":{"favorites":{"spaceID":"A0000000-0000-0000-0000-000000000002"}}}}},{"id":"C0000000-0000-0000-0000-000000000022","children":[],"isUnread":false,"createdAt":"2026-11-06T08:00:00Z","data":{"container":{"_0":{"pinned":{"spaceID":"A0000000-0000-0000-0000-000000000002"}}}}},{"id":"C0000000-0000-0000-0000-000000000023","children":[],"isUnread":false,"createdAt":"2026-11-06T08:00:00Z","data":{"container":{"_0":{"today":{"spaceID":"A0000000-0000-0000-0000-000000000002"}}}}},{"id":"D0000000-0000-0000-0000-000000000001","parentID":"C0000000-0000-0000-0000-000000000012","children":[],"isUnread":false,"createdAt":"2026-11-06T08:00:00Z","data":{"tab":{"_0":{"url":"http://127.0.0.1:47944/page.html?n=1","savedTitle":"Fixture 1","timeLastActiveAt":"2026-11-06T09:00:01Z"}}}},{"id":"D0000000-0000-0000-0000-000000000002","parentID":"C0000000-0000-0000-0000-000000000012","children":[],"isUnread":false,"createdAt":"2026-11-06T08:00:00Z","data":{"tab":{"_0":{"url":"http://127.0.0.1:47944/page.html?n=2","savedTitle":"Fixture 2","timeLastActiveAt":"2026-11-06T09:00:02Z"}}}},{"id":"D0000000-0000-0000-0000-000000000003","parentID":"C0000000-0000-0000-0000-000000000012","children":[],"isUnread":false,"createdAt":"2026-11-06T08:00:00Z","data":{"tab":{"_0":{"url":"http://127.0.0.1:47944/page.html?n=3","savedTitle":"Fixture 3","timeLastActiveAt":"2026-11-06T09:00:03Z"}}}},{"id":"D0000000-0000-0000-0000-000000000004","parentID":"C0000000-0000-0000-0000-000000000012","children":[],"isUnread":false,"createdAt":"2026-11-06T08:00:00Z","data":{"tab":{"_0":{"url":"http://127.0.0.1:47944/page.html?n=4","savedTitle":"Fixture 4","timeLastActiveAt":"2026-11-06T09:00:04Z"}}}},{"id":"D0000000-0000-0000-0000-000000000005","parentID":"C0000000-0000-0000-0000-000000000012","children":[],"isUnread":false,"createdAt":"2026-11-06T08:00:00Z","data":{"tab":{"_0":{"url":"http://127.0.0.1:47944/page.html?n=5","savedTitle":"Fixture 5","timeLastActiveAt":"2026-11-06T09:00:05Z"}}}},{"id":"D0000000-0000-0000-0000-000000000006","parentID":"C0000000-0000-0000-0000-000000000012","children":[],"isUnread":false,"createdAt":"2026-11-06T08:00:00Z","data":{"tab":{"_0":{"url":"http://127.0.0.1:47944/page.html?n=6","savedTitle":"Fixture 6","timeLastActiveAt":"2026-11-06T09:00:06Z"}}}}]}
+wait 2
+cra://debug?selectedTab=empty
+cra://debug?homePage=empty
+cra://debug?key=t,17,1048576
+cra://debug?commandBarShown=first
+cra://debug?commandBarRows=recent
+cra://debug?commandPanelShown=empty
+cra://debug?commandBarType=0
+cra://debug?urlFieldEdit=state
+cra://debug?key=%1B,53,0
+wait 0.4
+cra://debug?selectedTab=still-empty
+cra://debug?commandPanelShown=escaped
+cra://debug?selectTab=n=6
+wait 1
+cra://debug?selectedTab=before-edit
+cra://debug?cdp=Runtime.evaluate&params={"expression":"window.piGuard='same-document'"}
+cra://debug?key=l,37,1048576
+wait 0.4
+cra://debug?commandBarRows=editing
+cra://debug?commandBarEdit=localdraft
+wait 0.3
+cra://debug?key=%1B,53,0
+wait 0.5
+cra://debug?commandPanelShown=discarded
+cra://debug?selectedTab=after-edit
+cra://debug?cdp=Runtime.evaluate&params={"expression":"'preserved='+location.search+'|'+window.piGuard"}
+expect-log selected tab empty: none$
+expect-log home page empty: shown=0 bar=0
+expect-log command bar shown first: listed=5 first=0 inView=0,1,2,3,4 selected=0 height=250 sliding=0
+expect-log Cra command bar rows recent: open=1 mode=newTab selected=0 tab:\S+n=6 \| tab:\S+n=5 \| tab:\S+n=4 \| tab:\S+n=3 \| tab:\S+n=2 completion=-$
+expect-log command panel shown empty: visible=1 .*open=1 pageSearch=0
+expect-log command bar type 0: field=18 medium
+expect-log url field state: not editing, command bar open, panel centred w=
+expect-log selected tab still-empty: none$
+expect-log command panel shown escaped: visible=0 .*open=0
+expect-log selected tab before-edit: \S+n=6$
+expect-log Cra command bar rows editing: open=1 mode=editURL selected=0 other:\S+n=6
+expect-log command bar edit: query="localdraft" field="localdraft"
+expect-log command panel shown discarded: visible=0 .*open=0
+expect-log selected tab after-edit: \S+n=6$
+expect-log "value":"preserved=\?n=6\|same-document"
+reject-log fault:

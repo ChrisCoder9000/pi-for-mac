@@ -1,0 +1,80 @@
+@main @MainActor private enum Test {
+    static func main() async throws {
+        let home = URL(fileURLWithPath:CommandLine.arguments[1],isDirectory:true)
+        let data = AppPaths.supportDir
+        precondition(data.standardizedFileURL.deletingLastPathComponent().path == home.standardizedFileURL.path)
+        let mode = CommandLine.arguments[2]
+        let folder = home.appendingPathComponent("folder",isDirectory:true)
+        let lost = home.appendingPathComponent("unavailable",isDirectory:true)
+        let local = home.appendingPathComponent("backup.json")
+        let pointer = home.appendingPathComponent("legacy.json")
+        let fs = FileManager.default
+        let clock = ManualScheduler()
+        let store = SidebarStore(clock:clock)
+        let sync = SettingsSyncService(store:store,clock:clock,deviceID:"fixture")
+        let feed = PiSelectiveSync()
+        feed.start(sync)
+        let notes = PiNoteStore(root:data,profile:nil)
+        let title = "Offline revision"
+        let body = "Still editable without an account. π 🧭"
+        func require(_ value: Bool) { precondition(value) }
+        let oldID = home.appendingPathComponent("old-link")
+        if mode == "original" {
+            try fs.createDirectory(at:folder,withIntermediateDirectories:true)
+            let space = store.orderedSpaces.first!
+            let draft = try notes.create(title:"Before",body:"Starting draft")
+            try Data(draft.url.utf8).write(to:oldID)
+            let scope = PiSyncScope(deviceID:sync.deviceID,alias:"Test",destination:folder,spaces:[space.id],sidebar:false,notes:true)
+            let value = try await feed.payload(scope)
+            try await feed.begin(scope,reviewed:value.fingerprint)
+            let before = try snapshot(folder)
+            require(before.keys.contains(where:{$0.contains("Notes-")}))
+            let progress = try notes.save(draft,title:"In progress",body:"Pending change")
+            let cut = Task { @MainActor in
+                require(feed.busy)
+                try fs.moveItem(at:folder,to:lost)
+            }
+            await feed.refresh()
+            try await cut.value
+            require(feed.message?.contains("Could not finish saving") == true && feed.job != nil)
+            try feed.stop()
+            sync.disable()
+            require(feed.job == nil && sync.cloud == nil && sync.folder == nil)
+            let current = try notes.save(progress,title:title,body:body)
+            require(current.id == draft.id && current.revision > draft.revision)
+            try fs.moveItem(at:lost,to:folder)
+            await feed.refresh()
+            require(try snapshot(folder) == before)
+            let reopened = PiSelectiveSync()
+            reopened.start(sync)
+            require(reopened.job == nil)
+            let old = try JSONSerialization.data(withJSONObject:["notes":[["title":"Remote only","url":"https://private.example/link","recordID":"remote-id"]],"easels":[["title":"Old board","url":"https://private.example/link2"]]])
+            try old.write(to:pointer)
+            var archive = PiDocumentArchive()
+            PiDocumentRow(.note(current)).append(to:&archive)
+            try archive.encoded().write(to:local,options:.atomic)
+            print("PASS S38 Lost the destination during a refresh. Stopped the feed and sync, edited a Note offline, restored the destination and compared the prior snapshot byte for byte. Disabled state survived reconnect.")
+        } else {
+            require(feed.job == nil && sync.folder == nil && sync.cloud == nil)
+            let previous = PiNote.id(at:try String(contentsOf:oldID,encoding:.utf8))!
+            require((try? notes.load(previous)) == nil)
+            if mode == "clean" {
+                require(try notes.index().entries.isEmpty)
+                let batch = PiDocumentReader.read([local,pointer])
+                require(batch.documents.notes.count == 1 && batch.documents.easels.isEmpty)
+                require(batch.issues.count == 2 && batch.issues.contains(where:{$0.contains("Remote only")}) && batch.issues.contains(where:{$0.contains("Old board")}))
+                try PiDocumentRow(.note(batch.documents.notes[0])).restore(to:notes)
+                print("PASS S38 Fresh data folder accepted exactly one archive Note. Two old link-only records surfaced as unsupported. No remote content was fabricated.")
+            }
+            let entries = try notes.index().entries
+            require(entries.count == 1 && entries[0].id != previous && (try? notes.load(previous)) == nil)
+            let item = try notes.load(entries[0].id).note
+            require(item.title == title && item.body == body)
+            if mode == "reopen" {
+                let edit = try notes.save(item,title:title,body:"Edited again")
+                require(try notes.load(edit.id).note.body == "Edited again")
+                print("PASS S38 Third process reopened the clean profile without a provider. The old link did not resolve. An independent local edit persisted.")
+            }
+        }
+    }
+}

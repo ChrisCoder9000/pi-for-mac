@@ -1,0 +1,25 @@
+# A private Ask Pi draft must never fall back to search or open an external review.
+home
+budget rss=1200 stalls50=35
+seed settings.json {"searchSuggestions":false,"hasSeenImportPrompt":true,"toolbarDefaultMigrated":true}
+cra://open?url=${PAGE}?n=pi-review-original
+expect-log loaded 127\.0\.0\.1 \(HTTP 200\)
+wait 1
+cra://action/newIncognitoWindow
+wait 3
+cra://debug?browserWindows=privateStart
+expect-log browser windows privateStart: kind=incognito listed=0 tabs=0 open=0 commandBar=1 pages=0$
+cra://commandbar?query=Ask%20Pi%20private%20draft
+wait 1
+cra://debug?commandBarRows=blocked
+expect-log command bar rows blocked: open=1 mode=newTab selected=0 other:Ask Pi requires a regular browser window completion=-$
+cra://debug?commandBarReturn=blocked
+expect-log command bar return blocked: pressed$
+wait 1
+cra://debug?appWindows=blocked
+expect-log app windows blocked: done$
+reject-log app window blocked: NSWindow 620x[0-9]+ at
+cra://debug?browserWindows=after
+expect-log browser windows after: kind=normal listed=1 tabs=1 open=1 commandBar=0 pages=1$
+expect-log browser windows after: kind=incognito listed=0 tabs=0 open=0 commandBar=1 pages=0$
+cra://dismiss

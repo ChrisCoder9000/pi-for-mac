@@ -1,0 +1,29 @@
+arg --disable-audio-output
+budget rss=900 stalls50=20
+seed settings.json {"hasSeenImportPrompt": true, "toolbarDefaultMigrated": true}
+cra://open?url=${PAGE}?n=fav
+expect-log loaded 127\.0\.0\.1 \(HTTP 200\)
+wait 1
+cra://action/favoriteTab
+wait 1
+cra://debug?cdp=Runtime.evaluate&params={"expression":"(window.mark='kept','marked')","returnByValue":true}
+expect-log "value":"marked"
+cra://open?url=${PAGE}?n=other
+wait 2
+cra://debug?selectTab=n=fav
+wait 1
+# The fixture is a local copy of the Mac's Pop alert. Audio output is disabled for this test process.
+cra://debug?cdp=Runtime.evaluate&params={"expression":"(async()=>{const a=new Audio('pi-alert-local.wav');a.loop=true;a.volume=0.01;document.body.append(a);await a.play();return 'fav:'+(a.paused?'paused':'playing')})()","returnByValue":true,"userGesture":true,"awaitPromise":true}
+expect-log "value":"fav:playing"
+wait 2
+cra://debug?pageMarks=active
+expect-log page marks active: main0 capturing= audible=http://127.*n=fav sound=
+cra://action/closeTab
+expect-log close tab: favorite playing sound unloaded$
+wait 2
+cra://debug?pageMarks=closed
+expect-log page marks closed: main0 capturing= audible= sound=$
+cra://debug?selectTab=n=fav
+wait 2
+cra://debug?cdp=Runtime.evaluate&params={"expression":"'favorite '+(window.mark||'reloaded')","returnByValue":true}
+expect-log "value":"favorite reloaded"

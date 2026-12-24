@@ -1,0 +1,48 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Pi numbered capture fixture</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#fff;color:#14243b;font:17px/32px system-ui}
+header{height:32px;position:fixed;inset:0 0 auto;background:#f10816;color:white;z-index:2;padding-left:225px}
+main{padding-top:48px}
+.row{height:32px;display:flex}
+.row i{width:16px;background:#111}
+.row .one{background:#eee}
+.row label{padding-left:60px}
+iframe,img{border:none;position:absolute;left:380px;width:210px;height:80px}
+iframe{top:4000px}img{top:24020px}
+</style>
+<header>Pi · A single fixed header</header>
+<main></main>
+<iframe title="Embedded content" srcdoc="<body style='background:#ef00c9'>Embedded frame</body>"></iframe>
+<img alt="Delayed image">
+<script>
+const main = document.querySelector("main")
+for(let n=1;n<=900;n++){
+ const row=document.createElement("div")
+ row.className="row"
+ for(let j=0;j<10;j++){
+   const k=document.createElement("i")
+   if(n & (1<<j)) k.className="one"
+   row.appendChild(k)
+ }
+ const label=document.createElement("label")
+ label.textContent="Row "+n
+ row.append(label)
+ main.appendChild(row)
+}
+function startLoad(){
+ const pic=document.querySelector("img")
+ pic.src="/pi-patch.svg?delay=1"
+ return !pic.complete
+}
+function blockedFrame(){
+ const box=document.createElement("iframe")
+ box.title="Opaque sandbox"
+ box.setAttribute("sandbox","")
+ box.style.top="8000px"
+ box.srcdoc="<p>Isolated frame</p>"
+ document.body.append(box)
+ return "frame installed"
+}
+</script>

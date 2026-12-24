@@ -1,0 +1,35 @@
+budget rss=1100 stalls50=35
+pace 0.35
+seed settings.json {"hasSeenImportPrompt":true,"toolbarDefaultMigrated":true,"searchSuggestions":false,"showToolbar":false}
+cra://open?url=${PAGE}?n=original
+wait 1.5
+cra://debug?cdp=Runtime.evaluate&params={"expression":"location.href='/page.html?n=next'","userGesture":true,"returnByValue":true}
+wait 1.3
+cra://debug?key=%EF%9C%82,123,1048576&page=1&queue=1&source=keyboard
+wait 1.2
+cra://debug?back=left
+cra://debug?scroll=left
+cra://debug?pageState=left
+cra://debug?windowState=left
+cra://debug?cdp=Runtime.evaluate&params={"expression":"'left='+location.pathname+location.search+' at '+scrollY+' '+document.title","userGesture":true,"returnByValue":true}
+cra://debug?key=%EF%9C%83,124,1048576&page=1&queue=1&source=keyboard
+wait 1.2
+cra://debug?back=right
+cra://debug?scroll=right
+cra://debug?pageState=right
+cra://debug?windowState=right
+cra://debug?cdp=Runtime.evaluate&params={"expression":"'right='+location.pathname+location.search+' at '+scrollY+' '+document.title","userGesture":true,"returnByValue":true}
+cra://debug?key=%5B,33,1048576&page=1&queue=1&source=keyboard
+wait 1.2
+cra://debug?back=leftBracket
+cra://debug?scroll=leftBracket
+cra://debug?pageState=leftBracket
+cra://debug?windowState=leftBracket
+cra://debug?cdp=Runtime.evaluate&params={"expression":"'leftBracket='+location.pathname+location.search+' at '+scrollY+' '+document.title","userGesture":true,"returnByValue":true}
+cra://debug?key=%5D,30,1048576&page=1&queue=1&source=keyboard
+wait 1.2
+cra://debug?back=rightBracket
+cra://debug?scroll=rightBracket
+cra://debug?pageState=rightBracket
+cra://debug?windowState=rightBracket
+cra://debug?cdp=Runtime.evaluate&params={"expression":"'rightBracket='+location.pathname+location.search+' at '+scrollY+' '+document.title","userGesture":true,"returnByValue":true}

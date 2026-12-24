@@ -1,0 +1,19 @@
+# Restore the synthetic Arc sidebar through the visible preview and revert the same import.
+fresh
+home
+wait 2
+cra://debug?key=%0D,36,0&target=sheet
+wait 2
+cra://debug?key=%0D,36,0&target=sheet
+wait 2
+expect-log Arc sidebar restored: 2 spaces, 11 tabs
+cra://debug?currentSpace=restored
+expect-log current space restored: Home
+cra://action/piUndoSidebarRestore
+wait 1
+cra://debug?currentSpace=undone
+expect-log current space undone: Personal
+cra://debug?windowState=undone
+expect-log window state undone: main0 .*sheet=0
+cra://debug?checkStore=1
+reject-log fault:

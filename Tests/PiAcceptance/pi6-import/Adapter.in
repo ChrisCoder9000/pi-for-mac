@@ -1,0 +1,31 @@
+import AppKit
+import CraCore
+
+@MainActor final class SearchEngines {
+    static let shared = SearchEngines()
+    var picked = [String: String]()
+    var ownerBlocks = false
+    func importPreview(profilePath: String?, legacy: SearchEngine) -> ChromiumSearchEngine {
+        ChromiumSearchEngine(profilePath == nil ? SearchEngine.google : .brave)
+    }
+    func pick(_ engine: ChromiumSearchEngine, current: String, profileID: UUID?, store: SidebarStore) -> Bool? {
+        guard !ownerBlocks else { return true }
+        picked[profileID?.uuidString ?? "Default"] = engine.keyword
+        return nil
+    }
+}
+
+@MainActor final class Review {
+    struct Origin {
+        let kind: ImportSource.Kind
+        let dataDir: URL
+    }
+    var review = PiImportReview()
+    var profileNameMap = ["Default":"Personal","Profile 1":"Studio"]
+    var source: Origin? = Origin(kind: .arc, dataDir: ArcImporter.userData)
+    var failures: [String] = []
+    let store: SidebarStore
+    init(_ store: SidebarStore) { self.store = store }
+    func apply(_ plan: ImportPlan, result: SidebarStore.ImportResult) {
+        applySearch(plan.settings.piSearch, folders: result.profiles.folders)
+    }

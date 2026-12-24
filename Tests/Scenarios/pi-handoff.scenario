@@ -1,0 +1,23 @@
+# Run inside the existing Pi harness. The fixture URLs are dispatched in process,
+# never through LaunchServices. No default-browser or login-item operations.
+home
+budget rss=900 stalls50=30
+seed settings.json {"hasSeenImportPrompt":true,"toolbarDefaultMigrated":true,"defaultLinkDestination":{"mostRecentSpace":{}}}
+cra://open?url=about:blank
+wait 1
+cra://debug?externalURL=${PAGE}?n=pi-inbound
+until-log cra://debug?handoff=piInbound handoff piInbound: http://127\.0\.0\.1:[0-9]+/page\.html\?n=pi-inbound$
+
+# A file the bundle can view must never be published to Handoff.
+cra://debug?externalURL=file://${FIXTURES}/Pages/page.html
+until-log cra://debug?browserWindows=piFile browser windows piFile: kind=normal .*open=file://.*/Pages/page\.html
+until-log cra://debug?handoff=piLocal handoff piLocal: none$
+
+# Re-enable the offer for a regular web tab, then verify private suppression.
+cra://navigate?url=${PAGE}?n=pi-regular
+until-log cra://debug?handoff=piRegular handoff piRegular: http://127\.0\.0\.1:[0-9]+/page\.html\?n=pi-regular$
+cra://debug?incognitoWindow=${PAGE}?n=pi-private
+until-log cra://debug?browserWindows=piPrivateWindow browser windows piPrivateWindow: kind=incognito .*open=.*pi-private
+until-log cra://debug?handoff=piPrivate handoff piPrivate: none$
+cra://debug?checkStore=1
+reject-log fault:

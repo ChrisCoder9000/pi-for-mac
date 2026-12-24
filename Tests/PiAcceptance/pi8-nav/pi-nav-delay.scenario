@@ -1,0 +1,33 @@
+budget rss=1100 stalls50=35
+pace 0.35
+seed settings.json {"hasSeenImportPrompt":true,"toolbarDefaultMigrated":true,"searchSuggestions":false,"showToolbar":false}
+cra://open?url=${PAGE}?n=original
+wait 1.5
+cra://debug?cdp=Runtime.evaluate&params={"expression":"scrollTo(0,920);'scrolled'","userGesture":true,"returnByValue":true}
+wait 1.4
+cra://debug?cdp=Runtime.evaluate&params={"expression":"window.held=1;location.href='/page.html?delay=10'","userGesture":true,"returnByValue":true}
+wait 0.65
+cra://debug?back=early
+cra://debug?scroll=early
+cra://debug?pageState=early
+cra://debug?windowState=early
+cra://debug?cdp=Runtime.evaluate&params={"expression":"'early='+location.pathname+location.search+' at '+scrollY+' '+document.title","userGesture":true,"returnByValue":true}
+wait 1.4
+cra://debug?back=ongoing
+cra://debug?scroll=ongoing
+cra://debug?pageState=ongoing
+cra://debug?windowState=ongoing
+cra://debug?cdp=Runtime.evaluate&params={"expression":"'ongoing='+location.pathname+location.search+' at '+scrollY+' '+document.title","userGesture":true,"returnByValue":true}
+wait 6
+cra://debug?back=loaded
+cra://debug?scroll=loaded
+cra://debug?pageState=loaded
+cra://debug?windowState=loaded
+cra://debug?cdp=Runtime.evaluate&params={"expression":"'loaded='+location.pathname+location.search+' at '+scrollY+' '+document.title","userGesture":true,"returnByValue":true}
+cra://debug?key=%5B,33,1048576&page=1&queue=1&source=keyboard
+wait 1.5
+cra://debug?back=restored
+cra://debug?scroll=restored
+cra://debug?pageState=restored
+cra://debug?windowState=restored
+cra://debug?cdp=Runtime.evaluate&params={"expression":"'restored='+location.pathname+location.search+' at '+scrollY+' '+document.title","userGesture":true,"returnByValue":true}

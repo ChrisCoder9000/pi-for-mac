@@ -1,0 +1,163 @@
+import AppKit
+import CraCore
+
+// LABELS
+enum CraMetrics {
+// METRICS
+}
+enum SidebarSlashView { static var size: CGSize { .zero } }
+struct DataModel { let depth: Int; let navigatedAway = false; let subtitle: String? }
+@MainActor final class Control: NSView {
+    let glyph = NSImageView()
+    let enabled=true, turnsOnPress=false
+    var scalesOnPress = false
+    var pressKind = SidebarButtonPress.Kind.other
+    var nudged = 0.0
+    var size: CGSize { frame.size }
+    lazy var pressFill=SidebarPressFill(in:self)
+    let kind: SidebarHoverFade
+    init(_ kind:SidebarHoverFade, width:CGFloat=24) {
+        self.kind=kind
+        super.init(frame:NSRect(x:0,y:0,width:width,height:width))
+        wantsLayer=true
+        glyph.frame=bounds
+        glyph.wantsLayer=true
+        addSubview(glyph)
+        pressFill.verticalAlignmentView=self
+        pressFill.place(in:bounds,corner:6)
+        SidebarHoverFade.fill(NSColor.clear.cgColor,on:pressFill.layer)
+    }
+    required init?(coder:NSCoder){ fatalError() }
+    func refresh(animateInk:Bool) {}
+    func hover(_ on:Bool) {
+        SidebarHoverFade.fill((on ? NSColor(srgbRed:0.1,green:0.25,blue:0.5,alpha:0.8) : NSColor.clear).cgColor,
+                              on:pressFill.layer,fade:kind)
+    }
+    func down(_ on:Bool){ setPressed(on) }
+    // PRESS
+}
+
+@MainActor final class SidebarRowView: NSView {
+    static var debugScale: CGFloat?
+    static let soundGlyphWidth: CGFloat=17.5, closeSize:CGFloat=24
+    let showsCaptureDot=false, isHovered=true, overIcon=false
+    let titleLabel = NSTextField.sidebarLabel(size:14)
+    let subtitleLabel = NSTextField.sidebarLabel(size:11)
+    let captureDot=NSView(), favicon=NSView(), slash=NSView(), unreadDot=NSView(), peekBadge=NSView(), agentFace=NSView(), shareInsteadButton=NSView()
+    let renameField: NSView? = nil
+    let speaker=Control(.tabRowButton), close=Control(.tabRowButton)
+    var soundControl:(isShown:Bool,view:Control?) { (true,speaker) }
+    var accessories:[NSView] { [close] }
+    var model:DataModel?
+    var shownSubtitle: String? { model?.subtitle }
+    override var isFlipped: Bool { true }
+    init(width:CGFloat,depth:Int,sub:Bool){
+        super.init(frame:NSRect(x:0,y:0,width:width,height:40))
+        wantsLayer=true
+        model=DataModel(depth:depth,subtitle:sub ? "Local page" : nil)
+        titleLabel.stringValue="Welcome to Pi"
+        for v in [titleLabel,subtitleLabel,speaker,close] as [NSView] {v.wantsLayer=true; addSubview(v)}
+    }
+    required init?(coder:NSCoder){ fatalError() }
+    // ARC
+    override func layout() {
+        super.layout()
+        guard let m=model else {return}
+        // GEOMETRY
+    }
+}
+
+@main @MainActor enum Check {
+    static var lines = ["scale,width,subtitle,phase,sample,elapsed_ms,title_x,title_y,title_width,title_height,baseline,audio_alpha,close_alpha,field_alpha,button_alpha,space_alpha,press_scale,back_nudge"]
+    static func wait(_ seconds:Double){ RunLoop.main.run(until:Date(timeIntervalSinceNow:seconds)) }
+    static func near(_ a:Double,_ b:Double, _ epsilon:Double=0.01){ precondition(abs(a-b)<=epsilon,"\(a) != \(b)") }
+    static func run(_ scale:CGFloat,_ width:CGFloat,_ sub:Bool) {
+        SidebarRowView.debugScale=scale
+        SidebarLabel.debugScale=scale
+        let w=NSPanel(contentRect:NSRect(x:-30000,y:-30000,width:width,height:100),styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
+        w.alphaValue=0
+        w.ignoresMouseEvents=true
+        defer { w.orderOut(nil) }
+        let row=SidebarRowView(width:width,depth:sub ? 1 : 0,sub:sub)
+        let field=Control(.field,width:30), back=Control(.button,width:30), space=Control(.space,width:30)
+        back.pressKind = .back
+        let all=[row.speaker,row.close,field,back,space]
+        let top=w.contentView!
+        top.wantsLayer=true
+        top.addSubview(row)
+        for (i,c) in [field,back,space].enumerated() { c.frame.origin=CGPoint(x:CGFloat(i*40),y:60);top.addSubview(c) }
+        w.orderBack(nil)
+        row.needsLayout=true
+        row.layoutSubtreeIfNeeded()
+        CATransaction.flush()
+        wait(0.06)
+        let title = row.titleLabel
+        let baseline = title.frame.minY + title.firstBaselineOffsetFromTop
+        let start = title.layer!.presentation()!.frame
+        near(title.frame.minX,10 + (sub ? 16 : 0) + 16 + 10 + 17.5 + 8 - 2)
+        for c in [row.speaker,row.close] { precondition(c.frame.size == CGSize(width:24,height:24)) }
+        let t=CACurrentMediaTime()
+        var sample=0
+        func alpha(_ c:Control) -> Double { Double(c.pressFill.layer.presentation()!.backgroundColor?.alpha ?? 0) }
+        func size() -> Double { Double(back.pressFill.layer.presentation()!.transform.m11) }
+        func move() -> Double { Double(back.glyph.layer!.presentation()!.transform.m41) }
+        func record(_ phase:String, _ seconds:Double) {
+            let until=CACurrentMediaTime()+seconds
+            repeat {
+                wait(0.007)
+                let seen=title.layer!.presentation()!.frame
+                near(seen.minX,start.minX);near(seen.minY,start.minY)
+                near(seen.width,start.width);near(seen.height,start.height)
+                near(title.frame.minY+title.firstBaselineOffsetFromTop,baseline)
+                precondition(!w.isKeyWindow && !w.isMainWindow && w.alphaValue==0)
+                let values=[(CACurrentMediaTime()-t)*1000,seen.minX,seen.minY,seen.width,seen.height,baseline]+all.map(alpha)+[size(),move()]
+                let cells=values.map{String(format:"%.5f",$0)}.joined(separator:",")
+                lines.append("\(Int(scale)),\(Int(width)),\(sub ? 1:0),\(phase),\(sample),"+cells)
+                sample += 1
+            } while CACurrentMediaTime()<until
+        }
+        func trigger(_ on:Bool) {
+            for c in all {c.hover(on); c.down(on)}
+            CATransaction.flush()
+        }
+        ReduceMotion.force(false)
+        trigger(true)
+        for (c,dur) in zip(all,[0.1,0.1,0.15,0.15,0.25]){
+            near(c.pressFill.layer.animation(forKey:SidebarHoverFade.key)!.duration,dur,0.0001)
+        }
+        record("in",0.042)
+        let from=all.map(alpha), fromScale=size()
+        precondition(from.allSatisfy{ $0>0 && $0<0.8 } && fromScale>0.93 && fromScale<1)
+        trigger(false)
+        for (c,v) in zip(all,from){
+            let anim=c.pressFill.layer.animation(forKey:SidebarHoverFade.key) as! CABasicAnimation
+            let origin=anim.fromValue as! CGColor
+            near(origin.alpha,v,0.04)
+        }
+        let press=back.pressFill.layer.animation(forKey:"transform.scale") as! CABasicAnimation
+        near((press.fromValue as! NSNumber).doubleValue,fromScale,0.003)
+        record("reverse",0.043)
+        trigger(true);record("hold",0.34)
+        for c in all {near(alpha(c),0.8)}
+        near(size(),0.93);near(move(),-2.8,0.04)
+        trigger(false);record("release",0.34)
+        for c in all {near(alpha(c),0)}
+        near(size(),1);near(move(),0,0.04)
+        trigger(true);record("interrupt",0.042)
+        ReduceMotion.force(true)
+        trigger(false)
+        for c in all {
+            precondition(c.pressFill.layer.animation(forKey:SidebarHoverFade.key)==nil)
+            precondition(c.pressFill.layer.movingKeyPaths.isEmpty)
+            near(c.pressFill.layer.backgroundColor!.alpha,0);near(c.pressFill.layer.transform.m11,1)
+        }
+        record("reduced",0.03)
+        ReduceMotion.force(false)
+        print("PASS U05",Int(scale),Int(width),sub,sample,"Core Animation samples, stable title and baseline, interrupted hover and press, motion override")
+    }
+    static func main() throws {
+        NSApplication.shared.setActivationPolicy(.prohibited)
+        for scale in [1.0,2.0] { for sub in [false,true] { run(scale,sub ? 298:224,sub) } }
+        try (lines.joined(separator:"\n")+"\n").write(toFile:CommandLine.arguments[1],atomically:true,encoding:.utf8)
+    }
+}

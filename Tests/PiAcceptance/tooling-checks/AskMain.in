@@ -1,0 +1,55 @@
+    static func main() async throws {
+        if CommandLine.arguments[1] == "printscript" { print(AskOnPageContent.script); return }
+        let url = URL(fileURLWithPath:CommandLine.arguments[1])
+        let target = try String(contentsOf:url.appendingPathComponent("visible.json"),encoding:.utf8)
+        let other = try String(contentsOf:url.appendingPathComponent("background.json"),encoding:.utf8)
+        let visible = "https://synthetic.example/visible"
+        let snapshot = AskOnPageContent.page(evaluation:target,expectedURL:visible)!
+        expect(snapshot.wasTruncated && snapshot.text.utf16.count <= 16384,"extraction limit")
+        expect(AskOnPageContent.page(evaluation:other,expectedURL:visible) == nil,"background rejected")
+        let browser = BrowserManager(), provider = Provider(), clock = ManualScheduler(), flags = Flags()
+        let service = AskOnPageService(browsers:browser,enabled:{flags.enabled},available:{flags.available},clock:clock,countTokens:count,contextSize:8192,generate:provider.stream)
+        expect(service.ask("What was selected?",language:"English"),"first ask")
+        browser.reply(snapshot)
+        await provider.started(1)
+        let request = provider.requests[0]
+        expect(request.source.contains("FOREGROUND-DELTA") && request.prompt.contains("VISIBLE-ARTICLE"),"visible selection and page")
+        expect(!snapshot.text.contains("-MARKER") && !request.prompt.contains("-MARKER") && request.turns.isEmpty,"hidden, form and background data excluded")
+        expect(request.isPartialPage && request.fractionRead == nil && request.inputTokens <= AskOnPagePrompt.inputLimit(contextSize:8192),"truncation disclosed")
+        print("PASS S23 Actual page script and model request kept visible selected text. Eight hidden, form, frame or oversized markers excluded. Native parser rejected the background response. Token cap and partial disclosure verified.")
+        provider.emit(.init(answer:"partial quote"))
+        let invented = AskOnPage.Draft(excerpts:["A fabricated sentence about an entirely unrelated topic."],answer:"Unsupported claim",keyAnswer:"claim")
+        provider.complete(invented)
+        await settled(service)
+        let message = service.messages[0]
+        expect(message.answer?.quotes.first?.state == .notFound,"unverified citation")
+        service.findQuote(messageID:message.id,index:0)
+        expect(browser.quoteText == nil,"no highlighted fake quote")
+        service.ask("Follow up",language:"English")
+        browser.reply(snapshot)
+        await provider.started(2)
+        expect(provider.requests[1].turns.first?.question == "What was selected?","history sent on same page")
+        provider.emit(.init(answer:"incomplete response"))
+        let stale = provider.update!
+        let late = provider.detachCompletion()
+        browser.context = AskOnPageContext()
+        service.refresh()
+        stale(quoted)
+        late.resume(throwing:AskOnPageService.Failure.incompleteAnswer)
+        for _ in 0..<40 { await Task.yield() }
+        expect(service.current == nil && service.messages.isEmpty && service.phase == .idle,"no stale reply after navigation")
+        service.ask("New page",language:"English"); browser.reply(page)
+        await provider.started(3)
+        expect(provider.requests[2].turns.isEmpty,"no previous page context")
+        flags.available = false
+        await settled(service)
+        provider.emit(quoted); provider.complete(quoted)
+        for _ in 0..<40 { await Task.yield() }
+        expect(!service.ask("Another?",language:"English") && provider.requests.count == 3 && service.messages.isEmpty && service.current == nil,"unavailable stops requests")
+        browser.find("plain text",forward:true)
+        expect(browser.selectionFinds.last?.purpose == .ordinary,"plain find retained")
+        await streamingAndHistory()
+        await invalidationAndTimeout()
+        await failuresAndOverflow()
+        print("PASS S24 Follow-up, rejected quote, page navigation, stale token, late model failure, reset, disabled model, teardown, ordinary Find. \(checks) assertions including stream and error checks.")
+    }

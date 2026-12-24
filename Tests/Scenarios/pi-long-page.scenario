@@ -1,0 +1,18 @@
+# Check the PNG's row encoding and frame colors with Tests/PiAcceptance/pi8-capture/inspect.swift.
+budget rss=1350 stalls50=35
+home
+env CRA_TEST_PASTEBOARD=local.pi.synthetic.pi-eight-long
+seed settings.json {"hasSeenImportPrompt":true,"toolbarDefaultMigrated":true,"showToolbar":false,"soundEffects":false}
+cra://debug?windowSize=1280x800
+cra://open?url=${ORIGIN}/pi-tall.html
+expect-log loaded 127\.0\.0\.1 \(HTTP 200\)
+wait 1
+cra://debug?cdp=Runtime.evaluate&params={"expression":"(scrollTo(0,1777),'pending='+startLoad()+' scroll='+scrollY)","returnByValue":true}
+expect-log "value":"pending=true scroll=1777"
+cra://action/captureFullPage
+expect-log Pi full page [0-9]+x[0-9]+ scaled=true review=false
+wait 1
+cra://debug?cdp=Runtime.evaluate&params={"expression":"'after='+scrollY+' delayed='+document.images[0].naturalWidth","returnByValue":true}
+expect-log "value":"after=1777 delayed=210"
+cra://debug?pasteboardImage=long
+expect-log pasteboard image long: [0-9]+x[0-9]+

@@ -1,0 +1,19 @@
+# First run in the locally built browser. Uses only Tests/Fixtures/Arc.
+fresh
+home
+wait 2
+cra://debug?windowState=welcome
+expect-log window state welcome: main0 .*sheet=1
+cra://debug?key=%0D,36,0&target=sheet
+wait 2
+cra://debug?windowState=preview
+expect-log window state preview: main0 .*sheet=1
+cra://debug?key=%0D,36,0&target=sheet
+wait 2
+expect-log Arc sidebar restored: 2 spaces, 11 tabs
+cra://debug?windowState=added
+expect-log window state added: main0 .*sheet=0
+cra://debug?currentSpace=restored
+expect-log current space restored: Home
+cra://debug?checkStore=1
+reject-log fault:

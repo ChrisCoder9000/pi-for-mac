@@ -1,0 +1,55 @@
+home
+arg --disable-background-networking
+arg --host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost
+budget rss=1000 stalls50=30
+pace 0.5
+seed settings.json {"hasSeenImportPrompt": true, "toolbarDefaultMigrated": true}
+cra://action/newWindow
+wait 1.5
+cra://debug?browserWindows=two
+expect-log browser windows two: count=2
+cra://debug?windowSize=1200x800
+cra://open?url=${ORIGIN}/features.html?n=other
+expect-log GET /features.html\?n=other
+cra://open?url=${ORIGIN}/features.html?n=present
+expect-log GET /features.html\?n=present
+wait 2
+cra://debug?tabSharing=none
+expect-log tab sharing none: shared= instead= rows= buttons= cards= selected=\S+n=present$
+cra://debug?cdp=Runtime.evaluate&params={"expression":"navigator.mediaDevices.getDisplayMedia({preferCurrentTab:true,video:true}).then(s=>{window.__shared=s;state.display='ok'},e=>{state.display=e.name});'display asked'","userGesture":true}
+expect-log "value":"display asked"
+wait 2
+cra://debug?pageDialogs=share-tab-allow&press=Allow
+expect-log page dialogs share-tab-allow: pressed Allow
+wait 2
+cra://debug?cdp=Runtime.evaluate&params={"expression":"'display '+state.display"}
+expect-log "value":"display ok"
+# The page shares itself: its row and its card are yellow, and the other tab can take over.
+cra://debug?tabSharing=self
+expect-log tab sharing self: shared=\S+n=present instead=\S+n=other rows=\S+n=present buttons= cards=\S+n=present selected=\S+n=present$
+# Hovering the shared tab offers nothing; hovering the other tab shows "Share this tab instead".
+cra://debug?tabSharing=hover-shared&hover=n=present
+expect-log tab sharing hover-shared: \S+ \S+ rows=\S+n=present buttons= cards=
+cra://debug?tabSharing=hover-other&hover=n=other
+expect-log tab sharing hover-other: \S+ \S+ rows=\S+n=present buttons=\S+n=other cards=
+# A click on it: the call shares that tab, which shows, and the marks follow it. Chrome offers the calling tab back,
+# since the page preferred it.
+cra://debug?tabSharing=switched&hover=n=other&press=1
+expect-log tab sharing switched: shared=\S+n=other instead=\S+n=present rows=\S+n=other buttons= cards=\S+n=other pressed=1 selected=\S+n=other$
+cra://debug?browserWindows=switched
+expect-log browser windows switched: count=2
+cra://debug?pageMarks=sharing
+cra://action/closeTab
+wait 2
+cra://debug?tabSharing=removed
+expect-log tab sharing removed: shared= instead= rows= buttons= cards= selected=\S+n=present$
+cra://debug?browserWindows=after
+expect-log browser windows after: count=2
+cra://debug?pageMarks=after
+expect-log page marks after: main0 capturing= audible= sound= \| main1 capturing= audible= sound=$
+cra://debug?cdp=Runtime.evaluate&params={"expression":"'track-'+(window.__shared?.getTracks()||[]).map(t=>t.readyState).join()+'-'+location.search","returnByValue":true}
+expect-log track-ended-\?n=present
+wait 2
+cra://debug?tabSharing=later
+expect-log tab sharing later: shared= instead= rows= buttons= cards= selected=\S+n=present$
+reject-log fault:

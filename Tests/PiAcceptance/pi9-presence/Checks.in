@@ -1,0 +1,216 @@
+@MainActor private final class NSPasteboard {
+    static let general = NSPasteboard()
+    enum Flavor { case string }
+    var value = "original clipboard"
+    var writes = 0
+    func clearContents() { writes += 1; value = "" }
+    func setString(_ text: String, forType: Flavor) { writes += 1; value = text }
+}
+
+@MainActor private final class NSSavePanel {
+    static var prompts: [String] = []
+    static var accept = false
+    var nameFieldStringValue = ""
+    var message = ""
+    var url: URL? { AppPaths.supportDir.appendingPathComponent("control." + nameFieldStringValue) }
+    func runModal() -> NSApplication.ModalResponse {
+        Self.prompts.append(nameFieldStringValue + " " + message)
+        return Self.accept ? .OK : .cancel
+    }
+}
+
+#if PI_ACCESS_EXPIRY
+@MainActor private extension PiDocumentPanel {
+    var testAccessLifetime: Duration { accessLifetime }
+}
+#endif
+
+@main private struct CollaborationCheck {
+    @MainActor static func cancellations() async throws {
+        let model = PiDocumentPanel(profile: UUID())
+        let host = PiSharedCloud.server
+        let image = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")!
+        let filename = UUID().uuidString + ".png"
+        let snapshot = Easel.Capture(url: "https://fixture.invalid/path?secret=photo", title: "Test", image: filename, captured: Date())
+        let easel = Easel(title: "Board", items: [.init(kind: .capture(snapshot), frame: .init(x: 0, y: 0, width: 40, height: 40))])
+        let content = PiShareContent(title: easel.title, easel: easel, pictures: [filename:image])
+        let note = PiShareContent.note("Review", "Private quote\nhttps://fixture.invalid/path?secret=note")
+        let folder = AppPaths.supportDir
+        precondition(folder.path.contains("/pi-presence."))
+        let fm = FileManager.default
+        NSAlert.cancel = true
+        for copy in [note, content] {
+            try model.put(PiShareBook(copy), "")
+            model.enqueue()
+            let prior = model.book!.pending
+            model.exchange(send: true)
+            precondition(!model.busy && model.book!.pending == prior && model.book!.address == nil)
+            for html in [true, false] { model.export(copy, html: html) }
+        }
+        await Task.yield()
+        precondition(NSAlert.prompts.count == 2 && NSAlert.prompts[1].contains("1 images"))
+        precondition(NSSavePanel.prompts.count == 4 && NSSavePanel.prompts.allSatisfy { $0.contains("Anyone with the file") })
+        precondition(PiSharedCloud.connects == 0 && host.reads == 0 && host.writes == 0)
+        let contents = try fm.contentsOfDirectory(atPath: folder.path)
+        precondition(!contents.contains { $0.hasPrefix("control.") })
+        precondition(NSPasteboard.general.writes == 0 && NSPasteboard.general.value == "original clipboard")
+        print("PASS S12 Cancelled two queued sends and four file panels for a Note with a query and a captured Easel image. Zero connections, clipboard writes or exported files.")
+        if !NSAlert.prompts[0].contains("secret=note") && !NSAlert.prompts[1].contains("secret=photo") {
+            print("GAP S12 The send prompts summarize links and image counts without identifying the sensitive query values.")
+        }
+        NSAlert.cancel = false
+        NSSavePanel.accept = true
+        model.export(note, html: false)
+        let written = try String(contentsOf: folder.appendingPathComponent("control.Pi Note.md"), encoding: .utf8)
+        precondition(written.contains("secret=note"))
+        model.copy(URL(string: "https://fixture.invalid/invite")!)
+        precondition(NSPasteboard.general.writes == 2 && NSPasteboard.general.value.hasSuffix("/invite"))
+        print("PASS S12 Subsequent explicit save and copy reached the disposable file and clipboard recorders.")
+    }
+
+    @MainActor static func main() async throws {
+        try await cancellations()
+        let host = PiSharedCloud.server
+        let editorID = UUID()
+        let owner = PiDocumentPanel(profile: UUID())
+        var editor = PiDocumentPanel(profile: editorID)
+        let first = try PiShareBook(.note("Fixture", "original"))
+        host.document = first.id
+        try owner.put(first, "")
+        owner.enqueue()
+        await owner.sync(send: true)
+        let copy = try await host.fetch(first.id, address: host.guest)
+        try editor.put(PiShareBook(id: first.id, address: host.guest, copy: copy), "")
+        await editor.sync()
+        await owner.sync()
+        precondition(owner.people == ["A", "B"] && editor.people == owner.people && host.writes == 1)
+        editor.text = "local revision"
+        editor.save()
+        editor.enqueue()
+        let draft = editor.book!.current
+        host.offline.insert("B")
+        await editor.sync(send: true)
+        precondition(editor.message == PiShareIssue.offline.localizedDescription && editor.book!.pending == draft.id)
+        host.seconds += 86400
+        let reads = host.reads, calls = PiSharedCloud.connects
+        await Task.yield()
+        precondition(host.activeUntil["B"]! < host.seconds && host.reads == reads && host.writes == 1)
+        precondition(PiSharedCloud.connects == calls)
+        #if PI_ACCESS_EXPIRY
+        precondition(editor.people.isEmpty)
+        print("PASS S21 A failed send immediately cleared stale names without retries.")
+        #else
+        precondition(editor.people == ["A","B"])
+        print("GAP S21 One simulated day after a failed send, the client retained its access list without an expiry signal.")
+        #endif
+        editor = PiDocumentPanel(profile: editorID)
+        editor.reload()
+        precondition(editor.people.isEmpty && editor.book!.pending == draft.id && editor.book!.current == draft)
+        precondition(PiSharedCloud.connects == calls)
+        print("PASS S21 A fresh panel cleared members, kept the unsent draft and made no automatic retry.")
+
+        host.offline.remove("B")
+        await editor.sync()
+        precondition(editor.people == ["A", "B"] && editor.book!.pending == draft.id)
+        host.holdNextWrite = true
+        editor.exchange(send: true)
+        for _ in 0..<20000 {
+            if host.gate != nil { break }
+            await Task.yield()
+        }
+        guard let resume = host.gate, editor.busy else { fatalError("Missing second-phase write") }
+        host.grants["B"] = .viewer
+        host.gate = nil
+        resume.resume()
+        await editor.waitIdle()
+        precondition(editor.book!.role == .revoked && !editor.book!.canEdit)
+        precondition(host.writes == 1 && host.latest == first.current && editor.book!.current == draft && editor.book!.pending == nil)
+        print("PASS S21 Downgrading an editor between fetch and save blocked publication, cleared the queue and retained the local revision.")
+        #if PI_ACCESS_EXPIRY
+        precondition(editor.people.isEmpty)
+        await editor.sync()
+        precondition(editor.book!.role == .viewer && editor.book!.pending == nil && !editor.book!.canEdit)
+        precondition(editor.book!.current == draft && editor.people == ["A", "B"] && host.writes == 1)
+        print("PASS S21 Check Access Again restored viewer rights, retained the denied draft, and uploaded nothing.")
+        #else
+        if editor.book!.role == .revoked && host.grants["B"] == .viewer {
+            print("GAP S21 The interrupted client reports access ended even though the server still offers Viewer. A revoked panel has no Refresh control.")
+        }
+        #endif
+        // A separate device for the same participant. Do not invoke Refresh
+        // programmatically on the revoked panel where that action is hidden.
+        let viewer = PiDocumentPanel(profile: UUID())
+        let viewCopy = try await host.fetch(first.id, address: host.guest)
+        try viewer.put(PiShareBook(id: first.id, address: host.guest, copy: viewCopy), "")
+        await viewer.sync()
+        precondition(viewer.book!.role == .viewer && !viewer.book!.canEdit && viewer.book!.current == first.current)
+        precondition(viewer.people == ["A", "B"])
+        host.grants.removeValue(forKey: "B")
+        await viewer.sync()
+        precondition(viewer.book!.role == .revoked && !viewer.book!.canEdit)
+        precondition(host.writes == 1 && viewer.book!.pending == nil)
+        await owner.sync()
+        precondition(owner.people == ["A"])
+        print("PASS S21 The separate viewer lost access and owner refresh removed the participant. No extra publication occurred.")
+        #if PI_ACCESS_EXPIRY
+        precondition(viewer.people.isEmpty)
+        await editor.sync()
+        precondition(editor.people.isEmpty && editor.book!.role == .revoked)
+        let readsBefore = host.reads
+        await editor.sync()
+        precondition(host.reads == readsBefore && editor.book!.role == .revoked)
+        precondition(editor.people.isEmpty && !editor.book!.canEdit && editor.book!.current == draft)
+        print("PASS S21 Each denied refresh cleared members. Rechecking denied access kept the local copy read-only.")
+        #else
+        if !viewer.people.isEmpty {
+            print("GAP S21 A denied refresh still displayed the earlier access list on the revoked panel.")
+        }
+        #endif
+        let other = try PiShareBook(.note("Other", "separate"))
+        try editor.put(other, "")
+        precondition(editor.people.isEmpty)
+        editor.select(editor.books.first { $0.id == first.id }!)
+        precondition(editor.people.isEmpty && editor.book!.current == draft && editor.book!.role == .revoked)
+        print("PASS S21 Switching documents and returning cleared stale access without erasing the unsent revision.")
+        #if PI_ACCESS_EXPIRY
+        host.grants["B"] = .editor
+        await editor.sync()
+        precondition(editor.book!.canEdit && editor.book!.current == draft && editor.book!.pending == nil)
+        precondition(editor.people == ["A", "B"] && host.writes == 1)
+        print("PASS S21 Regranting editor access required an explicit read and never requeued the denied edit.")
+        precondition(editor.testAccessLifetime == .seconds(60))
+        let fullDuration = ProcessInfo.processInfo.environment["PI_TEST_ACCESS_REALTIME"] == "1"
+        let short = fullDuration ? PiDocumentPanel(profile: UUID()) :
+            PiDocumentPanel(profile: UUID(), accessLifetime: .milliseconds(50))
+        try short.put(PiShareBook(id: first.id, address: host.guest, copy: copy), "")
+        await short.sync()
+        precondition(short.people == ["A", "B"] && short.book!.canEdit)
+        let expiryCalls = PiSharedCloud.connects
+        try await Task.sleep(for: fullDuration ? .seconds(61) : .milliseconds(220))
+        precondition(short.people.isEmpty && short.book!.canEdit && PiSharedCloud.connects == expiryCalls)
+        print("PASS S21 Default lifetime is 60 seconds. Expiry hid the access list without changing rights, fetching, sending or retrying.")
+        if fullDuration { print("PASS S21 The production default expired in real time.") }
+
+        editor.enqueue()
+        host.holdNextWrite = true
+        editor.exchange(send: true)
+        for _ in 0..<20000 {
+            if host.gate != nil { break }
+            await Task.yield()
+        }
+        guard let release = host.gate else { fatalError("Missing delayed response") }
+        precondition(editor.people.isEmpty)
+        editor.select(other)
+        editor.text = "unsaved in the other document"
+        host.gate = nil
+        release.resume()
+        await editor.waitIdle()
+        precondition(editor.selected == other.id && editor.people.isEmpty && editor.dirty)
+        precondition(editor.text == "unsaved in the other document" && editor.message.isEmpty)
+        precondition(host.writes == 2 && host.latest == draft)
+        let original = editor.books.first { $0.id == first.id }!
+        precondition(original.remote == draft.id && original.pending == nil)
+        print("PASS S21 A delayed response persisted only the original document. The other selection, private draft and empty access panel remained intact.")
+        #endif
+    }
+}

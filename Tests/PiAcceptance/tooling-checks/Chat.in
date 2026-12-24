@@ -1,0 +1,160 @@
+import Foundation
+import CraCore
+@MainActor class RecordedSession {
+    init(configuration: URLSessionConfiguration) {}
+    static var requests: [URL] = []
+    func data(from url:URL) async throws -> (Data,URLResponse) {
+        Self.requests.append(url)
+        throw URLError(.notConnectedToInternet)
+    }
+}
+@MainActor class NSAlert {
+    static var confirmed = false
+    static var edited = ""
+    var accessoryView: NSTextField?
+    var messageText = "", informativeText = ""
+    enum Response { case alertFirstButtonReturn,alertSecondButtonReturn }
+    func addButton(withTitle:String) {}
+    func runModal() -> Response {
+        precondition(informativeText.contains("clipboard") && informativeText.contains("chatgpt.com"))
+        if !Self.edited.isEmpty { accessoryView?.stringValue = Self.edited }
+        return Self.confirmed ? .alertSecondButtonReturn : .alertFirstButtonReturn
+    }
+}
+class NSTextField {
+    var isEditable=false, isSelectable=false, isBezeled=false, drawsBackground=false
+    var frame=NSRect.zero, stringValue=""
+    init(wrappingLabelWithString: String) {}
+}
+@MainActor class NSPasteboard {
+    enum TypeValue { case string }
+    static let general = NSPasteboard()
+    var text = "existing", count = 0
+    func clearContents(){ count += 1; text = "" }
+    func setString(_ s:String,forType: TypeValue) -> Bool { count += 1; text=s; return true }
+}
+enum SuggestionKind { case command(String) }
+struct Suggestion {
+    let id:String
+    var kind:SuggestionKind = .command("")
+    let title:String
+    var subtitle="",url:String?,symbol:String?,trailing:String?, score:Double=0
+}
+@MainActor struct PiAIOrigin {
+    static func current(bar:Command)->Self? { bar.sourceValid ? Self() : nil }
+}
+@MainActor enum PiAI {
+    static var prompts:[String]=[]
+    static func present(origin:PiAIOrigin, question:String) { prompts.append(question) }
+}
+enum CommandBarScope: Equatable {case site(SiteSearch), tabs,actions}
+struct SuggestionResult { var items:[Suggestion]=[],inlineCompletion:String?, scope:CommandBarScope?, query="" }
+enum Window {case browser, little}
+enum Mode {case newTab}
+enum Why {case pick}
+struct Actions {
+    func url(for s:String) -> URL? { nil }
+    func invocation(for s:String,currentURL:String?) -> String? { nil }
+}
+final class Store {
+    var settings=AppSettings(), selectedTabID:UUID?, focusedSpaceID=UUID(), quickActions=Actions()
+    var opened:[String]=[]
+    var isPrivate=false
+    func isIncognito(space:UUID)->Bool {isPrivate}
+    func profilePath(space:UUID)->String{"fixture"}
+    func space(_ space:UUID)->UUID?{space}
+    func createTab(url:String,in space:UUID,fresh:Bool){opened.append(url)}
+}
+@main @MainActor final class Command {
+    var scope:CommandBarScope?, query="", scopeTyped="",allowCompletion=true,arrowed=false, quickActionCommit:String?,spaceShown: UUID?, focusedSpaceID:UUID?,isOpen=true
+    var result = SuggestionResult(), selectedIndex=0,previewText:String?,mode=Mode.newTab,window=Window.browser
+    var sourceValid=true
+    var commandBar:Command{self}
+    let engine = SuggestionEngine()
+    var store:Store{engine.store}
+    func relist(){}
+    func listed(_ result:SuggestionResult) -> SuggestionResult{result}
+    func refreshQuickAction(){}
+    func pushFieldText(_ text:String){update(query:text,allowCompletion:false)}
+    func close(for why:Why) {isOpen=false}
+    func openCommandBar(_ mode:Mode){isOpen=true}
+    static func main() async {
+        let prompt = "typed-marker"
+        for condition in ["regular","private","little","noSource"] {
+            let bar = Command()
+            bar.store.settings.searchSuggestions = true
+            bar.store.isPrivate = condition=="private"
+            bar.sourceValid = condition != "noSource"
+            if condition=="little" { bar.window = .little }
+            for query in ["ask pi","Ask Pi ", " ASK PI   " + prompt] {
+                bar.update(query:query,allowCompletion:true)
+                precondition(bar.result.items.count==1 && bar.result.items[0].id=="piQuestion")
+            }
+            precondition(bar.reviewPiQuestion(bar.result.items.first))
+            precondition(PiAI.prompts == [prompt])
+            precondition(bar.isOpen == (condition != "regular"))
+            for _ in 0..<12 { await Task.yield() }
+            precondition(RecordedSession.requests.isEmpty && bar.engine.history==0 && bar.store.opened.isEmpty)
+            precondition(NSPasteboard.general.count==0)
+        }
+        precondition(PiAIRequest.commandQuestion("ask piano") == nil)
+        print("PASS S30 Command Bar prefix, regular window review, private and Little Window exclusions, invalid source, no suggestions, history, clipboard or web navigation.")
+        for enabled in [false,true] {
+            for suggestions in [false,true] {
+                for shortcut in [false,true] {
+                    let c = Command()
+                    c.store.settings.chatGPTInCommandBar = enabled
+                    c.store.settings.searchSuggestions = suggestions
+                    if shortcut {c.newChatGPTMessage()} else {
+                        c.result.scope=SiteSearch.match("chatgpt",completion:nil,keywords:[],sites:ChatGPTCommandBar.sites(enabled:enabled)).map(CommandBarScope.site)
+                        precondition(c.enterScope() == enabled)
+                    }
+                    precondition((c.scope == .site(ChatGPTCommandBar.site)) == enabled)
+                    if !enabled {continue}
+                    c.update(query:prompt,allowCompletion:true)
+                    for _ in 0..<20{await Task.yield()}
+                    precondition(RecordedSession.requests.isEmpty && c.engine.history == 0)
+                    precondition(c.reviewChatGPT(nil) && NSPasteboard.general.count == 0 && c.store.opened.isEmpty)
+                }
+            }
+        }
+        print("PASS S31 Shortcut and Tab scope require opt-in. Across both search suggestion settings, scoped typing and cancellation issued no suggestion, history, clipboard or page requests.")
+        for suggestions in [false,true] {
+            let c=Command()
+            c.store.settings.chatGPTInCommandBar=true
+            c.store.settings.searchSuggestions=suggestions
+            c.update(query:prompt,allowCompletion:true)
+            for _ in 0..<24{await Task.yield()}
+            precondition(c.reviewChatGPT(.init(id:"askChatGPT",title:prompt)))
+            precondition(NSPasteboard.general.count == 0 && c.store.opened.isEmpty)
+            precondition(RecordedSession.requests.isEmpty)
+        }
+        print("PASS S31 Ordinary typing with the Ask row enabled kept drafts local even with web suggestions on. Cancellation had no clipboard or page effect.")
+        let ordinary = Command()
+        ordinary.store.settings.chatGPTInCommandBar = false
+        ordinary.store.settings.searchSuggestions = true
+        ordinary.update(query:"ordinary",allowCompletion:true)
+        for _ in 0..<24 { await Task.yield() }
+        precondition(RecordedSession.requests.count == 1 && RecordedSession.requests[0].absoluteString.contains("ordinary"))
+        print("PASS S31 The recorded suggestion endpoint still received an ordinary query without ChatGPT.")
+        RecordedSession.requests.removeAll()
+        let c=Command()
+        c.store.settings.chatGPTInCommandBar=true
+        c.newChatGPTMessage()
+        c.update(query:prompt,allowCompletion:true)
+        NSAlert.confirmed=true; NSAlert.edited="Approved revision"
+        precondition(c.reviewChatGPT(nil))
+        precondition(NSPasteboard.general.count==2 && NSPasteboard.general.text=="Approved revision" && c.store.opened == ["https://chatgpt.com/"])
+        print("PASS S31 Approval copied only edited text and opened the official ChatGPT page without a prompt or query.")
+    }
+}
+@MainActor final class SuggestionEngine {
+    let store = Store(),remote=SearchSuggestions()
+    var history = 0,listsPastSearches=true
+    let searchEngine = ChromiumSearchEngine(name:"Fixture",keyword:"test",url:"https://fake.invalid/?q={searchTerms}",suggestURL:"https://suggest.invalid/?q={searchTerms}")
+    nonisolated static func humanURL(_ value:String)->String{value}
+    func fetchHistory(for query:String,spaceShown:UUID?,done:()->Void){history += 1}
+    func suggestions(for raw:String,in site:SiteSearch,completing:Bool,spaceShown:UUID?)->SuggestionResult{.init()}
+    func suggestions(for raw:String,inTabsOf:UUID,currentTabID:UUID?)->SuggestionResult{.init()}
+    func suggestions(forActionsMatching raw:String,currentTabID:UUID?,spaceShown:UUID?)->SuggestionResult{.init()}
+    func suggestions(for raw:String,mode:Mode,currentTabID:UUID?,spaceShown:UUID?,folderSpace:UUID?)->SuggestionResult{.init()}

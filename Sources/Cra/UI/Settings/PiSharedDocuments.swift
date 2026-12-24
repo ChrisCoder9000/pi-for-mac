@@ -1,0 +1,508 @@
+import AppKit
+import SwiftUI
+import CraCore
+import UniformTypeIdentifiers
+
+@MainActor
+final class PiSharedDocuments: NSObject, NSWindowDelegate {
+    private static var current: PiSharedDocuments?
+    private let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 940, height: 666),
+                                  styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
+    private let model: PiDocumentPanel
+
+    private init(profile: UUID?) {
+        model = PiDocumentPanel(profile: profile)
+        super.init()
+        window.title = "Shared Documents"
+        window.isReleasedWhenClosed = false
+        window.isRestorable = false
+        window.delegate = self
+        window.contentView = NSHostingView(rootView: PiDocumentsView(model: model))
+        window.contentMinSize = NSSize(width: 825, height: 580)
+        window.setContentSize(NSSize(width: 940, height: 666))
+        window.center()
+    }
+
+    static func present() {
+        guard let app = NSApp.delegate as? AppDelegate, let main = app.main else { return }
+        guard !main.isIncognito else { main.showToast("Use a regular window to manage shared copies"); return }
+        let profile = app.store.profileID(space: main.focusedSpaceID)
+        if let current, current.model.profile != profile {
+            guard current.windowShouldClose(current.window) else { return }
+            current.window.close()
+        }
+        let panel = current ?? PiSharedDocuments(profile: profile)
+        current = panel
+        panel.model.reload()
+        panel.window.makeKeyAndOrderFront(nil)
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool { !model.busy && model.mayDiscard() }
+    func windowWillClose(_ notification: Notification) { window.contentView = nil; Self.current = nil }
+}
+
+@MainActor private final class PiDocumentPanel: ObservableObject {
+    let profile: UUID?
+    let library: PiShareLibrary
+    var notes: PiNoteStore { PiNoteStore(root: AppPaths.supportDir, profile: profile) }
+    @Published var books: [PiShareBook] = []
+    @Published var selected: UUID?
+    @Published var version: UUID?
+    @Published var title = ""
+    @Published var text = ""
+    @Published var message = ""
+    @Published private(set) var people: [String] = []
+    private let accessLifetime: Duration
+    private var accessExpiry: Task<Void, Never>?
+    @Published var busy = false
+    var book: PiShareBook? { books.first { $0.id == selected } }
+    var revision: PiShareRevision? { book?.history.first { $0.id == version } }
+    var dirty: Bool {
+        guard let content = revision?.content else { return false }
+        return title != content.title || (content.lines != nil && text != content.body)
+    }
+
+    init(profile: UUID?, accessLifetime: Duration = .seconds(60)) {
+        self.profile = profile
+        self.accessLifetime = accessLifetime
+        library = PiShareLibrary(folder: AppPaths.supportDir.appendingPathComponent("SharedCopies-" + (profile?.uuidString ?? "Default")))
+    }
+
+    // These are access snapshots, never a claim that someone is online.
+    // Expiry only hides names. It cannot change permissions or start a request.
+    private func clearAccess() {
+        accessExpiry?.cancel()
+        accessExpiry = nil
+        people = []
+    }
+
+    private func showAccess(_ members: [String], for id: UUID) {
+        guard selected == id, let book, book.role != .revoked else { return }
+        clearAccess()
+        guard !members.isEmpty else { return }
+        people = members
+        let lifetime = accessLifetime
+        accessExpiry = Task { [weak self] in
+            do { try await Task.sleep(for: lifetime) } catch { return }
+            guard !Task.isCancelled, let self, self.selected == id else { return }
+            self.people = []
+            self.accessExpiry = nil
+        }
+    }
+
+    func reload() {
+        clearAccess()
+        perform {
+            books = try library.list()
+            if selected == nil, let first = books.first { select(first) }
+        }
+    }
+
+    func perform(_ action: () throws -> Void) {
+        do { try action() } catch { message = error.localizedDescription }
+    }
+
+    func confirm(_ headline: String, _ detail: String, _ action: String) -> Bool {
+        let alert = NSAlert()
+        alert.messageText = headline
+        alert.informativeText = detail
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: action)
+        return alert.runModal() == .alertSecondButtonReturn
+    }
+
+    func mayDiscard() -> Bool { !dirty || confirm("Discard unsaved edits?", "Saved revisions stay on this Mac.", "Discard Edits") }
+
+    func select(_ item: PiShareBook, revision: PiShareRevision? = nil) {
+        let row = revision ?? item.current
+        if selected != item.id || item.role == .revoked { clearAccess() }
+        selected = item.id
+        version = row.id
+        title = row.content.title
+        text = row.content.body
+        message = ""
+    }
+
+    func put(_ item: PiShareBook, _ status: String, keepSelection: Bool = false) throws {
+        try library.save(item)
+        books.removeAll { $0.id == item.id }
+        books.insert(item, at: 0)
+        // A delayed reply can update the original library entry, never
+        // change which document the reader is viewing or overwrite a draft.
+        if keepSelection && (selected != item.id || dirty) { return }
+        select(item)
+        message = status
+    }
+
+    func pick(easel: Bool, replacing: Bool = false) {
+        perform {
+            let options: [(UUID, String)]
+            if easel { options = EaselFiles.all().map { ($0.id, $0.title) } }
+            else { options = try notes.index().entries.map { ($0.id, $0.displayTitle) } }
+            guard !options.isEmpty else { message = easel ? "No saved Easels." : "No Notes in this profile."; return }
+            let alert = NSAlert()
+            alert.messageText = easel ? "Copy a saved Easel" : "Copy a saved Note"
+            alert.informativeText = "This creates a separate local snapshot. Changes to the original stay separate."
+            let picker = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 360, height: 29), pullsDown: false)
+            for (index, option) in options.enumerated() { picker.addItem(withTitle: "\(index + 1). \(option.1)") }
+            alert.accessoryView = picker
+            alert.addButton(withTitle: "Cancel")
+            alert.addButton(withTitle: "Copy Locally")
+            guard alert.runModal() == .alertSecondButtonReturn, options.indices.contains(picker.indexOfSelectedItem) else { return }
+            let id = options[picker.indexOfSelectedItem].0
+            let content: PiShareContent
+            if easel {
+                var copy = try PiDocumentArchive.Board.read(EaselFiles.current(id), folder: EaselFiles.folder).prepared()
+                if copy.easel.title.isEmpty { copy.easel.title = "Untitled Easel" }
+                if replacing, let original = book?.current.content.easel { copy.easel.id = original.id }
+                content = PiShareContent(title: copy.easel.title, easel: copy.easel, pictures: copy.pictures)
+            } else {
+                let note = try notes.load(id).note
+                content = .note(note.displayTitle, note.body)
+            }
+            if replacing, var item = book {
+                try item.record(content)
+                try put(item, "A new local version is saved. The previous version is in history.")
+            } else { try put(PiShareBook(content), "Saved on this Mac. Nothing was sent.") }
+        }
+    }
+
+    func update(_ change: (inout PiShareBook) throws -> Void, status: String) {
+        guard var item = book else { return }
+        perform { try change(&item); try put(item, status) }
+    }
+
+    func save() {
+        update({ item in
+            let content = try item.current.content.editing(title: title, body: text)
+            try item.record(content)
+        }, status: "Revision saved on this Mac.")
+    }
+
+    func export(_ content: PiShareContent, html: Bool) {
+        perform {
+            try content.validate()
+            let data: Data
+            let ext: String
+            if html {
+                data = try content.html()
+                ext = "html"
+            } else if let board = content.easel {
+                data = try PiDocumentArchive(easels: [.init(easel: board, pictures: content.pictures)]).encoded()
+                ext = "json"
+            } else {
+                data = Data(("# " + content.title + "\n\n" + content.body).utf8)
+                ext = "md"
+            }
+            let panel = NSSavePanel()
+            panel.nameFieldStringValue = "Pi " + content.kind + "." + ext
+            panel.message = "This snapshot cannot be updated or revoked. Anyone with the file can read it."
+            if panel.runModal() == .OK, let url = panel.url {
+                try data.write(to: url, options: .atomic)
+                message = "Snapshot exported."
+            }
+        }
+    }
+
+    func field(_ heading: String, _ body: String, _ action: String) -> String? {
+        let alert = NSAlert()
+        alert.messageText = heading
+        alert.informativeText = body
+        let box = NSTextField(frame: NSRect(x: 0, y: 0, width: 380, height: 27))
+        alert.accessoryView = box
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: action)
+        alert.window.initialFirstResponder = box
+        guard alert.runModal() == .alertSecondButtonReturn else { return nil }
+        let value = box.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        return value.isEmpty ? nil : value
+    }
+
+    func cloud(_ action: @escaping @MainActor (PiSharedCloud) async throws -> Void) {
+        guard !busy, PiSharedCloud.supported else { return }
+        let requested = selected
+        clearAccess()
+        busy = true
+        message = "Checking the Apple Account…"
+        Task {
+            defer { busy = false }
+            do {
+                let service = try await PiSharedCloud.connect()
+                guard selected == requested else { return }
+                try await action(service)
+            } catch {
+                guard selected == requested else { return }
+                clearAccess()
+                message = ((error as? PiShareIssue) ?? .offline).localizedDescription
+            }
+        }
+    }
+
+    func exchange(send: Bool) {
+        guard !busy, !dirty, var item = book else { return }
+        if send {
+            let data = item.current.content
+            guard item.pending == item.head, confirm("Send “\(data.title)” to iCloud?",
+                "This sends the selected revision including all text, links and \(data.pictures.count) images with their metadata. Only invited people can read the latest shared copy. Changes cannot recall prior exports.", "Send This Revision") else { return }
+        }
+        cloud { [self] service in
+            if item.address == nil {
+                guard send else { throw PiShareIssue.invalid }
+                item.address = service.myAddress
+                try library.save(item)
+            }
+            let members: [String]
+            do { members = try await item.exchange(service, send: send) }
+            catch { try put(item, "", keepSelection: true); throw error }
+            let status = item.conflict != nil ? "Both edits were kept. Review the shared version in history." :
+                item.head == item.remote ? "Shared version is current." : "Local changes need review before sending."
+            try put(item, status, keepSelection: true)
+            showAccess(members, for: item.id)
+        }
+    }
+
+    func copy(_ url: URL) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(url.absoluteString, forType: .string)
+        message = "Private link copied. Only invited Apple Accounts can open it in Pi."
+    }
+
+    func manage(_ item: PiShareBook, role: PiShareRole?) {
+        let action = role.map { "Invite as " + $0.rawValue } ?? "Revoke Access"
+        guard let email = field(action, "Apple Account email for “\(item.current.content.title)”. This sends the address to Apple. Saved exports remain available after revocation.", action) else { return }
+        cloud { [self] service in
+            if let role {
+                let link = try await service.invite(email, role: role, book: item)
+                guard selected == item.id else { return }
+                copy(link)
+            } else {
+                try await service.revoke(email, book: item)
+                guard selected == item.id else { return }
+                message = "Access removed."
+            }
+            let copy = try await service.fetch(item.id, address: service.myAddress)
+            showAccess(copy.members, for: item.id)
+        }
+    }
+
+    func accept() {
+        guard let link = field("Review a Pi invitation", "Enter a private iCloud sharing link. Pi will ask Apple to verify this invitation before you accept.", "Review"),
+              let url = URL(string: link) else { return }
+        cloud { [self] service in
+            let invite = try await service.inspect(url)
+            guard !books.contains(where: { $0.id == invite.id }) else { throw PiShareIssue.duplicate }
+            guard confirm("Join “\(invite.title)”?", "\(invite.owner) invited you as a \(invite.role.rawValue). Accepting shares your Apple Account identity with the participants.", "Accept") else {
+                message = "Invitation not accepted."
+                return
+            }
+            try put(try await service.accept(invite), "Invitation accepted.")
+        }
+    }
+}
+
+@MainActor private struct PiDocumentsView: View {
+    @ObservedObject var model: PiDocumentPanel
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                sidebar.frame(width: 223)
+                Divider()
+                if let book = model.book, let row = model.revision { detail(book, row) }
+                else {
+                    VStack(spacing: 12) {
+                        Image(systemName: "doc.on.doc").font(.system(size: 36)).foregroundStyle(.secondary)
+                        Text("Start with a local copy").font(.title2.bold())
+                        Text("Pick a Note or Easel. Keep revisions here and export a snapshot whenever you like.")
+                            .foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 350)
+                    }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }.disabled(model.busy)
+            Divider()
+            HStack {
+                if model.busy { ProgressView().controlSize(.small) }
+                Text(model.message.isEmpty ? "Edits stay on this Mac until you approve and send a revision." : model.message)
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Spacer()
+            }.padding(14)
+        }
+    }
+
+    private var sidebar: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label("Shared copies", systemImage: "doc.on.doc").font(.headline)
+            Menu("New Copy…") {
+                Button("From a Note…") { model.pick(easel: false) }
+                Button("From an Easel…") { model.pick(easel: true) }
+                Button("Blank Note") { model.perform { try model.put(PiShareBook(.note("Untitled Note", "")), "New local Note.") } }
+            }.disabled(model.dirty)
+            ScrollView {
+                VStack(spacing: 5) {
+                    ForEach(model.books) { book in
+                        Button {
+                            if model.mayDiscard() { model.select(book) }
+                        } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(verbatim: book.current.content.title).fontWeight(.medium).lineLimit(2)
+                                Text(label(book)).font(.caption).foregroundStyle(.secondary)
+                            }.frame(maxWidth: .infinity, alignment: .leading).padding(9)
+                                .background(book.id == model.selected ? Color.accentColor.opacity(0.14) : Color.clear,
+                                            in: RoundedRectangle(cornerRadius: 9))
+                        }.buttonStyle(.plain)
+                    }
+                }
+            }
+            Divider()
+            if PiSharedCloud.supported {
+                Text("Private iCloud links are limited to invited Apple Accounts with Pi.").font(.callout)
+                Button("Review Invitation…") { model.accept() }.disabled(model.dirty)
+            } else {
+                Label("Local export only", systemImage: "icloud.slash").font(.headline)
+                Text("This build has no signed CloudKit sharing service or public viewer. You can save local revisions and export snapshots.")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }.padding(16).background(.quaternary.opacity(0.45))
+    }
+
+    private func label(_ book: PiShareBook) -> String {
+        if book.conflict != nil { return "Review both versions" }
+        if book.pending != nil { return "Queued on this Mac" }
+        if book.remote == nil { return "Local " + book.current.content.kind }
+        return book.role.rawValue + (book.head == book.remote ? " · Shared" : " · Local edits")
+    }
+
+    private func detail(_ book: PiShareBook, _ row: PiShareRevision) -> some View {
+        let editable = book.canEdit && book.head == row.id
+        return VStack(alignment: .leading, spacing: 13) {
+            HStack {
+                Text(row.content.kind + "   ·   " + label(book)).font(.callout).foregroundStyle(.secondary)
+                Spacer()
+                Menu("History (\(book.history.count))") {
+                    ForEach(Array(book.history.reversed())) { r in
+                        Button(historyLabel(r, book)) { if model.mayDiscard() { model.select(book, revision: r) } }
+                    }
+                }.fixedSize()
+                Menu("Export") {
+                    Button("Read-only HTML snapshot…") { model.export(row.content, html: true) }
+                    Button(row.content.lines != nil ? "Markdown…" : "Editable Pi archive…") { model.export(row.content, html: false) }
+                }.fixedSize().disabled(model.dirty)
+            }
+            TextField("Title", text: $model.title).font(.title2.bold()).textFieldStyle(.plain).disabled(!editable)
+            if row.content.lines != nil {
+                TextEditor(text: $model.text).font(.body).disabled(!editable)
+                    .padding(9).background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 9))
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text(verbatim: row.content.summary).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                        ForEach(row.content.pictures.keys.sorted(), id: \.self) { key in
+                            if let data = row.content.pictures[key], let image = NSImage(data: data) {
+                                Image(nsImage: image).resizable().scaledToFit().frame(maxHeight: 182)
+                            }
+                        }
+                    }
+                }
+                Text("\(row.content.pictures.count) attached images. Captures are static.").foregroundStyle(.secondary)
+            }
+            if !model.people.isEmpty {
+                Text("Last checked access · " + model.people.joined(separator: "   /   "))
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(3)
+            }
+            Divider()
+            editActions(book, row)
+            if PiSharedCloud.supported && row.id == book.head {
+                if book.role != .revoked {
+                    sharing(book).disabled(model.dirty)
+                } else if book.address?.participant == true && book.remote != nil {
+                    // A permission change may have removed write access only.
+                    // Retry a read explicitly, without requeuing a denied edit.
+                    Button("Check Access Again") { model.exchange(send: false) }
+                        .help("Refresh access and edits without sending any local changes.")
+                        .disabled(model.dirty)
+                }
+            }
+        }.padding(21)
+    }
+
+    private func historyLabel(_ row: PiShareRevision, _ book: PiShareBook) -> String {
+        let prefix = row.id == book.head ? "Current · " : row.id == book.remote ? "Shared · " : ""
+        return prefix + (book.authors[row.id] ?? "Saved") + " · " + row.date.formatted() + " · " + String(row.id.uuidString.prefix(5))
+    }
+
+    @ViewBuilder private func editActions(_ book: PiShareBook, _ row: PiShareRevision) -> some View {
+        HStack {
+            if book.conflict != nil && book.role.writes {
+                Button("Review Shared") {
+                    if let other = book.history.first(where: { $0.id == book.conflict }) { model.select(book, revision: other) }
+                }
+                Button("Keep Mine") { model.update({ try $0.resolve(useRemote: false) }, status: "Local edit kept as a new revision. Review before sending.") }
+                Button("Use Shared") { model.update({ try $0.resolve(useRemote: true) }, status: "Local edit kept in history.") }
+            } else if row.id != book.head {
+                Button("Current Version") { model.select(book) }
+                Button("Restore as New Revision") {
+                    model.update({ try $0.record(row.content, label: "Restored") }, status: "Restored. The earlier revisions remain available.")
+                }.disabled(!book.canEdit)
+            } else if book.pending != nil {
+                Button("Cancel Queue") { model.update({ $0.pending = nil }, status: "Saved locally. No upload is scheduled.") }
+                Text("Sending always requires another click.").font(.caption)
+            } else if book.canEdit {
+                Button("Save Revision") { model.save() }.disabled(!model.dirty).buttonStyle(.borderedProminent)
+                if model.dirty { Button("Discard") { if model.mayDiscard() { model.select(book) } } }
+                if row.content.easel != nil {
+                    Button("Replace from Easel…") { model.pick(easel: true, replacing: true) }.disabled(model.dirty)
+                }
+            }
+            Spacer()
+            Menu("More") {
+                Button("Duplicate Locally") { model.perform { try model.put(PiShareBook(row.content), "Saved an independent local copy.") } }
+                Button("Remove Local Copy…") {
+                    guard model.confirm("Remove local history?", "This removes the local copy, all local revisions and any queued edits. A shared document stays available to participants.", "Remove Local Copy") else { return }
+                    model.perform {
+                        try model.library.remove(book.id)
+                        model.selected = nil
+                        model.reload()
+                    }
+                }.disabled(book.role == .owner && book.remote != nil)
+            }.fixedSize().disabled(model.dirty)
+        }
+    }
+
+    private func sharing(_ book: PiShareBook) -> some View {
+        HStack {
+            if book.remote != nil { Button("Refresh Access & Edits") { model.exchange(send: false) } }
+            if book.pending != nil { Button("Send Now…") { model.exchange(send: true) } }
+            else if book.canEdit && book.head != book.remote {
+                Button("Queue Revision…") {
+                    let content = book.current.content
+                    if model.confirm("Queue “\(content.title)”?", "Review all text, links and \(content.pictures.count) pictures first. This saves one pending revision locally. Sending requires a separate action.", "Queue Locally") {
+                        model.update({ try $0.queue() }, status: "Queued on this Mac. Send when connected.")
+                    }
+                }
+            }
+            Spacer()
+            if book.role == .owner && book.remote != nil {
+                Menu("Private Link") {
+                    Button("Invite Viewer…") { model.manage(book, role: .viewer) }
+                    Button("Invite Editor…") { model.manage(book, role: .editor) }
+                    Button("Copy Invite-Only Link") {
+                        model.cloud { service in
+                            let link = try await service.link(book)
+                            guard model.selected == book.id else { return }
+                            model.copy(link)
+                        }
+                    }
+                    Button("Remove Participant…") { model.manage(book, role: nil) }
+                    Button("Stop Sharing…") {
+                        guard model.confirm("Revoke the invitation link?", "Participants will lose live access. Existing copies and exports cannot be recalled.", "Stop Sharing") else { return }
+                        model.cloud { service in
+                            try await service.stop(book)
+                            var stopped = book
+                            stopped.role = .revoked
+                            stopped.pending = nil
+                            try model.put(stopped, "Sharing stopped. Duplicate this copy to edit again.", keepSelection: true)
+                        }
+                    }
+                }.fixedSize()
+            }
+        }
+    }
+}

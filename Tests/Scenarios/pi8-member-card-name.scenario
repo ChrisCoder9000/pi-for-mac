@@ -1,0 +1,33 @@
+# Discussion #1585: a name of your own for the member card, without changing macOS's account name.
+# The card uses the chosen name; an empty choice goes back to macOS's full name. Both the setting
+# and the name the card actually drew are read back, so the pencil's wiring is covered.
+# The first tab and the window's title take the chosen name too (shiroemons, 14 Dec), so a screenshot
+# of Settings doesn't show the macOS name beside a card renamed to hide it; a rename while that tab is
+# in front renames the window as well.
+# promise: #1585
+budget rss=600 stalls50=10
+seed settings.json {"soundEffects":false,"hasSeenImportPrompt": true, "toolbarDefaultMigrated": true, "memberName": "Ada Lovelace"}
+
+cra://debug?settingsPane=sync
+wait 2
+cra://debug?memberNameReadout=chosen
+expect-log member name chosen: Ada Lovelace$
+cra://debug?memberCardName=chosen
+expect-log member card name chosen: Ada Lovelace$
+cra://debug?settingsTitle=chosen
+expect-log settings title chosen: Ada$
+
+cra://debug?memberName=Lin%20Chen
+wait 1
+cra://debug?memberCardName=renamed
+expect-log member card name renamed: Lin Chen$
+relaunch
+cra://debug?reduceMotion=on
+cra://debug?settingsPane=sync
+wait 2
+cra://debug?memberCardName=restored
+expect-log member card name restored: Lin Chen$
+cra://debug?memberCardHover=240,0
+wait 0.6
+cra://debug?memberCard=quiet
+expect-log member card quiet: yaw=0\.00 pitch=0\.00 scale=1\.00

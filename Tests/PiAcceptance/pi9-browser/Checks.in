@@ -1,0 +1,59 @@
+typealias Origin = PiTransferIndex.Origin
+var count = 0
+func check(_ value: Bool, _ info: String = #function, _ line: UInt = #line) {
+    precondition(value, "\(info), line \(line)")
+    count += 1
+}
+
+for number: UInt32 in [0, 1, 2026, .max - 1, .max] {
+    for reverse in [true, false] {
+        let first = Origin(profile: reverse ? "Work" : "Default", incognito: false, webKit: false, rawID: number)
+        let second = Origin(profile: reverse ? "Default" : "Work", incognito: false, webKit: false, rawID: number)
+        let privateItem = Origin(profile: first.profile, incognito: true, webKit: false, rawID: number)
+        let wk = Origin(profile: second.profile, incognito: false, webKit: true, rawID: number)
+        var r = PiTransferIndex()
+        check(r.controlID(for: number) == nil)
+        let x = r.record(first, running: true)
+        check(x == number)
+        check(r.controlID(for: x) == number)
+        check(r.managementProfile(for: x) == nil)
+        let y = r.record(second, running: true)
+        check(y != x)
+        check(r.controlID(for: x) == nil)
+        check(r.controlID(for: y) == nil)
+        check(r.managementProfile(for: x) == first.profile)
+        check(r.managementProfile(for: y) == second.profile)
+        check(r.record(first, running: true) == x)
+        check(r.record(second, running: true) == y)
+        let p = r.record(privateItem, running: true)
+        let w = r.record(wk, running: true)
+        check(Set([x,y,p,w]).count == 4)
+        check(r.managementProfile(for: p) == nil)
+        check(r.managementProfile(for: w) == nil)
+        check(r.controlID(for: w) == nil)
+        check(r.controlID(for: p) == nil)
+        check(r.record(first, running: false) == x)
+        check(r.record(first, running: false) == x)
+        check(r.controlID(for: x) == nil)
+        check(r.controlID(for: y) == nil)
+        check(r.record(privateItem, running: false) == p)
+        check(r.controlID(for: y) == number)
+        check(r.managementProfile(for: y) == nil)
+        check(r.controlID(for: x) == nil)
+        // Another raw ID has the numeric value of the previously assigned alias.
+        let other = Origin(profile: "Reading", incognito: false, webKit: false, rawID: y)
+        let z = r.record(other, running: true)
+        check(z != y)
+        check(r.controlID(for: z) == y)
+        check(r.controlID(for: y) == number)
+        check(r.record(second, running: false) == y)
+        check(r.controlID(for: y) == nil)
+        check(r.controlID(for: z) == y)
+        check(r.record(second, running: true) == y)
+        check(r.controlID(for: y) == number)
+        check(r.profile(for: x) == first.profile)
+        check(r.profile(for: y) == second.profile)
+        check(r.profile(for: z) == other.profile)
+    }
+}
+print("PASS \(count) profile, privacy, stale control, alias and resume checks.")

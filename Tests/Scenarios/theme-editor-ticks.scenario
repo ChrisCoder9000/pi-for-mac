@@ -1,0 +1,38 @@
+# The intensity slider ticks every tenth. The dial ticks on each of its 20 dots (#2206).
+budget rss=700 stalls50=10
+cra://debug?windowSize=1280x900
+wait 1
+cra://debug?themeEditor=1
+wait 1
+# The slider: inside one tenth nothing, across 0.5 one tick, and one for a long drag over several.
+cra://debug?themeEditor=intensity:0.43
+wait 0.5
+cra://debug?themeEditor=intensity:0.47
+expect-log theme editor intensity 0\.47: ticks \+0
+cra://debug?themeEditor=intensity:0.53
+expect-log theme editor intensity 0\.53: ticks \+1
+cra://debug?themeEditor=intensity:0.58
+expect-log theme editor intensity 0\.58: ticks \+0
+cra://debug?themeEditor=intensity:0.92
+expect-log theme editor intensity 0\.92: ticks \+1
+# A single value change can cross several dots and still tick only once.
+cra://debug?themeEditor=noise:0.25
+wait 0.5
+cra://debug?themeEditor=noise:0.35
+expect-log theme editor noise 0\.35: ticks \+1 controls=on .*noise=0\.35
+cra://debug?themeEditor=noise:0.45
+expect-log theme editor noise 0\.45: ticks \+1 controls=on .*noise=0\.45
+# The debug setter allows intermediate values. Leaving a dot is quiet.
+cra://debug?themeEditor=noise:0.46
+expect-log theme editor noise 0\.46: ticks \+0 controls=on .*noise=0\.46
+# A dot every 0.05, including the one between two intensity steps.
+cra://debug?themeEditor=noise:0.50
+expect-log theme editor noise 0\.50: ticks \+1 controls=on .*noise=0\.50
+cra://debug?themeEditor=noise:0.55
+expect-log theme editor noise 0\.55: ticks \+1 controls=on .*noise=0\.55
+# Reverse direction without a second tick on departure, then cross the 0.50 dot.
+cra://debug?themeEditor=noise:0.54
+expect-log theme editor noise 0\.54: ticks \+0 controls=on .*noise=0\.54
+cra://debug?themeEditor=noise:0.49
+expect-log theme editor noise 0\.49: ticks \+1 controls=on .*noise=0\.49
+cra://dismiss

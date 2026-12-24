@@ -1,0 +1,12 @@
+# Run only on a build containing the Peek copy fix. A test-specific named board isolates this command.
+budget rss=1050 stalls50=60
+env CRA_TEST_PASTEBOARD=local.pi.synthetic.current
+seed settings.json {"hasSeenImportPrompt":true,"toolbarDefaultMigrated":true,"showToolbar":true,"peekInEveryTab":true,"defaultLinkDestination":{"littleWindow":{}}}
+
+cra://open?url=${PAGE}?n=parent%26utm_source=sample%26id=1
+expect-log loaded 127\.0\.0\.1 \(HTTP 200\)
+wait 1
+cra://action/copyURL
+wait 1
+cra://debug?pasteboard=parent
+expect-log pasteboard parent: \S*n=parent&id=1$

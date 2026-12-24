@@ -1,0 +1,14 @@
+# C10 capture checks
+
+Run the following checks from the repository root on macOS with the Pi build toolchain. Each check creates a disposable home. Synthetic events stay inside the test process.
+
+- `bash Tests/PiAcceptance/pi10-capture/sheet.sh` builds the production save sheet against CraCore. It checks the initial filename selection, filename validation, Escape, repeated Command-S, PNG data, existing files, symlinks, replacement confirmation, separate window destinations, access denial and retry.
+- `bash Tests/PiAcceptance/pi10-capture/natural.sh` runs each input in a fresh AppKit process with an active Save Page menu. It sends key events and clicks actual controls. It checks Return, Escape, Command-S, Shift-Command-S, a different window’s shortcut, the Save button, focus loss and choosing a folder. A test folder chooser returns a disposable folder or cancels. Selecting the folder must leave the image unsaved until Save.
+- `bash Tests/PiAcceptance/pi10-capture/destinations.sh` expands the offscreen capture suite. Each Peek and Little Window capture goes through Library, Copy, file cancellation, a permission failure, retry and composer cancellation. The suite also checks keyboard return, immediate cancellation, duplicate callbacks, simultaneous drafts and attachment cleanup. A simulated Messages composer records delegate callbacks. The test binary rejects references to the system sharing service, pasteboard and URL loading session.
+- `CRA_APP="/path/to/Pi.app" bash Tests/PiAcceptance/pi10-capture/browser.sh` runs eight strict browser cases against this Pi build. Append scenario names to run a subset. The runner copies scenarios, scripts and local fixtures into a separate test directory under `PI_TEST_ROOT` or `build`. It launches a fresh home per case with a named QA clipboard. The unmodified menu case must copy, show a toast, keep the overlay open and give the save sheet control. Additional cases cancel the sheet, repeat the copy or submit the save through the app’s event queue. A file check reads the private Downloads folder and validates the PNG structure and checksums. The keyboard cases require explicit capture sheet routing in the app.
+
+The capture menu’s original budget is 900 MB for Pi, at most 30 stalls over 50 ms, a 1,500 ms longest stall and a 1,000 ms startup maximum. The runner preserves the browser’s own logs in its test root. A timing printed after the summary is supplementary.
+
+The first three checks can use `PI_TEST_CAPTURE_SOURCE` to point to a candidate copy of the window sources. By default they read `Sources/Cra/UI/Windows`.
+
+The application’s system share picker handles page URLs. Captures offer the Messages composer. No test sends a real message. The optional native folder browser still uses AppKit’s remote file browser. A real network drive, an actual recipient and interrupted process cleanup require separate verification.

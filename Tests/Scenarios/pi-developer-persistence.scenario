@@ -1,0 +1,62 @@
+env CRA_WEBKIT_HOSTS=nothing.invalid
+budget rss=1200 stalls50=35
+pace 0.35
+seed settings.json {"hasSeenImportPrompt":true,"toolbarDefaultMigrated":true,"showToolbar":false,"searchSuggestions":false}
+seed windows.json {"sidebarWidth":298}
+seed sidebar.json {"version":1,"spaceOrder":["A0000000-0000-0000-0000-000000000001","A0000000-0000-0000-0000-000000000002"],"spaces":[{"id":"A0000000-0000-0000-0000-000000000001","title":"Home","emoji":"\ud83c\udfe0","theme":{"colors":["#8389FF","#8389FF"],"intensity":0.5,"noise":0,"appearance":"light","accent":"#8389FF","solid":true,"key":["#8389FF"]},"favoritesContainerID":"C0000000-0000-0000-0000-000000000011","pinnedContainerID":"C0000000-0000-0000-0000-000000000012","todayContainerID":"C0000000-0000-0000-0000-000000000013","createdAt":"2026-11-06T08:00:00Z"},{"id":"A0000000-0000-0000-0000-000000000002","title":"Work","emoji":"\ud83d\udcbc","theme":{"colors":["#8D352B","#8D352B"],"intensity":0.5,"noise":0,"appearance":"dark","accent":"#8D352B","solid":true,"key":["#8D352B"]},"favoritesContainerID":"C0000000-0000-0000-0000-000000000021","pinnedContainerID":"C0000000-0000-0000-0000-000000000022","todayContainerID":"C0000000-0000-0000-0000-000000000023","createdAt":"2026-11-06T08:00:00Z","profileID":"B0000000-0000-0000-0000-000000000001"}],"items":[{"id":"C0000000-0000-0000-0000-000000000011","children":[],"isUnread":false,"createdAt":"2026-11-06T08:00:00Z","data":{"container":{"_0":{"favorites":{"spaceID":"A0000000-0000-0000-0000-000000000001"}}}}},{"id":"C0000000-0000-0000-0000-000000000012","children":[],"isUnread":false,"createdAt":"2026-11-06T08:00:00Z","data":{"container":{"_0":{"pinned":{"spaceID":"A0000000-0000-0000-0000-000000000001"}}}}},{"id":"C0000000-0000-0000-0000-000000000013","children":[],"isUnread":false,"createdAt":"2026-11-06T08:00:00Z","data":{"container":{"_0":{"today":{"spaceID":"A0000000-0000-0000-0000-000000000001"}}}}},{"id":"C0000000-0000-0000-0000-000000000021","children":[],"isUnread":false,"createdAt":"2026-11-06T08:00:00Z","data":{"container":{"_0":{"favorites":{"spaceID":"A0000000-0000-0000-0000-000000000002"}}}}},{"id":"C0000000-0000-0000-0000-000000000022","children":[],"isUnread":false,"createdAt":"2026-11-06T08:00:00Z","data":{"container":{"_0":{"pinned":{"spaceID":"A0000000-0000-0000-0000-000000000002"}}}}},{"id":"C0000000-0000-0000-0000-000000000023","children":[],"isUnread":false,"createdAt":"2026-11-06T08:00:00Z","data":{"container":{"_0":{"today":{"spaceID":"A0000000-0000-0000-0000-000000000002"}}}}}],"profiles":[{"id":"B0000000-0000-0000-0000-000000000001","name":"Work"}]}
+cra://debug?windowSize=1280x800
+cra://open?url=${PAGE}?n=device
+expect-log loaded 127\.0\.0\.1 \(HTTP 200\)
+wait 1
+cra://debug?barsShown=plain
+expect-log bars shown plain: 0 height=
+cra://action/toggleDeveloperMode
+wait 2
+cra://debug?barsShown=manual
+expect-log bars shown manual: 1 height=40
+cra://debug?key=l,37,1048576
+wait 1
+cra://debug?commandBarCommands=,&label=first
+expect-log command bar commands first: query="(http://127\.0\.0\.1:[0-9]{5}/page\.html\?n=device)" field="\1" selected=0\+41$
+cra://dismiss
+wait 1
+relaunch
+wait 3
+cra://debug?barsShown=reopened
+expect-log bars shown reopened: 1 height=40
+cra://debug?key=l,37,1048576
+wait 1
+cra://debug?commandBarCommands=,&label=again
+expect-log command bar commands again: query="(http://127\.0\.0\.1:[0-9]{5}/page\.html\?n=device)" field="\1" selected=0\+41$
+cra://dismiss
+wait 1
+cra://debug?toolbarButton=captureWindow
+expect-log toolbar button point: [0-9]+ [0-9]+
+cra://debug?cdp=Runtime.evaluate&params={"expression":"window.beforeReload='marked'"}
+expect-log "value":"marked"
+cra://action/reload
+wait 2
+cra://debug?cdp=Runtime.evaluate&params={"expression":"'after-'+typeof window.beforeReload"}
+expect-log "value":"after-undefined"
+cra://action/capturePortrait
+wait 2
+cra://debug?portraitCapture=preview
+expect-log portrait capture preview: shown=1 background=website .* image=5088x[0-9]+
+cra://action/capturePortrait
+wait 1
+cra://debug?portraitCapture=closed
+expect-log portrait capture closed: shown=0
+cra://action/toggleDeveloperMode
+wait 1
+cra://debug?barsShown=disabled
+expect-log bars shown disabled: 0 height=
+cra://open?url=${WEBKIT}/page.html?n=local
+expect-log loaded localhost \(HTTP 200\)
+wait 1
+cra://debug?barsShown=local
+expect-log bars shown local: 1 height=40
+cra://debug?selectTab=n=device
+wait 1
+cra://debug?barsShown=last
+expect-log bars shown last: 0 height=
+reject-log fault:

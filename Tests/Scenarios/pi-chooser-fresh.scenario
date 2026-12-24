@@ -1,0 +1,36 @@
+# Check saved shortcut, cancel, then send 2 to the chooser. A Blank Window must keep Work's cookies.
+env PI_WINDOW_FIXTURE=1
+arg -piClassicNewWindow
+arg YES
+budget rss=700 stalls50=10
+seed settings.json {"hasSeenImportPrompt": true, "toolbarDefaultMigrated": true}
+profile ${FIXTURES}/TwoProfiles
+cra://open?url=${PAGE}?n=work&space=A0000000-0000-0000-0000-000000000002
+expect-log loaded 127\.0\.0\.1 \(HTTP 200\)
+wait 1
+cra://debug?cdp=Runtime.evaluate&params={"expression":"document.cookie='who=work; path=/'; 'set:'+document.cookie"}
+expect-log Cra cdp Runtime.evaluate .*"value":"set:who=work"
+cra://debug?key=n,45,1048576&page=1
+wait 1
+cra://debug?piFixture=state
+expect-log chooser fixture state: open=true added=0 keys=\[⌘N\]$
+cra://debug?piFixture=cancel
+expect-log chooser fixture cancel: open=false added=0 keys=\[⌘N\]$
+cra://action/piNewWindowChooser
+wait 1
+cra://debug?piFixture=second
+expect-log chooser fixture second: open=true added=0 keys=\[⌘N\]$
+cra://debug?piFixture=blank
+expect-log chooser fixture blank: open=false added=1 keys=\[⌘N\]$
+wait 2
+cra://debug?browserWindows=fromWork
+expect-log Cra browser windows fromWork: kind=blank space=This Window .* profile=Profile B0000000-0000-0000-0000-000000000001
+cra://commandbar?query=${PAGE}?n=blank
+wait 1
+cra://debug?commandBarReturn=blank
+wait 2
+cra://debug?browserWindows=loaded
+expect-log Cra browser windows loaded: kind=blank space=This Window listed=0 tabs=\[\S*n=blank\] open=\S*n=blank page=1
+# The same site in the Blank Window: Work's cookie is there, so it is Work's profile.
+cra://debug?cdp=Runtime.evaluate&params={"expression":"'cookies:'+document.cookie"}
+expect-log Cra cdp Runtime.evaluate .*"value":"cookies:who=work"

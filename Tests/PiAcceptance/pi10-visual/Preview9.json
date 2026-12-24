@@ -1,0 +1,237 @@
+{
+  "library-media-welcome": {
+    "width": 608,
+    "height": 1764,
+    "sourceDigest": "f18f1da67a13e6e625b5612b5ca0c645adf7805a31127488bb947019dbdd542f",
+    "pi9Digest": "97bf67ca5638426e5697ee8f00c928bfb4014b0d1e9b2e92b7dc4c532b4d4fab",
+    "changed": 1775,
+    "ink": []
+  },
+  "toolbar-pinned-developer": {
+    "width": 1884,
+    "height": 80,
+    "sourceDigest": "f0900df800d7c6ad6253625cb8e6e192d836caa997780d1623467bc7ce71279d",
+    "pi9Digest": "7f0ae2e4fb4125a16ff99850e8bc4cb48b68b3937aeb6516f0ebc85fdabb1a71",
+    "changed": 10989,
+    "ink": [
+      {
+        "center": 44,
+        "bounds": [
+          38,
+          26,
+          52,
+          53,
+          151
+        ]
+      },
+      {
+        "center": 1219,
+        "bounds": [
+          1205,
+          25,
+          1233,
+          53,
+          222
+        ]
+      },
+      {
+        "center": 1331,
+        "bounds": [
+          1314,
+          27,
+          1347,
+          52,
+          316
+        ]
+      },
+      {
+        "center": 1387,
+        "bounds": [
+          1370,
+          27,
+          1403,
+          52,
+          321
+        ]
+      },
+      {
+        "center": 1477,
+        "bounds": [
+          1461,
+          28,
+          1492,
+          52,
+          239
+        ]
+      },
+      {
+        "center": 1533,
+        "bounds": [
+          1519,
+          26,
+          1546,
+          53,
+          346
+        ]
+      },
+      {
+        "center": 1589,
+        "bounds": [
+          1572,
+          24,
+          1604,
+          56,
+          231
+        ]
+      },
+      {
+        "center": 1678,
+        "bounds": [
+          1657,
+          27,
+          1696,
+          52,
+          335
+        ]
+      },
+      {
+        "center": 1734,
+        "bounds": [
+          1720,
+          31,
+          1745,
+          50,
+          166
+        ]
+      },
+      {
+        "center": 1790,
+        "bounds": [
+          1776,
+          31,
+          1801,
+          50,
+          167
+        ]
+      },
+      {
+        "center": 1846,
+        "bounds": [
+          1832,
+          28,
+          1856,
+          52,
+          241
+        ]
+      }
+    ]
+  },
+  "toolbar-pinned-split-pane": {
+    "width": 932,
+    "height": 64,
+    "sourceDigest": "04a52d05ff0f88ab31cf8bfc3ff03865941d11705b2963921ba7a2b2691a6bb7",
+    "pi9Digest": "9789f8156069499a5282030599114b7ed16810d77e10390b9610d0e2a36db920",
+    "changed": 633,
+    "ink": [
+      {
+        "center": 610,
+        "bounds": [
+          597,
+          22,
+          623,
+          42,
+          191
+        ]
+      },
+      {
+        "center": 682,
+        "bounds": [
+          669,
+          22,
+          695,
+          42,
+          191
+        ]
+      },
+      {
+        "center": 754,
+        "bounds": [
+          738,
+          16,
+          769,
+          47,
+          424
+        ]
+      },
+      {
+        "center": 826,
+        "bounds": [
+          812,
+          19,
+          839,
+          46,
+          357
+        ]
+      },
+      {
+        "center": 890,
+        "bounds": [
+          879,
+          22,
+          900,
+          43,
+          177
+        ]
+      }
+    ]
+  },
+  "toolbar-pinned-extensions": {
+    "width": 1884,
+    "height": 64,
+    "sourceDigest": "54fca4e67b96205ae30ad3ff769df7497d7b32a1163f18ab051d1102cdafc750",
+    "pi9Digest": "531dc967544be00bedf989a1cc403db63abbe8330dd22f3da91c742d788490c4",
+    "changed": 0,
+    "ink": [
+      {
+        "center": 1626,
+        "bounds": [
+          1613,
+          22,
+          1639,
+          42,
+          191
+        ]
+      },
+      {
+        "center": 1698,
+        "bounds": [
+          1685,
+          22,
+          1711,
+          42,
+          191
+        ]
+      },
+      {
+        "center": 1770,
+        "bounds": [
+          1754,
+          16,
+          1785,
+          47,
+          424
+        ]
+      },
+      {
+        "center": 1842,
+        "bounds": [
+          1828,
+          19,
+          1855,
+          46,
+          357
+        ]
+      }
+    ]
+  }
+}

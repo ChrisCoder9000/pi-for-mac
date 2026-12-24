@@ -1,0 +1,103 @@
+import AppKit
+import CraCore
+
+// Read and write only the disposable models in memory.
+@MainActor final class Fixture {
+    var records: [UUID: Space] = [:]
+    var spaceOrder: [UUID] = []
+    var writes = 0
+    func touch() { writes += 1 }
+    func space(_ id: UUID) -> Space? { records[id] }
+    func updateSpace(_ item: Space) { records[item.id] = item; touch() }
+/* MOVE */
+}
+enum Size {
+/* METRICS */
+}
+@MainActor final class TestCard: NSView, NSTextFieldDelegate {
+    private let title = NSTextField(labelWithString: "Home")
+    private var renameField: NSTextField?
+    private var renameMonitor: Any?
+    let spaceID = UUID()
+    let store = Fixture()
+    var order: [UUID] = []
+    var preview: [UUID]?
+    func commitDrop(_ id: UUID) {
+/* DROP */
+    }
+/* RENAME */
+    func checkEdit() {
+        let home = Space(id: spaceID, title: "Home", emoji: "🌊", theme: SpaceTheme.presets[0],
+                         favoritesContainerID: UUID(), pinnedContainerID: UUID(), todayContainerID: UUID(),
+                         createdAt: Date(), profileID: UUID())
+        store.records[spaceID] = home
+        addSubview(title)
+        title.frame = NSRect(x: 12, y: 25, width: 144, height: 22)
+        let long = String(repeating: "👩🏿‍🚀", count: 62)
+        let actions: [(String, String, String, Int)] = [
+            ("Cancel", "escape", "Home", 0), ("   ", "enter", "Home", 0),
+            ("Home", "end", "Home", 0), ("  工作 π  ", "enter", "工作 π", 1),
+            ("Study", "end", "Study", 2), (long, "enter", String(long.prefix(60)), 3),
+            ("Discard", "detach", String(long.prefix(60)), 3)
+        ]
+        for (text, action, expected, writes) in actions {
+            let item = store.space(spaceID)!
+            beginRename(item)
+            let field = renameField!
+            precondition(field.frame == title.frame && field.stringValue == item.title && title.isHidden)
+            beginRename(item)
+            precondition(field === renameField && field.delegate === self && renameMonitor != nil)
+            field.stringValue = text
+            switch action {
+            case "escape", "enter":
+                let key = action == "escape" ? #selector(NSResponder.cancelOperation(_:)) : #selector(NSResponder.insertNewline(_:))
+                let ok = control(field, textView: NSTextView(), doCommandBy: key)
+                precondition(ok)
+            case "detach": viewWillMove(toWindow: nil)
+            default: controlTextDidEndEditing(Notification(name: NSControl.textDidEndEditingNotification))
+            }
+            precondition(renameField == nil && renameMonitor == nil && !title.isHidden && field.superview == nil && field.delegate == nil)
+            controlTextDidEndEditing(Notification(name: NSControl.textDidEndEditingNotification))
+            var changed = home
+            changed.title = expected
+            precondition(store.space(spaceID) == changed && store.writes == writes)
+        }
+        print("PASS 7 in-place card edits covering cancellation, whitespace, no-op, commit, blur, composed emoji and teardown")
+    }
+    func checkMoves() {
+        var count = 0
+        for n in 1...8 {
+            let ids = (0..<n).map { _ in UUID() }
+            for from in 0..<n {
+                for to in 0..<n {
+                    for dx in [-Size.gap / 2, 0, Size.card + Size.gap / 2 - 0.01] {
+                        for insertHidden in [false, true] {
+                            count += 1
+                            order = ids
+                            store.spaceOrder = ids
+                            if insertHidden { store.spaceOrder.insert(UUID(), at: n / 2) }
+                            let before = store.writes
+                            let x = CGFloat(to) * (Size.card + Size.gap) + dx
+                            preview = SpaceCardReorder.preview(order, moving: ids[from], x: x, width: Size.card, gap: Size.gap)
+                            var expected = ids
+                            expected.insert(expected.remove(at: from), at: to)
+                            precondition(preview == expected && store.writes == before)
+                            commitDrop(ids[from])
+                            precondition(order == expected && store.spaceOrder.filter { ids.contains($0) } == expected)
+                            precondition(store.writes == before + (to == from ? 0 : 1))
+                        }
+                    }
+                }
+            }
+        }
+        print("PASS", count, "card previews and drops with and without a separate hidden Space")
+    }
+}
+@main struct Run {
+    @MainActor static func main() {
+        _ = NSApplication.shared
+        let card = TestCard(frame: NSRect(x: 0, y: 0, width: Size.card, height: 420))
+        card.checkEdit()
+        card.checkMoves()
+    }
+}

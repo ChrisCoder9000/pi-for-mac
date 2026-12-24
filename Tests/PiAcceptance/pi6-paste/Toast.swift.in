@@ -1,0 +1,89 @@
+import AppKit
+import QuartzCore
+import CraCore
+
+// Production layers rendered directly to memory. No real window, panel, menus, or events.
+private final class SyntheticWindow {
+    var frame=CGRect.zero, backingScaleFactor:CGFloat=1
+    var handRect=CGRect.zero, hitRect=CGRect.zero, ignoresMouseEvents=true
+    func convertToScreen(_ r:NSRect)->NSRect{r}
+    func setFrame(_ r:NSRect,display:Bool){frame=r}
+}
+private enum L10n {static func tr(_ text:String)->String{text}}
+@MainActor final class ToastProbe {
+    struct Action {
+        let title:String
+        var symbol:String?
+        static var share:Action { @GLYPH@ }
+    }
+    private var text=""
+    private var action:Action?
+    private var onTap:(()->Void)?
+    private let panel=SyntheticWindow(),view=SyntheticWindow()
+    @CONSTANTS@
+    @VARIABLES@
+    init(){
+        @INIT@
+    }
+    @COLORS@
+    @FRAME@
+    @LAYOUT@
+    @CARET@
+    private func render(_ scale:CGFloat)->[UInt8] {
+        let width=Int(ceil(pill.bounds.width*scale)),height=Int(ceil(pill.bounds.height*scale))
+        let ctx=CGContext(data:nil,width:width,height:height,bitsPerComponent:8,bytesPerRow:4*width,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue)!
+        ctx.scaleBy(x:scale,y:scale)
+        pill.render(in:ctx)
+        return Array(UnsafeBufferPointer(start:ctx.data!.assumingMemoryBound(to:UInt8.self),count:width*height*4))
+    }
+    private func draw(_ scale:CGFloat,width:CGFloat,theme:String) -> Bool {
+        let window=SyntheticWindow()
+        window.frame=CGRect(x:0,y:0,width:width,height:640)
+        window.backingScaleFactor=scale
+        action=Action.share
+        text=@COPY_TEXT@
+        let page=CGRect(x:0,y:0,width:width+60,height:603)
+        layOut(page:page,in:window,colors:Self.colors(ToastTones(colors:[theme])))
+        let box=panel.frame.insetBy(dx:8,dy:8)
+        guard text=="Copied Current URL", label.string as? String==text,
+              action?.symbol=="square.and.arrow.up", buttonGlyph.contents != nil,
+              box.maxX==width-9, box.maxY==page.maxY-8, box.height==47,
+              button.frame.size==CGSize(width:29,height:27), button.frame.maxX==box.width-13,
+              label.frame.maxX<=button.frame.minX, button.frame.minY==10,
+              pill.cornerRadius==12, pill.borderWidth==1/scale,
+              label.truncationMode==(width<200 ? .end:.none), !panel.ignoresMouseEvents else {
+            print("FAIL layer geometry",box,label.frame,button.frame,buttonGlyph.contents != nil); return false
+        }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        let full=render(scale)
+        label.isHidden=true
+        let noLabel=render(scale)
+        label.isHidden=false
+        buttonGlyph.isHidden=true
+        let noGlyph=render(scale)
+        buttonGlyph.isHidden=false
+        CATransaction.commit()
+        func differentPixels(_ pixels:[UInt8],in bounds:CGRect)->Int {
+            let strideWidth=Int(ceil(pill.bounds.width*scale))
+            return stride(from:0,to:full.count,by:4).filter { offset in
+                let x=CGFloat((offset/4)%strideWidth)/scale
+                let y=CGFloat((offset/4)/strideWidth)/scale
+                return bounds.contains(CGPoint(x:x,y:y)) && abs(Int(full[offset])-Int(pixels[offset]))>16
+            }.count
+        }
+        let labelCount=differentPixels(noLabel,in:label.frame),glyphCount=differentPixels(noGlyph,in:button.frame)
+        print("Toast pixels scale=\(scale) width=\(width) theme=\(theme) label=\(labelCount) glyph=\(glyphCount)")
+        return labelCount>30 && glyphCount>6
+    }
+    static func check(){
+        for scale:CGFloat in [1,2] {
+            for width:CGFloat in [900,180] {
+                for theme in ["#1e2b45","#ffefe3"] {
+                    if !ToastProbe().draw(scale,width:width,theme:theme) {print("FAIL toast pixels");exit(1)}
+                }
+            }
+        }
+        print("PASS offscreen confirmation rendering and Share button, clipped and full widths, light and dark, 1× and 2×")
+    }
+}

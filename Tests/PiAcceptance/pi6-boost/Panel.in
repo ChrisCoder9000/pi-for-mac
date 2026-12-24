@@ -1,0 +1,69 @@
+import AppKit
+import SwiftUI
+import CraCore
+
+// Present the real review view offscreen. Simulate only its modal answer and unrelated code editor.
+@MainActor private final class InterceptedAlert {
+    var messageText = ""
+    var informativeText = ""
+    private var titles: [String] = []
+    static var answer: NSApplication.ModalResponse = .alertFirstButtonReturn
+    static var duringReview: (() -> Void)?
+    func addButton(withTitle title: String) { titles.append(title) }
+    func runModal() -> NSApplication.ModalResponse {
+        precondition(titles.first == "Cancel" && titles.count == 2)
+        precondition(messageText.contains(Check.site))
+        Self.duringReview?()
+        return Self.answer
+    }
+}
+@MainActor @Observable private final class Model {
+    let source = BoostStore.shared
+    var boost: Boost { didSet { if boost != oldValue { BoostStore.shared.edit(boost) } } }
+    var history = BoostHistory()
+    var codeIsJS = false
+    init(_ b: Boost) { boost = b }
+}
+
+@MainActor private struct Panel: View {
+    @Bindable var model: Model
+    var liveCode: some View { Text("Editor") }
+    var body: some View { code.frame(width: 480, height: 548) }
+
+    func answer(script: Bool, discard: Bool = false) { review(script: script, discard: discard) }
+    func inspect() {
+        let view = NSHostingView(rootView: self)
+        view.frame = NSRect(x:0,y:0,width:480,height:548)
+        view.layoutSubtreeIfNeeded()
+        precondition(view.fittingSize == NSSize(width:480,height:548))
+    }
+    // METHODS
+}
+
+@MainActor enum PanelCheck {
+    static func run(_ value: Boost) {
+        let m = Model(value)
+        let panel = Panel(model: m)
+        let store = BoostStore.shared
+        panel.inspect()
+        for js in [false,true] {
+            m.codeIsJS = js
+            panel.answer(script:js)
+            precondition(m.boost == value && store.boost(value.id) == value)
+        }
+        InterceptedAlert.answer = .alertSecondButtonReturn
+        InterceptedAlert.duringReview = { store.setEnabled(value.id,true) }
+        panel.answer(script:true)
+        precondition(store.boost(value.id)?.js.isEmpty == true && m.boost == value)
+        InterceptedAlert.duringReview = nil
+        store.setEnabled(value.id,false)
+        m.codeIsJS = false
+        panel.answer(script:false)
+        precondition(m.codeIsJS && m.boost.js.isEmpty && m.boost.css == Check.css && m.boost.zapped == [Check.selector])
+        panel.inspect()
+        panel.answer(script:true)
+        precondition(m.boost.pendingSource == nil && m.boost.js == Check.script && !m.boost.enabled)
+        precondition(store.boost(value.id) == m.boost)
+        print("PASS C21 offscreen recovered style and script panels, both cancels, concurrent enable rejected, both approvals kept disabled")
+    }
+}

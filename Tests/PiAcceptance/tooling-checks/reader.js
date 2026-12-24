@@ -1,0 +1,21 @@
+const fs=require("node:fs"),vm=require("node:vm"),assert=require("node:assert/strict")
+const path=process.argv[2]
+const reader=fs.readFileSync("resources/Pi-Space-Reader.html","utf8").split("<script>")[1].split("</script>")[0]
+const ui={URL}
+vm.runInNewContext(reader.split("// Application controls.")[0],ui)
+const m=ui.parseFile(JSON.parse(fs.readFileSync(path+"/input.json","utf8")))
+assert.equal(m.spaces.length,1)
+assert.equal(m.leaves.length,5)
+for (const g of m.spaces[0].children) if (["favorites","today"].includes(g.kind)) ui.select(g,false)
+const omit=m.leaves.find(t=>t.label==="Omit this")
+assert(omit)
+ui.select(omit,false)
+const selected=ui.selectedCopy(m,false,false)
+const result=JSON.stringify(selected)
+assert(!/PRIVATE|OMITTED|profile|pinote|secret=|file:/.test(result))
+const page=ui.recipient(selected,"body{}")
+assert(!/<script|<iframe|<img|PRIVATE|OMITTED|profile|pinote|secret=|file:/.test(page))
+assert.equal((page.match(/<a rel/g)||[]).length,2)
+assert.equal(selected.entries[0].pinned[0].children[0].children[0].orientation,"vertical")
+fs.writeFileSync(path+"/out.json",result)
+console.log("PASS S13 Reader removed Favorites, Today, an individual pin, profile attribution and a query before transfer")

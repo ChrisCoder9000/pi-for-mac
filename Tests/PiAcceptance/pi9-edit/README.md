@@ -1,0 +1,9 @@
+# Local editing checks
+
+Run `bash Tests/PiAcceptance/pi9-edit/native.sh` from the source directory to exercise the compiled Edit menu definitions offscreen. Set `CRA_APP` to an absolute path to the Pi test build and `PI_TEST_ROOT` to a scratch directory, then run `bash Tests/PiAcceptance/pi9-edit/run.sh` for the two browser scenarios.
+
+The browser runner checks for the named pasteboard hook in the application and its Chromium framework. It copies the local test runner into a unique directory. Each background scenario opens a loopback page with its own disposable profile and a unique named board. Chromium receives explicit platform editing commands on synthetic key events. The checks inspect selected text, rendered styles, input events, history effects and the contents of the private board. Whitespace assertions preserve the two spaces after a cut and fold the editor’s nonbreaking spaces into ordinary spaces.
+
+The native probe compiles Pi’s standard menu definitions and the plain paste bridge. It supplies a hidden responder window in place of the key window, explicit local targets and a unique board. It sends synthetic events directly to the menu. The uppercase Shift key checks must dispatch Redo and Paste and Match Style. The unshifted checks must still undo and paste rich text. CONTROL lines show the earlier registration with lowercase equivalents. GAP lines record nonstandard synthetic Shift events that pass lowercase characters ignoring modifiers. These still route to the unshifted items in the offscreen menu.
+
+A successful exit confirms the specified isolated checks. It does not establish foreground key-window ownership or the visible Find and Replace panel. Option-Command-F is checked up to its text finder action and tag. Neither test sends input to a user's application.

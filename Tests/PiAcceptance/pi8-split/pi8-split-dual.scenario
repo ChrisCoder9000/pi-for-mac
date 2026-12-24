@@ -1,0 +1,37 @@
+# Two tabs play a local Mac alert while audio output is disabled. Compare sidebar and actual engine mute independently.
+arg --disable-audio-output
+budget rss=1200 stalls50=35
+pace 0.4
+seed settings.json {"hasSeenImportPrompt":true,"toolbarDefaultMigrated":true,"showToolbar":false}
+cra://debug?windowSize=1200x800
+cra://open?url=${PAGE}?n=left
+expect-log loaded 127\.0\.0\.1 \(HTTP 200\)
+wait 1
+cra://debug?cdp=Runtime.evaluate&params={"expression":"(async()=>{const a=new Audio('pi-alert-local.wav');a.loop=true;a.volume=0.01;document.body.append(a);await a.play();return 'left:'+(a.paused?'paused':'playing')})()","returnByValue":true,"userGesture":true,"awaitPromise":true}
+wait 1
+cra://action/addSplitView
+cra://navigate?url=${PAGE}?n=right
+wait 1
+cra://debug?cdp=Runtime.evaluate&params={"expression":"(async()=>{const a=new Audio('pi-alert-local.wav');a.loop=true;a.volume=0.01;document.body.append(a);await a.play();return 'right:'+(a.paused?'paused':'playing')})()","returnByValue":true,"userGesture":true,"awaitPromise":true}
+wait 1.8
+cra://debug?tabMute=initial
+until-log cra://debug?pageMarks=active page marks active: main0 capturing= audible=http://127.*n=left,http://127.*n=right sound=
+cra://debug?splitMenu=1&label=first&run=Mute
+wait 0.7
+cra://debug?tabMute=one
+cra://debug?splitMenu=1&label=second&run=Unmute
+wait 0.7
+cra://debug?tabMute=restored
+cra://action/muteTab
+wait 0.7
+cra://debug?tabMute=focused
+cra://debug?split=focus
+cra://debug?splitPanes=live&eval=String(document.querySelector('audio').paused)
+cra://action/muteTab
+wait 0.7
+cra://debug?tabMute=all
+cra://debug?splitMenu=1&label=separate&run=Separate All Tabs
+wait 1
+cra://debug?split=after
+cra://debug?tabMute=end
+cra://debug?checkStore=1

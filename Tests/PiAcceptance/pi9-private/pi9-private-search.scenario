@@ -1,0 +1,20 @@
+home
+budget rss=1400 stalls50=45
+wait 4
+cra://debug?browserWindows=restoredAgain
+expect-log browser windows restoredAgain: count=1
+expect-log browser windows restoredAgain: kind=normal listed=1 tabs=1 open=1 commandBar=0 pages=1$
+cra://open?url=${PAGE}?n=lookup
+wait 3
+cra://commandbar
+wait 1
+cra://commandbar?query=piguard
+wait 2
+cra://debug?commandBarRows=privacy
+wait 1
+cra://commandbar?query=127.0
+wait 2
+cra://debug?commandBarRows=privacyHost
+wait 1
+cra://dismiss
+reject-log fault:

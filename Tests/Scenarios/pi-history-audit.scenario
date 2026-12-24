@@ -1,0 +1,16 @@
+# Requires the normal/private synthetic history prepared by pi6-upgrade/private.sh.
+home
+fresh
+budget rss=1100 stalls50=35
+wait 3
+cra://debug?browserWindows=audited
+expect-log browser windows audited: count=1
+expect-log browser windows audited: kind=normal listed=1 tabs=1 open=1 commandBar=0 pages=1$
+cra://commandbar?query=pi-incognito
+wait 2
+cra://debug?commandBarRows=audited
+expect-log command bar rows audited: open=1
+reject-log command bar rows audited:.*pi-incognito-47953
+cra://dismiss
+reject-pi-private-marker
+reject-log fault:

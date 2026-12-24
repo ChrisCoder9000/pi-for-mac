@@ -1,0 +1,51 @@
+# Eight compact Settings sections and retained Pi child pages.
+arg -PiClassicSettings
+arg YES
+budget rss=650 stalls50=35
+seed settings.json {"hasSeenImportPrompt": true, "toolbarDefaultMigrated": true, "memberName":"Mira Sample"}
+cra://action/settings
+wait 1
+cra://debug?windowState=first
+expect-log window state first: settings visible=1 front=1 tab=sync size=684x650 resizable=0
+cra://debug?settingsPane=general
+wait 1
+cra://debug?windowState=general
+expect-log window state general: settings visible=1 front=1 tab=general size=684x650 resizable=0
+cra://debug?settingsPane=profiles
+wait 1
+cra://debug?windowState=profiles
+expect-log window state profiles: settings visible=1 front=1 tab=profiles size=684x650 resizable=0
+cra://debug?settingsPane=max
+wait 1
+cra://debug?windowState=max
+expect-log window state max: settings visible=1 front=1 tab=ai/max size=684x650 resizable=0
+cra://debug?settingsPane=links
+wait 1
+cra://debug?windowState=links
+expect-log window state links: settings visible=1 front=1 tab=tabs/views size=684x650 resizable=0
+cra://debug?settingsPane=shortcuts
+wait 1
+cra://debug?windowState=shortcuts
+expect-log window state shortcuts: settings visible=1 front=1 tab=shortcuts size=684x650 resizable=0
+cra://debug?settingsPane=icon
+wait 1
+cra://debug?windowState=icon
+expect-log window state icon: settings visible=1 front=1 tab=design/appIcon size=684x650 resizable=0
+cra://debug?settingsPane=environment
+wait 1
+cra://debug?windowState=environment
+expect-log window state environment: settings visible=1 front=1 tab=system/environment size=684x650 resizable=0
+cra://debug?settingsPane=sidebar
+wait 1
+cra://debug?windowState=sidebar
+expect-log window state sidebar: settings visible=1 front=1 tab=design/sidebar size=684x650 resizable=0
+cra://debug?settingsPane=privacy
+wait 1
+cra://debug?windowState=privacy
+expect-log window state privacy: settings visible=1 front=1 tab=privacy size=684x650 resizable=0
+cra://action/closeTab
+wait 1
+cra://action/settings
+wait 1
+cra://debug?windowState=reopened
+expect-log window state reopened: settings visible=1 front=1 tab=sync size=684x650 resizable=0

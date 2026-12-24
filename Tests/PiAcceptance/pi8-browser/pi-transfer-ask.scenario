@@ -1,0 +1,33 @@
+home
+budget rss=1100 stalls50=35
+pace 0.4
+env CRA_TEST_HOLD_DOWNLOAD_DESTINATION=1
+seed settings.json {"hasSeenImportPrompt":true,"toolbarDefaultMigrated":true,"searchSuggestions":false,"downloadLocations":{"Default":{"folder":"@folder@/chosen","askWhereToSave":true}}}
+cra://open?url=${PAGE}?n=transfers
+wait 1.5
+cra://debug?cdp=Runtime.evaluate&params={"expression":"(()=>{const a=document.createElement('a');a.href='/b10/D';document.body.appendChild(a);a.click();a.remove()})()","userGesture":true}
+wait 1.4
+cra://debug?libraryDownloads=awaiting
+cra://debug?downloadDestination=save&path=@folder@/shifted/approved.bin
+# A 100% transfer can still be waiting for Chromium to finalize the destination.
+expect-log Download finished from a http: address
+cra://debug?downloadState=saved&hosts=1
+cra://debug?libraryDownloads=saved
+cra://debug?cdp=Runtime.evaluate&params={"expression":"(()=>{const a=document.createElement('a');a.href='/b10/E';document.body.appendChild(a);a.click();a.remove()})()","userGesture":true}
+wait 0.9
+cra://debug?permissionCard=Allow&label=multiple
+wait 1.5
+cra://debug?downloadDestination=cancel
+wait 1.6
+cra://debug?downloadState=declined&hosts=1
+cra://debug?libraryDownloads=declined
+relaunch
+wait 3
+cra://debug?downloadState=restarted&hosts=1
+cra://debug?libraryDownloads=restarted
+cra://debug?cdp=Runtime.evaluate&params={"expression":"(()=>{const a=document.createElement('a');a.href='/b10/G';document.body.appendChild(a);a.click();a.remove()})()","userGesture":true}
+wait 1.5
+cra://debug?downloadDestination=cancel
+wait 1
+cra://debug?libraryDownloads=final
+reject-log fault:

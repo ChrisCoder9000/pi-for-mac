@@ -1,0 +1,27 @@
+home
+budget rss=1400 stalls50=35
+pace 0.4
+seed settings.json {"hasSeenImportPrompt":true,"toolbarDefaultMigrated":true,"searchSuggestions":false}
+cra://debug?windowSize=1200x800
+cra://open?url=${PAGE}?n=first
+wait 3
+helpers baseline
+cra://open?url=${PAGE}?n=inspected
+expect-log GET /page.html\?n=inspected
+wait 3
+cra://action/devTools
+wait 6
+cra://debug?devtoolsjs=import('./ui/legacy/legacy.js').then(function(m){m.DockController.DockController.instance().setDockSide('undocked')})
+wait 3
+cra://debug?devToolsShown=detached
+expect-log tab devtools detached: windows=0 open=1 drawn=1 docked=0 undocked=1 shellDock=0 chromeKeyable=0
+cra://debug?browserWindows=detached
+expect-log Cra browser windows detached: .*listed=1 tabs=\[http://127\.0\.0\.1:[0-9]+/page\.html\?n=inspected http://127\.0\.0\.1:[0-9]+/page\.html\?n=first\] open=.*\?n=inspected page=1 .*pages=2
+cra://action/closeTab
+wait 4
+cra://debug?devToolsShown=removed
+cra://debug?browserWindows=removed
+expect-log tab devtools removed: windows=0 open=0 shellDock=0 chromeKeyable=0 chromeExposed=0 panel=-
+expect-log Cra browser windows removed: .*listed=1 tabs=\[http://127\.0\.0\.1:[0-9]+/page\.html\?n=first\] open=.*\?n=first page=1 .*pages=1
+helpers settle 0
+reject-log fault:

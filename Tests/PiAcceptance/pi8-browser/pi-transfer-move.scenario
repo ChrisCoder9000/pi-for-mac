@@ -1,0 +1,23 @@
+# The mirrored scenario runner renames chosen to retired immediately before this restart.
+home
+budget rss=1100 stalls50=35
+pace 0.4
+env CRA_TEST_DOWNLOADS_DIR=@folder@/shifted
+seed settings.json {"hasSeenImportPrompt":true,"toolbarDefaultMigrated":true,"searchSuggestions":false,"downloadLocations":{"Default":{"folder":"@folder@/chosen","askWhereToSave":false}}}
+cra://open?url=${PAGE}?n=before
+wait 1.5
+cra://debug?cdp=Runtime.evaluate&params={"expression":"location.assign('/b10/H')","userGesture":true}
+wait 3
+cra://debug?downloadState=before&hosts=1
+cra://debug?libraryDownloads=before
+relaunch
+wait 3
+cra://debug?downloadState=restarted&hosts=1
+cra://debug?libraryDownloads=restarted
+cra://open?url=${PAGE}?n=after
+wait 1.5
+cra://debug?cdp=Runtime.evaluate&params={"expression":"location.assign('/b10/J')","userGesture":true}
+wait 3
+cra://debug?downloadState=fallback&hosts=1
+cra://debug?libraryDownloads=fallback
+reject-log fault:

@@ -1,0 +1,29 @@
+import Foundation
+var trials=0
+for w in [300.0,720,1280,5120,9999,16000,22000,80000] {
+    for h in [100.0,900,4500,16384,16385,28848,65536,128000] {
+        for d in [1.0,1.5,2,3,4,8] {
+            trials += 1
+            if let plan=PiPageExtent(width:w,height:h,density:d) {
+                let x=Int((w*plan.scale*d).rounded()), y=Int((h*plan.scale*d).rounded())
+                precondition(x>0 && y>0 && x<=16000 && y<=16000)
+                precondition(x*y <= 20_032_002 && plan.coversDocument(pixelWidth:x,pixelHeight:y))
+                let request = try! JSONSerialization.jsonObject(with: Data(plan.parameters.utf8)) as! [String:Any]
+                let clip = request["clip"] as! [String:Double]
+                precondition(clip["height"]==h && clip["width"]==w && request["captureBeyondViewport"] as? Bool == true)
+            } else {
+                precondition(PiPageExtent.outputRatio(width:w,height:h,density:d)<0.125)
+            }
+        }
+    }
+}
+for value in [Double.nan,.infinity,0,-1,128001] {
+    precondition(PiPageExtent(width:value,height:900,density:1)==nil)
+    precondition(PiPageExtent(width:720,height:value,density:2)==nil)
+}
+let tall=PiPageExtent(width:1280,height:28848,density:2)!
+precondition(!tall.coversDocument(pixelWidth:1280,pixelHeight:16384))
+precondition(!tall.coversDocument(pixelWidth:Int.max,pixelHeight:Int.max))
+let report = PiPageExtent.PageState.parse(#"{"result":{"value":{"density":2,"pending":true,"frames":false,"missing":false}}}"#)
+precondition(report?.pending==true && report?.frames==false)
+print("PASS \(trials) full-document plans, bounds, rejected crops, nonfinite inputs and readiness.")

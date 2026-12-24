@@ -1,0 +1,9 @@
+@MainActor private final class FindBarView: NSView {
+    let field = NSTextField()
+    struct State { var findVisible = true; let findQuery = "PiMarker" }
+    var overlay = State()
+    var steps = [Bool]()
+    func onFind(_ query: String, _ forward: Bool) {
+        precondition(query == "PiMarker")
+        steps.append(forward)
+    }

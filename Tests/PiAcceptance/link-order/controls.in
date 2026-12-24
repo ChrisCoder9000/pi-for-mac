@@ -1,0 +1,72 @@
+static func main() { Air().exercise(CommandLine.arguments[1]) }
+    let link = "https://route.example.test/items/123"
+    func exercise(_ stage:String) {
+        let defaults = store.orderedSpaces.first!
+        if stage == "edit" {
+            let profile = store.createProfile(name:"Routed")
+            let work = store.createSpace(title:"Work",emoji:"")
+            store.setProfile(profile.id,forSpace:work.id)
+            for route in store.settings.linkRoutes { removeRoute(route.id) }
+            addRoute()
+            let general = focusedRoute!
+            binding(general,\.match).wrappedValue = .contains
+            binding(general,\.text).wrappedValue = "route.example.test"
+            binding(general,\.destination).wrappedValue = .space(work.id)
+            addRoute()
+            let exact = focusedRoute!
+            binding(exact,\.match).wrappedValue = .equals
+            binding(exact,\.text).wrappedValue = link
+            binding(exact,\.destination).wrappedValue = .littleWindow(space:work.id)
+            precondition(store.settings.destination(forExternalURL: link) == .space(work.id))
+            precondition(store.settings.space(forTypedURL: link) == work.id && store.settings.littleWindow(forTypedURL: link) == nil)
+            let first = store.settings.linkRoutes.first!
+            removeRoute(general)
+            binding(general,\.text).wrappedValue = "unrelated"
+            addRoute()
+            let appended = focusedRoute!
+            binding(appended,\.match).wrappedValue = first.match
+            binding(appended,\.text).wrappedValue = first.text
+            binding(appended,\.destination).wrappedValue = first.destination
+            precondition(store.settings.destination(forExternalURL: link) == .littleWindow(space:work.id))
+            precondition(store.settings.littleWindow(forTypedURL: link) == .littleWindow(space:work.id))
+            store.settings.defaultLinkDestination = .space(defaults.id)
+            precondition(!store.settings.openExternalLinksInLittleWindow)
+            store.settings.openExternalLinksInLittleWindow = true
+            precondition(store.settings.defaultLinkDestination == .littleWindowInUse)
+            store.settings.defaultLinkDestination = .littleWindow(space:work.id)
+            store.settings.swipeBetweenSpaces = false
+            timer(nil).wrappedValue = .after(.sevenDays)
+            timer(profile.id).wrappedValue = .after(.twelveHours)
+            store.flushSaves()
+            print("PASS U34 First match applied to typed and external links. Removed and re-added the broad rule via the actual sheet actions and bindings, giving the exact route priority.")
+        } else {
+            let work = store.orderedSpaces.first{$0.title == "Work"}!
+            let profile = work.profileID!
+            let routes=store.settings.linkRoutes
+            precondition(routes.count==2 && routes.first?.match == .equals && routes.last?.match == .contains)
+            precondition(store.settings.space(forTypedURL: link+"4") == work.id)
+            precondition(store.settings.destination(forExternalURL: link+"4") == .space(work.id))
+            precondition(store.settings.space(forTypedURL: "https://unmatched.example") == nil)
+            precondition(store.settings.littleWindow(forTypedURL:"https://unmatched.example") == nil)
+            if stage == "verify" {
+                precondition(store.settings.littleWindow(forTypedURL:link) == .littleWindow(space:work.id))
+                precondition(store.settings.destination(forExternalURL:link) == .littleWindow(space:work.id))
+                precondition(store.settings.openExternalLinksInLittleWindow)
+                precondition(store.settings.destination(forExternalURL:"https://unmatched.example") == .littleWindow(space:work.id))
+                precondition(!store.settings.swipeBetweenSpaces && timer(profile).wrappedValue == .after(.twelveHours) && timer(nil).wrappedValue == .after(.sevenDays))
+                store.settings.openExternalLinksInLittleWindow = false
+                binding(routes[0].id,\.destination).wrappedValue = .mostRecentSpace
+                store.settings.swipeBetweenSpaces = true
+                timer(nil).wrappedValue = .never
+                store.flushSaves()
+                print("PASS U34 and U47 First process restart preserved Little Window with its target Space, rule order, gesture disabled and separate 12-hour and seven-day timers.")
+            } else {
+                precondition(store.settings.defaultLinkDestination == .mostRecentSpace && !store.settings.openExternalLinksInLittleWindow)
+                precondition(store.settings.destination(forExternalURL:link) == .mostRecentSpace)
+                precondition(store.settings.littleWindow(forTypedURL:link) == nil && store.settings.space(forTypedURL:link) == nil)
+                precondition(store.settings.swipeBetweenSpaces && timer(profile).wrappedValue == .after(.twelveHours) && timer(nil).wrappedValue == .never)
+                print("PASS U34 and U47 Second restart retained Most Recent Space, external switch off, gesture enabled and unchanged Work timer after Default changed to Never.")
+            }
+        }
+    }
+}

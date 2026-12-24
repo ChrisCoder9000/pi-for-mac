@@ -1,0 +1,95 @@
+env CRA_WEBKIT_HOSTS=nothing.invalid
+budget rss=1200 stalls50=35
+pace 0.35
+seed settings.json {"hasSeenImportPrompt":true,"toolbarDefaultMigrated":true,"showToolbar":false,"searchSuggestions":false}
+seed windows.json {"sidebarWidth":298}
+seed sidebar.json {"version":1,"spaceOrder":["A0000000-0000-0000-0000-000000000001","A0000000-0000-0000-0000-000000000002"],"spaces":[{"id":"A0000000-0000-0000-0000-000000000001","title":"Home","emoji":"\ud83c\udfe0","theme":{"colors":["#8389FF","#8389FF"],"intensity":0.5,"noise":0,"appearance":"light","accent":"#8389FF","solid":true,"key":["#8389FF"]},"favoritesContainerID":"C0000000-0000-0000-0000-000000000011","pinnedContainerID":"C0000000-0000-0000-0000-000000000012","todayContainerID":"C0000000-0000-0000-0000-000000000013","createdAt":"2026-11-06T08:00:00Z"},{"id":"A0000000-0000-0000-0000-000000000002","title":"Work","emoji":"\ud83d\udcbc","theme":{"colors":["#8D352B","#8D352B"],"intensity":0.5,"noise":0,"appearance":"dark","accent":"#8D352B","solid":true,"key":["#8D352B"]},"favoritesContainerID":"C0000000-0000-0000-0000-000000000021","pinnedContainerID":"C0000000-0000-0000-0000-000000000022","todayContainerID":"C0000000-0000-0000-0000-000000000023","createdAt":"2026-11-06T08:00:00Z","profileID":"B0000000-0000-0000-0000-000000000001"}],"items":[{"id":"C0000000-0000-0000-0000-000000000011","children":[],"isUnread":false,"createdAt":"2026-11-06T08:00:00Z","data":{"container":{"_0":{"favorites":{"spaceID":"A0000000-0000-0000-0000-000000000001"}}}}},{"id":"C0000000-0000-0000-0000-000000000012","children":[],"isUnread":false,"createdAt":"2026-11-06T08:00:00Z","data":{"container":{"_0":{"pinned":{"spaceID":"A0000000-0000-0000-0000-000000000001"}}}}},{"id":"C0000000-0000-0000-0000-000000000013","children":[],"isUnread":false,"createdAt":"2026-11-06T08:00:00Z","data":{"container":{"_0":{"today":{"spaceID":"A0000000-0000-0000-0000-000000000001"}}}}},{"id":"C0000000-0000-0000-0000-000000000021","children":[],"isUnread":false,"createdAt":"2026-11-06T08:00:00Z","data":{"container":{"_0":{"favorites":{"spaceID":"A0000000-0000-0000-0000-000000000002"}}}}},{"id":"C0000000-0000-0000-0000-000000000022","children":[],"isUnread":false,"createdAt":"2026-11-06T08:00:00Z","data":{"container":{"_0":{"pinned":{"spaceID":"A0000000-0000-0000-0000-000000000002"}}}}},{"id":"C0000000-0000-0000-0000-000000000023","children":[],"isUnread":false,"createdAt":"2026-11-06T08:00:00Z","data":{"container":{"_0":{"today":{"spaceID":"A0000000-0000-0000-0000-000000000002"}}}}}],"profiles":[{"id":"B0000000-0000-0000-0000-000000000001","name":"Work"}]}
+cra://debug?windowSize=1280x800
+cra://open?url=${PAGE}?n=first
+expect-log loaded 127\.0\.0\.1 \(HTTP 200\)
+wait 1
+cra://debug?themeShown=first
+expect-log theme shown first: space=Home follows=0 theme=light shell=light sidebar=light
+until-log cra://debug?zoomLevel=1 zoom level 0\.0
+cra://debug?devHeader=first
+cra://debug?cdp=Runtime.evaluate&params={"expression":"'REF/'+location.search+'/'+devicePixelRatio+'/'+innerWidth+'/'+getComputedStyle(document.documentElement).getPropertyValue('--arc-palette-title').trim()+'/'+getComputedStyle(document.documentElement).getPropertyValue('--arc-palette-backgroundExtra').trim()+'/'+(document.documentElement.getAttribute('style')||'none')"}
+expect-log "value":"REF/\?n=first/[0-9.]+/[0-9]+/#[0-9A-F]{8}/#[0-9A-F]{8}/none"
+cra://action/zoomIn
+cra://action/zoomIn
+cra://debug?themeShown=large
+expect-log theme shown large: space=Home follows=0 theme=light shell=light sidebar=light
+until-log cra://debug?zoomLevel=1 zoom level 1\.22
+cra://debug?devHeader=large
+cra://debug?cdp=Runtime.evaluate&params={"expression":"'REF/'+location.search+'/'+devicePixelRatio+'/'+innerWidth+'/'+getComputedStyle(document.documentElement).getPropertyValue('--arc-palette-title').trim()+'/'+getComputedStyle(document.documentElement).getPropertyValue('--arc-palette-backgroundExtra').trim()+'/'+(document.documentElement.getAttribute('style')||'none')"}
+expect-log "value":"REF/\?n=first/[0-9.]+/[0-9]+/#[0-9A-F]{8}/#[0-9A-F]{8}/none"
+cra://open?url=${WEBKIT}/page.html?n=second
+expect-log loaded localhost \(HTTP 200\)
+wait 1
+cra://debug?themeShown=second
+expect-log theme shown second: space=Home follows=0 theme=light shell=light sidebar=light
+until-log cra://debug?zoomLevel=1 zoom level 0\.0
+cra://debug?devHeader=second
+expect-log dev header second: width=298 boxes=
+cra://debug?cdp=Runtime.evaluate&params={"expression":"'REF/'+location.search+'/'+devicePixelRatio+'/'+innerWidth+'/'+getComputedStyle(document.documentElement).getPropertyValue('--arc-palette-title').trim()+'/'+getComputedStyle(document.documentElement).getPropertyValue('--arc-palette-backgroundExtra').trim()+'/'+(document.documentElement.getAttribute('style')||'none')"}
+expect-log "value":"REF/\?n=second/[0-9.]+/[0-9]+/#[0-9A-F]{8}/#[0-9A-F]{8}/none"
+cra://action/zoomIn
+cra://debug?themeShown=secondLarge
+expect-log theme shown secondLarge: space=Home follows=0 theme=light shell=light sidebar=light
+until-log cra://debug?zoomLevel=1 zoom level 0\.52
+cra://debug?devHeader=secondLarge
+expect-log dev header secondLarge: width=298 boxes=
+cra://debug?cdp=Runtime.evaluate&params={"expression":"'REF/'+location.search+'/'+devicePixelRatio+'/'+innerWidth+'/'+getComputedStyle(document.documentElement).getPropertyValue('--arc-palette-title').trim()+'/'+getComputedStyle(document.documentElement).getPropertyValue('--arc-palette-backgroundExtra').trim()+'/'+(document.documentElement.getAttribute('style')||'none')"}
+expect-log "value":"REF/\?n=second/[0-9.]+/[0-9]+/#[0-9A-F]{8}/#[0-9A-F]{8}/none"
+cra://action/nextSpace
+wait 1
+cra://open?url=${PAGE}?n=work
+expect-log loaded 127\.0\.0\.1 \(HTTP 200\)
+wait 1
+cra://debug?themeShown=work
+expect-log theme shown work: space=Work follows=0 theme=dark shell=dark sidebar=dark
+until-log cra://debug?zoomLevel=1 zoom level 0\.0
+cra://debug?devHeader=work
+cra://debug?cdp=Runtime.evaluate&params={"expression":"'REF/'+location.search+'/'+devicePixelRatio+'/'+innerWidth+'/'+getComputedStyle(document.documentElement).getPropertyValue('--arc-palette-title').trim()+'/'+getComputedStyle(document.documentElement).getPropertyValue('--arc-palette-backgroundExtra').trim()+'/'+(document.documentElement.getAttribute('style')||'none')"}
+expect-log "value":"REF/\?n=work/[0-9.]+/[0-9]+/#[0-9A-F]{8}/#[0-9A-F]{8}/none"
+cra://action/zoomIn
+cra://debug?themeShown=workLarge
+expect-log theme shown workLarge: space=Work follows=0 theme=dark shell=dark sidebar=dark
+until-log cra://debug?zoomLevel=1 zoom level 0\.52
+cra://debug?devHeader=workLarge
+cra://debug?cdp=Runtime.evaluate&params={"expression":"'REF/'+location.search+'/'+devicePixelRatio+'/'+innerWidth+'/'+getComputedStyle(document.documentElement).getPropertyValue('--arc-palette-title').trim()+'/'+getComputedStyle(document.documentElement).getPropertyValue('--arc-palette-backgroundExtra').trim()+'/'+(document.documentElement.getAttribute('style')||'none')"}
+expect-log "value":"REF/\?n=work/[0-9.]+/[0-9]+/#[0-9A-F]{8}/#[0-9A-F]{8}/none"
+cra://action/previousSpace
+wait 1
+cra://debug?selectTab=n=first
+wait 1
+cra://debug?themeShown=firstAgain
+expect-log theme shown firstAgain: space=Home follows=0 theme=light shell=light sidebar=light
+until-log cra://debug?zoomLevel=1 zoom level 1\.22
+cra://debug?devHeader=firstAgain
+cra://debug?cdp=Runtime.evaluate&params={"expression":"'REF/'+location.search+'/'+devicePixelRatio+'/'+innerWidth+'/'+getComputedStyle(document.documentElement).getPropertyValue('--arc-palette-title').trim()+'/'+getComputedStyle(document.documentElement).getPropertyValue('--arc-palette-backgroundExtra').trim()+'/'+(document.documentElement.getAttribute('style')||'none')"}
+expect-log "value":"REF/\?n=first/[0-9.]+/[0-9]+/#[0-9A-F]{8}/#[0-9A-F]{8}/none"
+cra://action/resetZoom
+cra://debug?themeShown=reset
+expect-log theme shown reset: space=Home follows=0 theme=light shell=light sidebar=light
+until-log cra://debug?zoomLevel=1 zoom level 0\.0
+cra://debug?devHeader=reset
+cra://debug?cdp=Runtime.evaluate&params={"expression":"'REF/'+location.search+'/'+devicePixelRatio+'/'+innerWidth+'/'+getComputedStyle(document.documentElement).getPropertyValue('--arc-palette-title').trim()+'/'+getComputedStyle(document.documentElement).getPropertyValue('--arc-palette-backgroundExtra').trim()+'/'+(document.documentElement.getAttribute('style')||'none')"}
+expect-log "value":"REF/\?n=first/[0-9.]+/[0-9]+/#[0-9A-F]{8}/#[0-9A-F]{8}/none"
+cra://debug?selectTab=n=second
+wait 1
+cra://debug?themeShown=secondAgain
+expect-log theme shown secondAgain: space=Home follows=0 theme=light shell=light sidebar=light
+until-log cra://debug?zoomLevel=1 zoom level 0\.52
+cra://debug?devHeader=secondAgain
+expect-log dev header secondAgain: width=298 boxes=
+cra://debug?cdp=Runtime.evaluate&params={"expression":"'REF/'+location.search+'/'+devicePixelRatio+'/'+innerWidth+'/'+getComputedStyle(document.documentElement).getPropertyValue('--arc-palette-title').trim()+'/'+getComputedStyle(document.documentElement).getPropertyValue('--arc-palette-backgroundExtra').trim()+'/'+(document.documentElement.getAttribute('style')||'none')"}
+expect-log "value":"REF/\?n=second/[0-9.]+/[0-9]+/#[0-9A-F]{8}/#[0-9A-F]{8}/none"
+cra://action/nextSpace
+wait 1
+cra://debug?themeShown=workAgain
+expect-log theme shown workAgain: space=Work follows=0 theme=dark shell=dark sidebar=dark
+until-log cra://debug?zoomLevel=1 zoom level 0\.52
+cra://debug?devHeader=workAgain
+cra://debug?cdp=Runtime.evaluate&params={"expression":"'REF/'+location.search+'/'+devicePixelRatio+'/'+innerWidth+'/'+getComputedStyle(document.documentElement).getPropertyValue('--arc-palette-title').trim()+'/'+getComputedStyle(document.documentElement).getPropertyValue('--arc-palette-backgroundExtra').trim()+'/'+(document.documentElement.getAttribute('style')||'none')"}
+expect-log "value":"REF/\?n=work/[0-9.]+/[0-9]+/#[0-9A-F]{8}/#[0-9A-F]{8}/none"
+reject-log fault:

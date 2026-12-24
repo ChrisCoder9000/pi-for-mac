@@ -1,0 +1,80 @@
+# U48. Validate the ordered groups of all nine menus in three local window states.
+# Read the menu models only. No clipboard actions, sharing or app handoff.
+budget rss=1100 stalls50=52
+pace 0.4
+seed settings.json {"hasSeenImportPrompt":true,"toolbarDefaultMigrated":true,"searchSuggestions":false}
+seed sidebar.json {"version": 1, "spaceOrder": ["A6220000-0000-0000-0000-000000000001", "A6220000-0000-0000-0000-000000000002"], "spaces": [{"id": "A6220000-0000-0000-0000-000000000001", "title": "Home", "emoji": "\ud83c\udfe0", "theme": {"colors": ["#8389FF", "#8389FF"], "intensity": 0.5, "noise": 0, "appearance": "light", "accent": "#8389FF", "solid": true, "key": ["#8389FF"]}, "favoritesContainerID": "C6220000-0000-0000-0000-000000000011", "pinnedContainerID": "C6220000-0000-0000-0000-000000000012", "todayContainerID": "C6220000-0000-0000-0000-000000000013", "createdAt": "2026-11-19T08:00:00Z"}, {"id": "A6220000-0000-0000-0000-000000000002", "title": "Work", "emoji": "\ud83d\udcbc", "theme": {"colors": ["#8389FF", "#8389FF"], "intensity": 0.5, "noise": 0, "appearance": "light", "accent": "#8389FF", "solid": true, "key": ["#8389FF"]}, "favoritesContainerID": "C6220000-0000-0000-0000-000000000021", "pinnedContainerID": "C6220000-0000-0000-0000-000000000022", "todayContainerID": "C6220000-0000-0000-0000-000000000023", "createdAt": "2026-11-19T08:00:00Z"}], "items": [{"id": "C6220000-0000-0000-0000-000000000011", "children": [], "isUnread": false, "createdAt": "2026-11-19T08:00:00Z", "data": {"container": {"_0": {"favorites": {"spaceID": "A6220000-0000-0000-0000-000000000001"}}}}}, {"id": "C6220000-0000-0000-0000-000000000012", "children": [], "isUnread": false, "createdAt": "2026-11-19T08:00:00Z", "data": {"container": {"_0": {"pinned": {"spaceID": "A6220000-0000-0000-0000-000000000001"}}}}}, {"id": "C6220000-0000-0000-0000-000000000013", "children": [], "isUnread": false, "createdAt": "2026-11-19T08:00:00Z", "data": {"container": {"_0": {"today": {"spaceID": "A6220000-0000-0000-0000-000000000001"}}}}}, {"id": "C6220000-0000-0000-0000-000000000021", "children": [], "isUnread": false, "createdAt": "2026-11-19T08:00:00Z", "data": {"container": {"_0": {"favorites": {"spaceID": "A6220000-0000-0000-0000-000000000002"}}}}}, {"id": "C6220000-0000-0000-0000-000000000022", "children": ["E6220000-0000-0000-0000-000000000002"], "isUnread": false, "createdAt": "2026-11-19T08:00:00Z", "data": {"container": {"_0": {"pinned": {"spaceID": "A6220000-0000-0000-0000-000000000002"}}}}}, {"id": "C6220000-0000-0000-0000-000000000023", "children": [], "isUnread": false, "createdAt": "2026-11-19T08:00:00Z", "data": {"container": {"_0": {"today": {"spaceID": "A6220000-0000-0000-0000-000000000002"}}}}}, {"id": "E6220000-0000-0000-0000-000000000002", "parentID": "C6220000-0000-0000-0000-000000000022", "children": [], "isUnread": false, "createdAt": "2026-11-19T08:00:00Z", "data": {"tab": {"_0": {"url": "http://127.0.0.1/page.html?n=away", "savedURL": "http://127.0.0.1/page.html?n=home", "savedTitle": "Pinned home"}}}}]}
+wait 2
+cra://debug?selectedTab=none
+expect-log selected tab none: none
+cra://debug?menuRows=Pi&label=empty-Pi
+expect-log menu rows empty-Pi: About Pi.*Settings.*Share Pi Spaces.*Default Browser.*Import from Another Browser.*Check for Updates.*Pi Tools\|Services.*Hide Pi.*Quit Pi
+cra://debug?menuRows=File&label=empty-File
+expect-log menu rows empty-File: New Tab…\|New Window\|Blank Window\|New Incognito Window\|New Little Window\|Restore Last Closed Tab\|──\|Open Command Bar\|──\|New Profile.*New Note\|New Note in Split View\|New Easel\|──\|Close Window.*\|──\|Share….*Capture Full Page.*Save Page As.*Print$
+cra://debug?menuRows=Edit&label=empty-Edit
+expect-log menu rows empty-Edit: Undo\|Redo\|──\|Cut\|Copy\|.*Paste and Match Style\|AutoFill Verification Code…\|Delete\|Select All\|──\|Find
+cra://debug?menuRows=View&label=empty-View
+expect-log menu rows empty-View: Appearance\|──\|.*Sidebar.*Toolbar.*Clear Cookies and Refresh\|Clear Cache and Refresh\|Clear Site Data and Refresh\|──\|.*Developer\|──\|.*Full Screen
+cra://debug?menuRows=Spaces&label=empty-Spaces
+expect-log menu rows empty-Spaces: New Space…\|Edit Theme…\|Rename Space\|Change Profile\|Delete Space…\|──\|Next Space\|Previous Space\|──\|Home\|Work\|──\|Manage Spaces…$
+cra://debug?menuRows=Tabs&label=empty-Tabs
+expect-log menu rows empty-Tabs: New Tab…\|Pin Tab\|New Folder…\|──\|Next Tab\|Previous Tab\|Reveal Tab in Sidebar\|──\|Clear Today\|Reset all tabs in this Space$
+cra://debug?menuRows=Archive&label=empty-Archive
+expect-log menu rows empty-Archive: Go Back\|Go Forward\|──\|View History\|View Archive…\|Clear Archive$
+cra://debug?menuRows=Window&label=empty-Window
+expect-log menu rows empty-Window: Choose New Window…\|New Window Without Chooser\|──\|.*Minimize Window\|Zoom\|──\|.*Library.*Downloads.*Easels.*Media.*Boosts.*Bring All to Front
+cra://debug?menuRows=Help&label=empty-Help
+expect-log menu rows empty-Help: .*\|──\|Pi Help\|Essential Keyboard Shortcuts\|Release Notes\|──\|Troubleshooting
+reject-log menu rows empty-File: .*Close Tab
+cra://debug?menuRows=File&marks=1&label=empty-capabilities
+expect-log menu rows empty-capabilities: .*New Profile\|.*Capture Full Page \(off\)
+cra://open?url=${PAGE}?n=ordinary
+expect-log loaded 127\.0\.0\.1 \(HTTP 200\)
+wait 1
+cra://debug?menuRows=Pi&label=normal-Pi
+expect-log menu rows normal-Pi: About Pi.*Settings.*Share Pi Spaces.*Default Browser.*Import from Another Browser.*Check for Updates.*Pi Tools\|Services.*Hide Pi.*Quit Pi
+cra://debug?menuRows=File&label=normal-File
+expect-log menu rows normal-File: New Tab…\|New Window\|Blank Window\|New Incognito Window\|New Little Window\|Restore Last Closed Tab\|──\|Open Command Bar\|──\|New Profile.*New Note\|New Note in Split View\|New Easel\|──\|Close Window.*\|──\|Share….*Capture Full Page.*Save Page As.*Print$
+cra://debug?menuRows=Edit&label=normal-Edit
+expect-log menu rows normal-Edit: Undo\|Redo\|──\|Cut\|Copy\|.*Paste and Match Style\|AutoFill Verification Code…\|Delete\|Select All\|──\|Find
+cra://debug?menuRows=View&label=normal-View
+expect-log menu rows normal-View: Appearance\|──\|.*Sidebar.*Toolbar.*Clear Cookies and Refresh\|Clear Cache and Refresh\|Clear Site Data and Refresh\|──\|.*Developer\|──\|.*Full Screen
+cra://debug?menuRows=Spaces&label=normal-Spaces
+expect-log menu rows normal-Spaces: New Space…\|Edit Theme…\|Rename Space\|Change Profile\|Delete Space…\|──\|Next Space\|Previous Space\|──\|Home\|Work\|──\|Manage Spaces…$
+cra://debug?menuRows=Tabs&label=normal-Tabs
+expect-log menu rows normal-Tabs: New Tab…\|Pin Tab\|New Folder…\|──\|Next Tab\|Previous Tab\|Reveal Tab in Sidebar\|──\|Clear Today\|Reset all tabs in this Space$
+cra://debug?menuRows=Archive&label=normal-Archive
+expect-log menu rows normal-Archive: Go Back\|Go Forward\|──\|View History\|View Archive…\|Clear Archive$
+cra://debug?menuRows=Window&label=normal-Window
+expect-log menu rows normal-Window: Choose New Window…\|New Window Without Chooser\|──\|.*Minimize Window\|Zoom\|──\|.*Library.*Downloads.*Easels.*Media.*Boosts.*Bring All to Front
+cra://debug?menuRows=Help&label=normal-Help
+expect-log menu rows normal-Help: .*\|──\|Pi Help\|Essential Keyboard Shortcuts\|Release Notes\|──\|Troubleshooting
+expect-log menu rows normal-File: .*Close Window\|Close Tab
+cra://debug?menuRows=File&marks=1&label=normal-capabilities
+expect-log menu rows normal-capabilities: .*New Profile\|.*Capture Full Page\|
+cra://action/newIncognitoWindow
+wait 2
+cra://debug?menuRows=Pi&label=private-Pi
+expect-log menu rows private-Pi: About Pi.*Settings.*Share Pi Spaces.*Default Browser.*Import from Another Browser.*Check for Updates.*Pi Tools\|Services.*Hide Pi.*Quit Pi
+cra://debug?menuRows=File&label=private-File
+expect-log menu rows private-File: New Tab…\|New Window\|Blank Window\|New Incognito Window\|New Little Window\|Restore Last Closed Tab\|──\|Open Command Bar\|──\|New Profile.*New Note\|New Note in Split View\|New Easel\|──\|Close Window.*\|──\|Share….*Capture Full Page.*Save Page As.*Print$
+cra://debug?menuRows=Edit&label=private-Edit
+expect-log menu rows private-Edit: Undo\|Redo\|──\|Cut\|Copy\|.*Paste and Match Style\|AutoFill Verification Code…\|Delete\|Select All\|──\|Find
+cra://debug?menuRows=View&label=private-View
+expect-log menu rows private-View: Appearance\|──\|.*Sidebar.*Toolbar.*Clear Cookies and Refresh\|Clear Cache and Refresh\|Clear Site Data and Refresh\|──\|.*Developer\|──\|.*Full Screen
+cra://debug?menuRows=Spaces&label=private-Spaces
+expect-log menu rows private-Spaces: New Space…\|Edit Theme…\|Rename Space\|Change Profile\|Delete Space…\|──\|Next Space\|Previous Space\|──\|Home\|Work\|──\|Manage Spaces…$
+cra://debug?menuRows=Tabs&label=private-Tabs
+expect-log menu rows private-Tabs: New Tab…\|Pin Tab\|New Folder…\|──\|Next Tab\|Previous Tab\|Reveal Tab in Sidebar\|──\|Clear Today\|Reset all tabs in this Space$
+cra://debug?menuRows=Archive&label=private-Archive
+expect-log menu rows private-Archive: Go Back\|Go Forward\|──\|View History\|View Archive…\|Clear Archive$
+cra://debug?menuRows=Window&label=private-Window
+expect-log menu rows private-Window: Choose New Window…\|New Window Without Chooser\|──\|.*Minimize Window\|Zoom\|──\|.*Library.*Downloads.*Easels.*Media.*Boosts.*Bring All to Front
+cra://debug?menuRows=Help&label=private-Help
+expect-log menu rows private-Help: .*\|──\|Pi Help\|Essential Keyboard Shortcuts\|Release Notes\|──\|Troubleshooting
+reject-log menu rows private-File: .*Close Tab
+cra://debug?menuRows=File&marks=1&label=private-capabilities
+expect-log menu rows private-capabilities: .*New Profile \(off\).*Capture Full Page \(off\)
+cra://debug?menuRows=Spaces&marks=1&label=restricted
+expect-log menu rows restricted: .*Edit Theme… \(off\).*Manage Spaces… \(off\)
+reject-log fault:

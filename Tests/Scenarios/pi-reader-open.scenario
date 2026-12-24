@@ -1,0 +1,18 @@
+# The Pi application menu owns the restore, export, shortcut and provider actions.
+home
+cra://open?url=${PAGE}
+expect-log loaded 127\.0\.0\.1 \(HTTP 200\)
+cra://debug?menuRows=Pi
+expect-log menu rows Pi: About Pi.*Settings.*Share Pi Spaces.*Default Browser.*Import from Another Browser.*Check for Updates.*Pi Tools.*Services
+cra://debug?menuRows=Pi&submenu=Pi%20Tools&label=extra
+expect-log menu rows extra: .*Restore Arc Sidebar.*Export Pi Spaces.*Undo Last Sidebar Import.*Import Shortcuts.*Ask Pi.*Notes
+cra://action/shareCra
+wait 1
+cra://debug?windowState=reader-sheet
+expect-log window state reader-sheet: main0 .*sheet=1
+cra://debug?key=%0D,36,0&target=sheet
+wait 2
+cra://debug?windowState=reader-added
+expect-log window state reader-added: main0 .*sheet=0
+cra://debug?splitPanes=offline&eval=document.title
+expect-log split pane offline 0: .*Pi-Space-Reader.html.*Pi • Space Reader

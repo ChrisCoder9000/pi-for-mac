@@ -1,0 +1,26 @@
+home
+budget rss=1100 stalls50=35
+pace 0.4
+seed settings.json {"hasSeenImportPrompt":true,"toolbarDefaultMigrated":true,"searchSuggestions":false,"downloadLocations":{"Default":{"folder":"@folder@/chosen","askWhereToSave":false}}}
+cra://open?url=${PAGE}?n=failed
+wait 1.5
+cra://debug?cdp=Runtime.evaluate&params={"expression":"(()=>{const a=document.createElement('a');a.href='/b10/F';document.body.appendChild(a);a.click();a.remove()})()","userGesture":true}
+wait 5
+cra://debug?downloadState=broken&hosts=1
+cra://debug?libraryDownloads=broken
+wait 5
+cra://debug?downloadState=later&hosts=1
+cra://debug?libraryDownloads=later
+cra://debug?download=cancel
+wait 1
+cra://debug?cdp=Runtime.evaluate&params={"expression":"(()=>{const a=document.createElement('a');a.href='/b10/J';document.body.appendChild(a);a.click();a.remove()})()","userGesture":true}
+wait 0.9
+cra://debug?permissionCard=Allow&label=multiple
+expect-log Download finished from a http: address
+cra://debug?downloadState=recovery&hosts=1
+cra://debug?libraryDownloads=recovery
+relaunch
+wait 3
+cra://debug?downloadState=restarted&hosts=1
+cra://debug?libraryDownloads=restarted
+reject-log fault:

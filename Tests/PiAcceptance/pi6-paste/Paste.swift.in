@@ -1,0 +1,203 @@
+import Foundation
+import CraCore
+
+// Foundation-only command test. None of the following classes link to AppKit services.
+final class NSPasteboard {
+    typealias Name=String
+    enum Kind {case string}
+    static var general:NSPasteboard {fatalError("General pasteboard requested")}
+    var contents:String?
+    var reads=0
+    init(name:String){precondition(name=="isolated")}
+    func clearContents(){contents=nil}
+    func string(forType:Kind)->String? {reads+=1; return contents}
+}
+class NSView:NSObject {var text=""}
+@objc(RenderWidgetHostViewCocoa) final class PageField:NSView { @objc dynamic var textInputType=0 }
+final class NSText:NSView { @objc func paste(_ sender:Any?) {fatalError()} }
+final class NSWindow {var firstResponder:NSView?}
+enum NSApp {
+    static var keyWindow:NSWindow?
+    static func sendAction(_ selector:Selector,to:Any?,from:Any?){
+        precondition(selector == #selector(NSText.paste(_:)))
+        keyWindow?.firstResponder?.text += AppDelegate.pasteboard.contents ?? ""
+    }
+}
+enum NSSound {static var count=0;static func beep(){count+=1}}
+enum CraLog {static func note(_ s:String){}}
+final class AppDelegate {
+    private var pasteAndGoPastes=0
+    @PASTEBOARD@
+    @HANDLER@
+    @FIELD@
+    @PAGE@
+    func perform(_ id:String, main:MainWindowController){
+        switch id {
+        @CASE@
+        default:fatalError()
+        }
+    }
+}
+struct WindowSession {let id:UUID; var focusedSpaceID:UUID?}
+enum AppPaths {static let chromiumCache=URL(fileURLWithPath:ProcessInfo.processInfo.environment["HOME"]!).appendingPathComponent("Synthetic")}
+final class Store {
+    var windows:[WindowSession]=[], profiles:[BrowserProfile]=[], spaceOrder:[UUID]=[], tabContainers:[TabContainer]=[]
+    var activeWindowID=UUID(), lastNormalWindowID:UUID?
+    var spaces:[UUID:Space]=[:],items:[UUID:SidebarItem]=[:],selected:[UUID:UUID]=[:]
+    var history:[String:HistoryEntry]=[:],historyVersion=1
+    var typedHostsKept:(version:Int,profile:UUID?,hosts:Set<String>)?
+    var settings:Store{self}
+    var prefs:Store{self}
+    var clock:Store{self}
+    var now:Date{Date(timeIntervalSince1970:0)}
+    var newTabsAtTop=true,tabContainersEnabled=true,tabContainersChanged=false
+    var customSearchEngines:[CustomSearchEngine]=[]
+    var searchEngine="fixture"
+    var shownInWindow:[UUID:[UUID:Date]]=[:]
+    var focusedSpaceID:UUID{focusedSpaceID(window:nil)}
+    func focusedSpace(window id:UUID?)->Space{spaces[focusedSpaceID(window:id)]!}
+    func space(_ sid:UUID)->Space?{spaces[sid]}
+    func selectedTabID(in:UUID,window:UUID?)->UUID?{selected[window ?? activeWindowID]}
+    func selectTab(_ tab:UUID,window:UUID?){selected[window ?? activeWindowID]=tab}
+    func isIncognito(space:UUID)->Bool{false}
+    func liveFolder(containing:UUID)->UUID?{nil}
+    func touch(){}
+    func pageLeftIncognito(_ window:UUID){fatalError()}
+    @HISTORY@
+    @ISADDRESS@
+    @ACTIVE@
+    @WINDOW@
+    @SPACE@
+    @PROFILE@
+    @PROFILE_PATH@
+    @PROFILE_DIR@
+    @FIND@
+    @CONTAINER@
+    @GET_CONTAINER@
+    @discardableResult
+    @CREATE@
+}
+final class SearchEngines {
+    static let shared=SearchEngines()
+    var engines:[String:ChromiumSearchEngine]=[:]
+    func keywords(profilePath:String?)->[ChromiumSearchEngine]{
+        [ChromiumSearchEngine(name:"Research",keyword:"research",url:"https://research.invalid/search?q={searchTerms}")]
+    }
+    func cachedKeywords(profilePath:String?, refresh:()->Void)->[ChromiumSearchEngine]{[]}
+    func spaceTriggers(profilePath:String?)->Bool{false}
+    func defaultEngine(profilePath:String?,legacy:String)->ChromiumSearchEngine{engines[profilePath ?? "Default"]!}
+    func withKagiSession(_ e:ChromiumSearchEngine,profilePath:String?)->ChromiumSearchEngine{e}
+}
+final class SuggestionEngine {
+    let store:Store
+    @ENGINECACHE@
+    var enginesRead:(default:ChromiumSearchEngine,keywords:[ChromiumSearchEngine])?
+    var inBarSession=false, onEnginesRefresh:(()->Void)?
+    var engine:SuggestionEngine{self}
+    init(_ store:Store){self.store=store}
+    @ENGINES@
+    @SEARCH@
+    @ADDRESS@
+}
+final class SidebarActions {var openTyped:(String)->Void={_ in}}
+final class MainWindowController {
+    let windowID=UUID(), window=NSWindow(),sidebarActions=SidebarActions()
+    var currentBrowser:MainWindowController?
+    var hostWindow:NSWindow{window}
+    let commandBar:SuggestionEngine
+    var store:Store{commandBar.store}
+    @FOCUSED@
+    @TYPING@
+    @CHECK@
+    init(_ e:SuggestionEngine, _ name:String, profile:BrowserProfile?) {
+        commandBar=e
+        let sid=UUID(), container=TabContainer(name:name,color:.blue,profileID:profile?.id)
+        var s=Space(id:sid,title:name,emoji:"π",theme:SpaceTheme(colors:["#abcdef"],intensity:1,noise:0,appearance:"light"),favoritesContainerID:UUID(),pinnedContainerID:UUID(),todayContainerID:UUID(),createdAt:store.now,profileID:profile?.id)
+        s.defaultContainerID=container.id
+        store.tabContainers.append(container)
+        store.spaces[sid]=s
+        store.spaceOrder.append(sid)
+        store.windows.append(WindowSession(id:windowID,focusedSpaceID:sid))
+        store.items[s.todayContainerID] = .container(.today(spaceID:sid),id:s.todayContainerID)
+        let key=store.profilePath(space:sid) ?? "Default"
+        if SearchEngines.shared.engines[key]==nil {
+            SearchEngines.shared.engines[key]=ChromiumSearchEngine(name:name,keyword:name,url:"https://\(name).invalid/search?q={searchTerms}")
+        }
+        @OPEN@
+    }
+}
+@main struct Probe {
+    @MainActor static func main() {
+        let baseline=CommandLine.arguments.contains("--baseline")
+        let app=AppDelegate(), store=Store(), clip=AppDelegate.pasteboard
+        let engine=SuggestionEngine(store)
+        let workProfile=BrowserProfile(id:UUID(),name:"Work")
+        store.profiles=[workProfile]
+        let home=MainWindowController(engine,"home",profile:nil)
+        let work=MainWindowController(engine,"work",profile:workProfile)
+        var intranet=HistoryEntry(url:"https://go/docs",title:"Internal",lastVisit:store.now,visitCount:2)
+        intranet.typedCount=2
+        intranet.profiles=[workProfile.id.uuidString]
+        store.history[intranet.url]=intranet
+        func paste(_ s:String?,in target:MainWindowController) {
+            NSApp.keyWindow=target.window
+            store.activeWindowID=target.windowID
+            let n=clip.reads
+            clip.contents=s
+            app.perform("pasteAndGo",main:target)
+            precondition(clip.reads==n+1)
+        }
+        var mismatches=0
+        func open(_ input:String,in target:MainWindowController,expectedHost:String,query:String?=nil) {
+            let other=target===home ? work:home
+            let previous=store.selected[other.windowID]
+            let count=store.items.count
+            let space=store.spaces[target.focusedSpaceID]!
+            paste(input,in:target)
+            precondition(store.items.count==count+1 && store.selected[other.windowID]==previous)
+            let id=store.selected[target.windowID]!
+            precondition(store.items[space.todayContainerID]?.children.first==id)
+            let tab=store.items[id]!.tab!
+            precondition(tab.containerID==space.defaultContainerID)
+            precondition(store.container(tab.containerID)?.profileID==space.profileID)
+            let url=URLComponents(string:tab.url)!
+            if url.host != expectedHost {mismatches+=1}
+            if let query {
+                let text=url.queryItems?.first?.value?.replacingOccurrences(of:"+",with:" ")
+                precondition(text==query)
+            }
+            print("profile=\(space.title) requested=\(expectedHost) actual=\(url.host ?? "-")")
+        }
+        open("  https://pi.invalid/one  ",in:home,expectedHost:"pi.invalid")
+        open("https://work-page.invalid/two",in:work,expectedHost:"work-page.invalid")
+        open("hello\nπ & 2",in:home,expectedHost:"home.invalid",query:"hello π & 2")
+        open("hello\nπ & 2",in:work,expectedHost:"work.invalid",query:"hello π & 2")
+        open("go/docs",in:work,expectedHost:"go")
+        open("go/docs",in:home,expectedHost:"home.invalid",query:"go/docs")
+        open("work query",in:work,expectedHost:"work.invalid",query:"work query")
+        // Change just the profile on an existing space, then switch into another
+        // space in the same profile that overrides the search engine.
+        let sid=work.focusedSpaceID
+        store.spaces[sid]?.profileID=nil
+        let replacement=store.spaces[home.focusedSpaceID]?.defaultContainerID
+        store.spaces[sid]?.defaultContainerID=replacement
+        open("after profile change",in:work,expectedHost:"home.invalid",query:"after profile change")
+        let research=MainWindowController(engine,"reading",profile:nil)
+        store.spaces[research.focusedSpaceID]?.searchEngine="research"
+        open("custom engine",in:research,expectedHost:"research.invalid",query:"custom engine")
+        open("return to home",in:home,expectedHost:"home.invalid",query:"return to home")
+        let before=store.items.count
+        for field in [NSText() as NSView,PageField() as NSView] {
+            (field as? PageField)?.textInputType=1
+            work.window.firstResponder=field
+            paste("one\nπ",in:work)
+            precondition(field.text=="one\nπ")
+        }
+        work.window.firstResponder=nil
+        for empty in [nil, "   ", String(repeating:"π",count:2049)] {paste(empty,in:work)}
+        precondition(NSSound.count==3 && store.items.count==before)
+        print("PASS profile routing, default containers, history scope, field handling, nil/blank/oversized handling. Engine mismatches:",mismatches)
+        ToastProbe.check()
+        if mismatches != (baseline ? 3:0) { print("FAIL search engine isolation"); exit(1) }
+    }
+}

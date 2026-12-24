@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-r9cDjcGKGpPs3fiyT9t9bQjBhpCfTUoV40JjKIaUWZY='; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; connect-src 'none'; object-src 'none'">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="x-dns-prefetch-control" content="off">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pi • Space Reader</title>
+<style id="shared">
+:root{color-scheme:light;--ink:#172e2b;--muted:#546963;--line:#dbe4df;--paper:#fff;--back:#f2f5f2;--green:#006451;--wash:#e3f2ea;--warn:#915009;--gold:#fff1d7}
+*{box-sizing:border-box}body{margin:0;color:var(--ink);background:var(--back);font:15px/1.48 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}main{max-width:1120px;padding:24px 32px 64px;margin:auto}header,.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header{padding-bottom:22px;border-bottom:1px solid var(--line);font-size:17px;font-weight:650}.mark{font:italic 600 30px Georgia,serif;background:var(--ink);color:var(--paper);width:38px;text-align:center;border-radius:12px;line-height:38px;height:38px;padding-right:2px}.right{margin-left:auto}h1,h2,h3,p{margin:0}h1{font:500 clamp(36px,5vw,62px)/1.07 Georgia,serif;letter-spacing:-.043em}h2{font-size:22px;letter-spacing:-.03em}h3,.over{font-size:11px;text-transform:uppercase;letter-spacing:.13em;font-weight:700;color:var(--muted)}small,.sub{color:var(--muted);font-size:13px;font-weight:400}.panel{padding:22px;border-radius:20px;background:var(--paper);border:1px solid var(--line);min-width:0}.space{margin-top:22px;border-top:5px solid var(--tint,var(--green))}.group{margin-top:22px}.folder,.pair{background:var(--back);padding:12px 14px;border:1px solid var(--line);border-radius:14px;margin:9px 0}.pair{background:var(--wash)}.panes{display:grid;grid-template-columns:repeat(var(--n,2),minmax(0,1fr));gap:7px}.panes>.tab{background:var(--paper);border-radius:10px;padding:12px;border:0;margin:8px 0 0}.tab{padding:11px 2px;min-width:0;border-bottom:1px solid var(--line)}.tab:last-child{border-bottom:0}.url{font-size:12px;color:var(--muted);display:block;direction:ltr;unicode-bidi:isolate;margin-top:3px}a{color:var(--green);text-decoration:none;display:block}a:hover{text-decoration:underline}bdi,.url,.tab,h2,summary{overflow-wrap:anywhere;word-break:break-word}summary{cursor:pointer}bdi{font-weight:600}a:focus-visible,button:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid #489bcc;outline-offset:3px}
+@media(max-width:720px){main{padding:16px}.panel{padding:16px}.panes{grid-template-columns:1fr}.folder,.pair{padding:10px}.mark{width:34px;height:34px;line-height:34px}}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--ink:#ecf6f1;--muted:#abbeb7;--line:#35443f;--paper:#192622;--back:#101b18;--green:#8de3c3;--wash:#243e35;--warn:#ffca76;--gold:#46341d}}
+</style>
+<style>
+[hidden]{display:none!important}button,input{font:inherit}button{background:var(--paper);color:var(--ink);border:1px solid var(--line);font-size:14px;font-weight:560;padding:10px 16px;border-radius:11px;cursor:pointer}button:not(:disabled):hover{box-shadow:0 2px 6px #0001;border-color:var(--green)}button.primary{color:var(--paper);background:var(--green);border-color:transparent}button:disabled{opacity:.5;cursor:default}input[type=checkbox]{width:17px;height:17px;accent-color:var(--green);margin:2px 0;flex-shrink:0}label{cursor:pointer;display:flex;align-items:flex-start;gap:9px;min-width:0}label span{min-width:0}#intro{display:grid;grid-template-columns:1fr .95fr;gap:7%;align-items:center;padding:clamp(54px,11vh,134px) 2% 72px}#intro p{max-width:420px;color:var(--muted);font-size:17px;line-height:1.55;margin-top:20px}#drop{position:relative;text-align:center;padding:48px 24px;box-shadow:0 18px 40px -24px #29463d42;border:1.5px dashed #88a69a}#drop.hover{background:var(--wash)}.glyph{width:88px;margin:0 auto 18px;display:block;color:var(--green)}#drop button{margin:20px auto 10px;padding:12px 24px}.pill,.flag{font-size:12px;font-weight:600;background:var(--wash);color:var(--green);padding:5px 10px;border-radius:12px}.flag{color:var(--warn);background:var(--gold);display:inline-block;margin:4px 0}.controls{margin-top:22px;gap:8px}.work{display:grid;grid-template-columns:minmax(0,1fr) 286px;gap:20px;align-items:start}.side{position:sticky;top:15px;margin-top:22px}.side>*+*{margin-top:14px}.side button{width:100%}.side hr{border:0;border-top:1px solid var(--line)}.side p{font-size:13px;color:var(--muted)}.mini{font-size:12px;padding:5px 9px}.note{margin:7px 0 0 26px}.warning{color:var(--warn)}.title{flex:1}.title input{min-width:0}.count{font-size:26px;font-weight:600;letter-spacing:-.045em}.tools{margin:24px 0}.tools button{background:transparent}.line{height:1px;background:var(--line);margin:18px 0}.review{max-height:48vh;overflow:auto;padding-right:6px}.review .panel{border-radius:12px}dialog{border:none;background:var(--paper);color:var(--ink);width:min(720px,94vw);padding:22px;border-radius:22px}dialog::backdrop{background:#0d211d88}dialog p{margin:10px 0}.editor .pair .panes{grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr))}.editor .vertical .panes{grid-template-columns:1fr}.editor .folder .folder{padding-right:5px}.editor .folder{border-right:none}#error{margin:16px 0}.editor .off bdi{color:var(--muted);font-weight:400}#list{min-width:0}#choose{display:none}#sample{margin-top:20px}.url{white-space:pre-wrap}#help{padding-top:20px;border-top:1px solid var(--line)}#help p{max-width:760px;margin-top:10px}.none{margin:28px 0}.side label{font-size:14px}
+@media(max-width:840px){#intro,.work{grid-template-columns:1fr;gap:24px}#intro{padding:38px 0}.side{position:static;grid-row:1}.side>*+*{margin-top:8px}.controls{margin-top:12px}.work .space:first-child{margin-top:0}}
+</style></head>
+<body><main>
+<header><span class="mark" aria-hidden="true">π</span> Space Reader <span class="pill right">● &nbsp; Offline</span><button hidden id="reset">Close file</button></header>
+<input type="file" id="choose" accept=".json,application/json">
+<div role="alert" id="error" class="warning" hidden></div>
+<section id="intro">
+<div><div class="over" style="margin-bottom:16px">Pi Spaces &nbsp; / &nbsp; Share a copy</div><h1>Keep the tabs<br>worth sharing.</h1><p>Open a Pi export, choose what stays and check each address. Save a page anyone can read or a copy they can import into Pi.</p><button id="sample">Explore an example →</button></div>
+<div class="panel" id="drop">
+<svg class="glyph" viewBox="0 0 92 76" fill="none" stroke="currentColor" stroke-width="2.3" aria-hidden="true"><rect x="19" y="12" width="57" height="51" rx="8" fill="var(--wash)" transform="rotate(-13 19 12)"/><rect x="9" y="20" width="70" height="50" rx="9" fill="var(--paper)"/><path d="M25 21v48M35 32h20m-20 8h32m-32 8h32m-32 8h15"/><circle cx="17" cy="30" r="2" fill="currentColor"/></svg>
+<h2>Drop a Pi Spaces file</h2><div class="sub">Pi Spaces.json &nbsp;·&nbsp; Up to 100 MB</div>
+<button class="primary" id="pick">Choose a file…</button><div class="sub">Your original file stays untouched.</div></div>
+</section>
+<div id="help"><details><summary>Where do I get this file?</summary><p>In Pi, choose Export Pi Spaces. Open the saved JSON here. This reader works offline without an account. It reads only the file you choose and keeps it in memory until you close it. No links are opened during review.</p></details></div>
+<section hidden id="editor" class="editor">
+<div class="row controls"><h2 id="heading" class="title">Choose what to share</h2><button id="safe">Select unflagged tabs</button><button id="clear">Deselect all</button></div>
+<div class="work"><div id="list"></div>
+<aside class="side panel"><div class="over">In your copy</div><div class="count" id="totals" aria-live="polite"></div><p id="issues"></p>
+<label><input type="checkbox" id="flagged">Show flagged addresses only</label><hr>
+<label><input type="checkbox" id="titles" checked>Use domains as tab titles</label>
+<label><input type="checkbox" id="names">Replace Space and folder names</label>
+<p>Profiles and URL fragments are removed. Queries stay out unless you include one. Check names and paths for personal details.</p>
+<button class="primary" id="html">Review HTML page</button><button id="json">Review Pi JSON</button>
+<p id="redaction"></p></aside></div>
+</section>
+<dialog id="dialog" aria-labelledby="modalHeading"><h2 id="modalHeading">Review your copy</h2><p id="explain" class="sub"></p>
+<div id="review" class="review"></div>
+<div class="row controls"><button id="cancel">Back to editing</button><button id="save" class="right primary">Save copy</button></div></dialog>
+</main>
+<script>
+'use strict';
+const categories = {favorites:'Favorites',pinned:'Pinned',today:'Today'};
+const keys = Object.keys(categories);
+const escapeHTML = value => String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const clean = value => typeof value==='string' ? value.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g,' ').trim() : '';
+const countLabel = (n,label) => n+' '+label+(n===1?'':'s');
+function inspect(raw) {
+  const blocked = {blocked:true, reason:'Unsupported or credential-bearing address',base:'',query:'',host:''};
+  if(typeof raw!=='string'||raw.length>=65536||!/^https?:\/\/[^/]/i.test(raw)||/[\\\s\u0000-\u001f]/.test(raw)) return blocked;
+  let u; try {u=new URL(raw)} catch {return blocked}
+  if(!u.hostname||u.username||u.password||u.href.length>=65536||raw.split('/')[2].includes('@')) return blocked;
+  const host=u.hostname.replace(/\.$/,''), query=u.search, fragment=!!u.hash;
+  u.search='';u.hash='';
+  const why=[];
+  if(!host.includes('.')||/^[\d.]+$|\.(local|internal|corp|localhost|lan|home|localdomain)$/.test(host))why.push('Private host or IP address');
+  if(u.protocol==='http:')why.push('Unencrypted HTTP');
+  let path=u.pathname;try{path=decodeURIComponent(path)}catch{why.push('Unusual encoding')}
+  if(/@|[a-z0-9_-]{22}|\b(token|auth|invite|reset|session|oauth|secret|account|private|login|password|key|verify|admin)\b/i.test(path))why.push('Check the path');
+  const caution=why.length>0;
+  if(query)why.push('Query removed');
+  if(fragment)why.push('Fragment removed');
+  return {host:u.hostname,base:u.href,query,reason:why.join(' · '),caution,blocked:false};
+}
+function parseFile(raw) {
+  const fail=()=>{throw Error('Choose a valid version 1 Pi Spaces JSON file.')};
+  if(raw?.piSpaceFormat!==1||!Array.isArray(raw.entries)||!raw.entries.length||raw.entries.length>2048)fail();
+  let total=0;
+  const nodes=[],leaves=[];
+  function make(label,kind,children,extra={}) {
+    const item={id:nodes.length,label,kind,children,...extra};
+    nodes.push(item);if(kind==='tab')leaves.push(item);
+    return item;
+  }
+  function read(list,depth) {
+    if(!Array.isArray(list)||depth>32)fail();
+    return list.map(n=>{
+      if(!n||++total>100000||!Array.isArray(n.children))fail();
+      const title=clean(n.title)||clean(n.page);
+      if(n.link!=null) {
+        if(n.children.length||n.orientation!=null)fail();
+        const address=inspect(n.link);
+        return make(title||address.host||'Unavailable tab','tab',[],{...address,selected:!address.blocked&&!address.caution,keepQuery:false});
+      }
+      const children=read(n.children,depth+1);
+      const split=['vertical','horizontal'].includes(n.orientation)&&children.length>=2&&children.length<=4&&children.every(t=>t.kind==='tab');
+      return make(title||(split?'Split view':'Folder'),split?'split':'folder',children,
+        {orientation:n.orientation,focus:n.focus,weights:n.weights});
+    });
+  }
+  const spaces=raw.entries.map(entry=>{
+    if(!entry||typeof entry.title!=='string')fail();
+    const groups=keys.map(k=>make(categories[k],k,read(entry[k],0))).filter(g=>g.children.length);
+    const theme=entry.theme||{};
+    const colors=(Array.isArray(theme.colors)?theme.colors:[]).filter(s=>typeof s==='string'&&/^#[a-fA-F0-9]{6}$/.test(s)).slice(0,16);
+    const unit=(val,fallback)=>typeof val==='number'&&val>=0&&val<=1?val:fallback;
+    return make(clean(entry.title)||'Space','space',groups,{emoji:clean(entry.emoji).slice(0,24),theme:{
+      colors:colors.length?colors:['#529987'],intensity:unit(theme.intensity,.5),noise:unit(theme.noise,0),
+      appearance:['light','dark'].includes(theme.appearance)?theme.appearance:'auto'}});
+  });
+  return {spaces,nodes,leaves};
+}
+function select(item,on) {
+  if(item.kind==='tab'){item.selected=on&&!item.blocked; if(!on)item.keepQuery=false}
+  else item.children.forEach(c=>select(c,on));
+}
+function selectedCopy(model,hideTitles,hideNames) {
+  let folderCount=0;
+  function convert(item) {
+    if(item.kind==='tab') {
+      if(!item.selected||item.blocked)return null;
+      return {page:hideTitles?item.host:item.label,link:item.base+(item.keepQuery?item.query:''),children:[]};
+    }
+    const kept=item.children.filter(c=>c.kind!=='tab'||c.selected&&!c.blocked);
+    const children=kept.map(convert).filter(Boolean);
+    if(!children.length)return null;
+    if(item.kind==='split'&&children.length===1)return children[0];
+    const out={page:'',title:hideNames?(item.kind==='split'?'Split view':'Folder '+ ++folderCount):item.label,children};
+    if(item.kind==='split') {
+      out.orientation=item.orientation;
+      out.weights=kept.map(c=>{const w=item.weights?.[item.children.indexOf(c)];return typeof w==='number'&&w>0&&w<=1?w:null});
+      out.focus=Math.max(0,kept.indexOf(item.children[item.focus]));
+    }
+    return out;
+  }
+  const entries=[];
+  for(const s of model.spaces) {
+    const e={title:hideNames?'Space '+(entries.length+1):s.label,emoji:hideNames?'':s.emoji,theme:s.theme,favorites:[],pinned:[],today:[]};
+    for(const g of s.children)e[g.kind]=g.children.map(convert).filter(Boolean);
+    if(keys.some(k=>e[k].length))entries.push(e);
+  }
+  return {piSpaceFormat:1,entries,omitted:0};
+}
+function readerBody(copy,clickable=false) {
+  function item(n) {
+    if(n.link) {
+      const label='<bdi>'+escapeHTML(n.page)+'</bdi><span class="url">'+escapeHTML(n.link)+'</span>';
+      return '<div class="tab">'+(clickable?'<a rel="noopener noreferrer nofollow" target="_blank" referrerpolicy="no-referrer" href="'+escapeHTML(n.link)+'">'+label+'</a>':label)+'</div>';
+    }
+    const inner=n.children.map(item).join('');
+    if(n.orientation)return '<div class="pair"><bdi>'+escapeHTML(n.title)+'</bdi> <small> · Split view</small><div class="panes" style="--n:'+(n.orientation==='vertical'?1:n.children.length)+'">'+inner+'</div></div>';
+    return '<details class="folder" open><summary><bdi>'+escapeHTML(n.title)+'</bdi></summary>'+inner+'</details>';
+  }
+  return copy.entries.map(e=>'<section class="panel space" style="--tint:'+e.theme.colors[0]+'"><h2><bdi>'+escapeHTML((e.emoji+' '+e.title).trim())+'</bdi></h2>'+
+    keys.map(k=>e[k].length?'<div class="group"><h3>'+categories[k]+'</h3>'+e[k].map(item).join('')+'</div>':'').join('')+'</section>').join('');
+}
+function recipient(copy,css) {
+  return '<!doctype html><html lang="en"><head><meta charset="utf-8">'+
+    '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'none\'; style-src \'unsafe-inline\'; connect-src \'none\'; base-uri \'none\'; form-action \'none\'; object-src \'none\'">'+
+    '<meta http-equiv="x-dns-prefetch-control" content="off"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1">'+
+    '<title>Shared Pi Spaces</title><style>'+css+'</style></head><body><main><header><span class="mark">π</span>Shared Spaces <small class="right">Links open in a new tab</small></header>'+
+    readerBody(copy,true)+'</main></body></html>';
+}
+// Application controls. The original JSON never reaches a download.
+const $=id=>document.getElementById(id);
+let model, pending, sequence=0;
+function summarize(n) {
+  if(n.kind==='tab') {
+    n.total=n.blocked?0:1;n.picked=Number(n.selected);n.flags=Number(!!n.reason);
+  } else {
+    n.total=n.picked=n.flags=0;
+    for(const c of n.children){summarize(c);n.total+=c.total;n.picked+=c.picked;n.flags+=c.flags}
+  }
+}
+function checkbox(n) {
+  return '<input type="checkbox" data-node="'+n.id+'" '+(n.total?'':'disabled')+' '+(n.total&&n.picked===n.total?'checked':'')+'>';
+}
+function draw(n) {
+  if($('flagged').checked&&!n.flags)return '';
+  const label='<bdi>'+escapeHTML(n.label)+'</bdi>';
+  if(n.kind==='tab') {
+    const query=n.query?'<details class="note"><summary class="sub">Review query</summary><span class="url">'+escapeHTML(n.query)+'</span>'+
+      '<label class="warning"><input type="checkbox" data-query="'+n.id+'" '+(n.keepQuery?'checked':'')+' '+(n.selected?'':'disabled')+'>Include this query in the copy</label></details>':'';
+    return '<div class="tab '+(n.selected?'':'off')+'"><label>'+checkbox(n)+'<span>'+label+
+      '<span class="url">'+escapeHTML(n.base)+'</span>'+(n.reason?'<span class="flag">'+escapeHTML(n.keepQuery?n.reason.replace('Query removed','Query included'):n.reason)+'</span>':'')+'</span></label>'+query+'</div>';
+  }
+  const split=n.kind==='split', space=n.kind==='space', group=keys.includes(n.kind);
+  const css=space?'panel space':group?'group':split?'pair '+n.orientation:'folder';
+  return '<div class="'+css+'" '+(space?'style="--tint:'+n.theme.colors[0]+'"':'')+'><div class="row"><label class="title">'+checkbox(n)+
+    (space?'<h2>'+escapeHTML(n.emoji)+' '+label+'</h2>':group?'<h3>'+label+'</h3>':label)+
+    '</label><small>'+(split?(n.orientation==='horizontal'?'Side by side':'Stacked')+' · ':'')+'<span id="c'+n.id+'">'+n.picked+'</span> / '+n.total+'</small></div>'+
+    '<div'+(split?' class="panes"':'')+'>'+n.children.map(draw).join('')+'</div></div>';
+}
+function refresh(redraw=true) {
+  model.spaces.forEach(summarize);
+  if(redraw)$('list').innerHTML=model.spaces.map(draw).join('')||'<p class="none">No flagged addresses.</p>';
+  for(const input of $('list').querySelectorAll('[data-node]')) {
+    const n=model.nodes[input.dataset.node];
+    input.checked=n.total>0&&n.picked===n.total;
+    input.indeterminate=n.picked>0&&n.picked<n.total;
+    if(n.kind==='tab'){
+      const row=input.closest('.tab');
+      row.classList.toggle('off',!n.selected);
+      const q=row.querySelector('[data-query]');
+      if(q){q.disabled=!n.selected;q.checked=n.keepQuery;row.querySelector('.flag').textContent=n.keepQuery?n.reason.replace('Query removed','Query included'):n.reason}
+    }else $('c'+n.id).textContent=n.picked;
+  }
+  const count=model.leaves.filter(n=>n.selected).length;
+  $('totals').textContent=countLabel(model.spaces.filter(s=>s.picked).length,'Space')+' · '+countLabel(count,'tab');
+  const flagged=model.leaves.filter(n=>n.reason).length;
+  $('issues').textContent=flagged+' flagged · '+model.leaves.filter(n=>n.blocked).length+' blocked · '+model.leaves.filter(n=>n.keepQuery).length+' queries included';
+  $('redaction').textContent='Group controls affect hidden tabs too. Empty groups are omitted. A split with one remaining pane becomes a tab.';
+  $('html').disabled=$('json').disabled=!count;
+}
+function load(data,sample=false) {
+  model=parseFile(data);
+  $('error').hidden=true;$('intro').hidden=$('help').hidden=true;
+  $('reset').hidden=$('editor').hidden=false;
+  $('flagged').checked=$('names').checked=false;$('titles').checked=true;
+  $('heading').textContent=sample?'Example Spaces':'Choose what to share';
+  refresh();
+}
+async function openFile(file) {
+  if(!file)return;
+  const current=++sequence;
+  try {
+    if(!file.size||file.size>100*1024*1024)throw Error('Choose a nonempty file up to 100 MB.');
+    const data=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer()));
+    if(current===sequence)load(data);
+  }catch(e){if(current===sequence){$('error').hidden=false;$('error').textContent='Cannot read that file. Choose a version 1 Pi Spaces JSON export up to 100 MB.'}}
+}
+$('pick').onclick=()=>$('choose').click();
+$('choose').onchange=e=>{openFile(e.target.files[0]);e.target.value=''};
+for(const event of ['dragover','drop'])document.addEventListener(event,e=>e.preventDefault());
+$('drop').ondragover=()=>$('drop').classList.add('hover');
+$('drop').ondragleave=()=>$('drop').classList.remove('hover');
+$('drop').ondrop=e=>{$('drop').ondragleave();openFile(e.dataTransfer.files[0])};
+$('reset').onclick=()=>{
+  sequence++;model=pending=null;$('list').replaceChildren();$('review').replaceChildren();
+  $('intro').hidden=$('help').hidden=false;$('editor').hidden=$('reset').hidden=true;
+  $('pick').focus();
+};
+$('sample').onclick=()=>{
+  sequence++;
+  const tab=(page,path)=>({page,link:'https://example.org/'+path,children:[]});
+  load({piSpaceFormat:1,entries:[{title:'City guide',emoji:'🚋',favorites:[tab('Rail map','map')],
+    pinned:[{title:'Weekend',children:[{title:'Itinerary',orientation:'horizontal',children:[tab('Museums','art'),tab('Gardens','green')]}]}],
+    today:[tab('Train times','departures?day=friday'),tab('Guest invitation','invite/guest#demo')]}]},true);
+};
+$('flagged').onchange=()=>refresh();
+$('clear').onclick=()=>{model.spaces.forEach(s=>select(s,false));refresh(false)};
+$('safe').onclick=()=>{model.leaves.forEach(n=>select(n,!n.reason));refresh(false)};
+$('list').onchange=e=>{
+  const t=e.target;
+  if(t.dataset.node!==undefined)select(model.nodes[t.dataset.node],t.checked);
+  else if(t.dataset.query!==undefined)model.nodes[t.dataset.query].keepQuery=t.checked;
+  refresh(false);
+};
+function preview(format) {
+  const copy=selectedCopy(model,$('titles').checked,$('names').checked);
+  if(!copy.entries.length)return;
+  const html=format==='html';
+  const content=html?recipient(copy,$('shared').textContent):JSON.stringify(copy,null,2);
+  if(new Blob([content]).size>100*1024*1024){$('error').hidden=false;$('error').textContent='Select fewer tabs to keep the copy under 100 MB.';window.scrollTo(0,0);return}
+  pending={content,format};
+  $('modalHeading').textContent=html?'Review the shared page':'Review the Pi import';
+  const flagged=model.leaves.filter(n=>n.selected&&(n.caution||n.keepQuery)).length;
+  $('explain').textContent=(flagged?flagged+' '+(flagged===1?'address':'addresses')+' may contain sensitive details. ':'')+
+    'These are the exact titles and addresses in your copy. '+(html?'The saved page has clickable links and no scripts.':'The JSON also includes theme colors and split settings.');
+  $('review').innerHTML=readerBody(copy);
+  $('save').textContent=html?'Save HTML page':'Save Pi JSON';
+  $('dialog').showModal();$('review').scrollTop=0;
+}
+$('html').onclick=()=>preview('html');$('json').onclick=()=>preview('json');
+$('cancel').onclick=()=>$('dialog').close();
+$('dialog').onclose=()=>{pending=null;$('review').replaceChildren()};
+$('save').onclick=()=>{
+  if(!pending)return;
+  const {content,format}=pending;
+  const file=URL.createObjectURL(new Blob([content],{type:format==='html'?'text/html;charset=utf-8':'application/json'}));
+  const link=document.createElement('a');link.href=file;link.download='Shared Pi Spaces.'+format;
+  document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(file),60000);
+  $('dialog').close();
+};
+</script></body></html>

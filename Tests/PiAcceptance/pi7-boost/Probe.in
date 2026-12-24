@@ -1,0 +1,120 @@
+import Foundation
+import CraCore
+
+class CraBrowser {
+    var isIncognito=false, profilePath:String?
+    var currentURL="https://fixture.invalid/start"
+    var scripts=[String](), adoptions=[String](), styles=[String]()
+    var tint:String?, size:Double?
+    func executeJavaScript(_ value:String){scripts.append(value)}
+    func setBoostTint(_ value:String?){tint=value}
+}
+final class WebKitBrowser:CraBrowser{}
+enum BrowserManager {
+    static var boostFor:((String,Bool)->(css:String,js:String,tint:String?)?)?
+    static var boostSizeFor:((String)->Double?)?
+    static func jsonString(_ s:String)->String{String(data:try! JSONEncoder().encode(s),encoding:.utf8)!}
+}
+@MainActor final class SidebarStore {
+    struct Container{let profileID:UUID?}
+    var tabContainers=[Container(profileID:Check.named)]
+    var settings:SidebarStore{self}
+    var boostsEnabled=true
+    func containerPath(_ c:Container)->String{"fixture-container"}
+    func profile(_ id:UUID?)->UUID?{id == Check.named ? id : nil}
+    func profileID(path:String?)->UUID?{path=="fixture-profile" ? Check.named:nil}
+    @SCOPE@
+}
+@MainActor final class AppDelegate {
+    let store=SidebarStore()
+    func install(){
+        @HOOKS@
+    }
+}
+@MainActor enum NSApp {static var delegate:Any?=AppDelegate()}
+@MainActor final class PageStyle {
+    @STORAGE@
+    @SITE@
+    @APPLY@
+    @UPDATE@
+    @GUARD@
+    @ATTACH@
+    func applyCanvasFallback(_ needed:Bool,in browser:CraBrowser){}
+    func zoomSite(in browser:CraBrowser){browser.size=Self.boostSize(browser)}
+    func adoptQueued(_ css:String,as name:String,in browser:CraBrowser){
+        browser.styles.append(css)
+        Self.adopt(css,as:name,in:browser)
+    }
+    static func runPageScript(_ script:String,in browser:CraBrowser){browser.adoptions.append(script)}
+}
+@MainActor enum BoostEditorController {
+    static var shared:BoostEditorController.Type{Self.self}
+    static var editing:Model?
+}
+@MainActor final class Model {
+    var history=BoostHistory()
+    let source:BoostStore
+    let isNew:Bool
+    @MODEL@
+    @NEW@
+    @EDIT@
+    @RESET@
+    @UNDO@
+}
+@MainActor final class Tools {
+    var active:CraBrowser?
+    func current()->CraBrowser?{active}
+    @TOOLS@
+    var permitted:Bool{page() != nil}
+}
+
+// The actual recovery row, profile resolver and batch commit run with local test
+// selection state. This checks routing without presenting a window.
+@MainActor private enum PiDocumentRecovery {
+    static func canReconnect(_ id:UUID) -> Bool { false }
+    static func didReconnect(_ id:UUID) { preconditionFailure() }
+    static func saveBoard(_ source:PiDocumentArchive.Board, keepingIdentity:Bool = false) throws { preconditionFailure() }
+}
+@ROW@
+@MainActor private final class Selection {
+    let store = PiNoteStore(root:AppPaths.supportDir,profile:nil)
+    let sidebar = SidebarStore()
+    let profileID: UUID? = nil
+    var chosen = [PiDocumentRow]()
+    var selected = Set<UUID>()
+    var restored = Set<UUID>()
+    var issues = [String]()
+    var status = ""
+    var reconnect = Set<UUID>()
+    private var boostTargets: [UUID:BoostTarget] = [:]
+    @TARGETS@
+    @RESTORE@
+
+    func exercise(_ boost:Boost) throws {
+        let home = BoostStore.shared, work = BoostStore.profile(Check.named)
+        var a = boost
+        a.name = "Home import"
+        a.font = 7
+        a.brightness = 58
+        a.hue = 0.63
+        let first = PiDocumentRow(.boost(a)), second = PiDocumentRow(.boost(boost)), blocked = PiDocumentRow(.boost(boost))
+        chosen = [first,second,blocked]
+        selected = Set(chosen.map(\.id))
+        boostTargets[second.id] = BoostTarget(profileID:Check.named)
+        boostTargets[blocked.id] = BoostTarget(profileID:UUID())
+        precondition(first.detail == "Boost · fixture.invalid" && first.codeCount > 0)
+        restore()
+        precondition(restored == [first.id,second.id] && selected == [blocked.id])
+        precondition(issues.count == 1 && issues[0].contains("existing profile"))
+        let homeCopies = BuiltInBoosts.saved(home.boosts)
+        precondition(homeCopies.count == 2 && BuiltInBoosts.saved(work.boosts).count == 2)
+        let copy = homeCopies.first{$0.name == "Home import"}!
+        precondition(!copy.enabled && copy.id != a.id && copy.pendingSource?.js == a.js)
+        precondition(copy.css.isEmpty && copy.zapped.isEmpty && copy.js.isEmpty)
+        precondition(copy.hue == a.hue && copy.font == 7 && copy.brightness == 58)
+        restore()
+        precondition(BuiltInBoosts.saved(home.boosts).count == 2 && BuiltInBoosts.saved(work.boosts).count == 2)
+        home.delete(copy.id)
+    }
+}
+@MainActor func exerciseRecovery(_ boost:Boost) throws { try Selection().exercise(boost) }

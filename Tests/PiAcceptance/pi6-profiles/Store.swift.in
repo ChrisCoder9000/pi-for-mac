@@ -1,0 +1,47 @@
+import Foundation
+import CraCore
+@main @MainActor private enum Test {
+    static func main() {
+        let store = SidebarStore(clock:ManualScheduler())
+        let home = store.orderedSpaces.first!.id
+        let path = ProcessInfo.processInfo.environment["CRA_DATA_DIR"]!
+        let editing = CommandLine.arguments.last=="edit"
+        if editing {
+            let profile = store.createProfile(name:"Office")
+            let work = store.createSpace(title:"Office",emoji:"")
+            store.setProfile(profile.id,forSpace:work.id)
+            let play = store.createSpace(title:"Outings",emoji:"")
+            store.setProfile(nil,forSpace:play.id)
+            store.settings.setAutoArchive(.after(.sevenDays), profileID:nil, otherProfiles:[profile.id])
+            store.settings.setAutoArchive(.after(.thirtyDays), profileID:profile.id, otherProfiles:[])
+            store.settings.setDownloadLocation(DownloadLocation(folder:path+"/default"),profileID:nil)
+            store.settings.setDownloadLocation(DownloadLocation(folder:path+"/office"),profileID:profile.id)
+            store.setFavoritesShared(true)
+            precondition(store.space(play.id)!.favoritesContainerID == store.space(home)!.favoritesContainerID)
+
+            let primary = store.createTab(url:"https://default.invalid/",in:home,select:false)
+            let office = store.createTab(url:"https://office.invalid/",in:work.id,select:false)
+            store.addToFavorites(primary.id,in:home)
+            store.addToFavorites(office.id,in:work.id)
+            precondition(store.favoriteTabs(in:store.space(play.id)!).contains{$0.id==primary.id})
+            precondition(!store.favoriteTabs(in:store.space(play.id)!).contains{$0.id==office.id})
+            store.setProfile(profile.id,forSpace:play.id)
+            store.flushSaves()
+        }
+        let work = store.orderedSpaces.first(where:{$0.title=="Office"})!
+        let play = store.orderedSpaces.first(where:{$0.title=="Outings"})!
+        let personal=store.space(home)!
+        precondition(personal.profileID == nil)
+        precondition(work.profileID != nil && play.profileID == work.profileID)
+        precondition(play.favoritesContainerID == work.favoritesContainerID && play.favoritesContainerID != personal.favoritesContainerID)
+        for space in [play,work,personal] {
+            let isPersonal = space.id==personal.id
+            let links = store.favoriteTabs(in:space).compactMap{$0.tab?.url}
+            precondition(links.contains("https://default.invalid/")==isPersonal)
+            precondition(links.contains("https://office.invalid/") != isPersonal)
+            precondition(store.settings.autoArchive(profileID:space.profileID) == (isPersonal ? .after(.sevenDays) : .after(.thirtyDays)))
+            precondition(store.settings.downloadLocation(profileID:space.profileID).folder == path+(isPersonal ? "/default":"/office"))
+        }
+        print("PASS \(editing ? "live" : "restart") reassignment, profile favorite URLs and containers, archives and download folders")
+    }
+}

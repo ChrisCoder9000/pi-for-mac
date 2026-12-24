@@ -1,0 +1,210 @@
+import AppKit
+import SwiftUI
+import CraCore
+
+struct ExtensionStore { struct Entry { var extensionID: String } }
+@MainActor enum CraEngineRuntime {
+    static var writes = [String]()
+    static var isLoaded = true
+    static func folder(_ path: String?) -> String {
+        path.map { URL(fileURLWithPath:$0).lastPathComponent } ?? "Default"
+    }
+    static func file(_ path: String?) -> URL {
+        URL(fileURLWithPath:ProcessInfo.processInfo.environment["PI_DATA_DIR"]!)
+            .appendingPathComponent("engine-" + folder(path) + ".json")
+    }
+    static func loadState(ofProfile: String?) -> Int { isLoaded ? 2 : 1 }
+    static func preference(_ key: String, forProfile path:String?) -> String? {
+        guard key == SearchEngines.chosenPref else { return nil }
+        return try? String(contentsOf:file(path), encoding:.utf8)
+    }
+    static func setPreference(_ key:String, json:String, forProfile path:String?) -> Bool {
+        precondition(isLoaded && key == SearchEngines.chosenPref && !json.contains("private-marker"))
+        writes.append(folder(path))
+        try! json.write(to:file(path),atomically:true,encoding:.utf8)
+        return true
+    }
+}
+@MainActor final class SearchEngines {
+    static let shared = SearchEngines()
+    var blocked: UUID?
+    func controllingExtension(profileID: UUID?, store: SidebarStore) -> ExtensionStore.Entry? {
+        if let blocked, blocked == profileID { return .init(extensionID:"fixture") }
+        return nil
+    }
+    func keywords(profilePath:String?) -> [ChromiumSearchEngine] {
+        SearchEngine.allCases.map { ChromiumSearchEngine($0) }
+    }
+    // ENGINE
+}
+// MODEL
+
+@MainActor struct ReviewControls: View {
+    @Bindable var model: Review
+    let plan: ImportPlan
+    var store: SidebarStore { model.store }
+    // CONTROLS
+    func provider(_ folder:String) -> Binding<Bool> {
+        // PROVIDER
+    }
+    func toolbar() -> Binding<Bool> { enabled("showToolbar") }
+    var body: some View {
+        VStack(alignment:.leading, spacing:14) {
+            Text("Review import details").font(.title2.bold())
+            Section { preferences(plan) }
+        }.frame(width:610,alignment:.leading).padding(20)
+            .background(Color(nsColor:.windowBackgroundColor))
+    }
+}
+
+@MainActor struct RepairControls: View {
+    let sp: ImportedSpace
+    var body: some View {
+        VStack(alignment:.leading,spacing:10) {
+            Text("Review your import").font(.title2.bold())
+            Text(sp.title).font(.headline)
+            // STRUCTURE
+        }.frame(width:610,alignment:.leading).padding(20)
+            .background(Color(nsColor:.windowBackgroundColor))
+    }
+}
+
+@main @MainActor private enum Probe {
+    static var count = 0
+    static func check(_ condition:Bool, _ label:String) {
+        precondition(condition,label)
+        count += 1
+    }
+    static func render<V:View>(_ source:V,_ name:String) throws {
+        let path = URL(fileURLWithPath:ProcessInfo.processInfo.environment["PI_IMPORT_IMAGES"]!)
+            .appendingPathComponent(name+".png")
+        let host = NSHostingView(rootView:source.environment(\.locale,Locale(identifier:"en_US")))
+        let size = host.fittingSize
+        let box = NSRect(x:-5000,y:-5000,width:ceil(size.width),height:ceil(size.height))
+        let window = NSWindow(contentRect:box,styleMask:[.borderless],backing:.buffered,defer:false)
+        window.alphaValue=0
+        window.ignoresMouseEvents=true
+        window.isReleasedWhenClosed=false
+        window.orderBack(nil)
+        defer { window.orderOut(nil) }
+        host.frame=NSRect(origin:.zero,size:box.size)
+        window.contentView=host
+        window.setContentSize(box.size)
+        window.layoutIfNeeded()
+        RunLoop.main.run(until: Date(timeIntervalSinceNow:0.22))
+        host.layoutSubtreeIfNeeded()
+        guard let rep=host.bitmapImageRepForCachingDisplay(in:host.bounds) else { exit(13) }
+        host.cacheDisplay(in:host.bounds,to:rep)
+        let bytes = rep.representation(using:.png,properties:[:])!
+        check(bytes.count>8000 && rep.pixelsWide>=640, "empty image")
+        try bytes.write(to:path)
+        print(name,rep.pixelsWide,rep.pixelsHigh)
+    }
+    static func main() throws {
+        let app=NSApplication.shared
+        app.setActivationPolicy(.prohibited)
+        app.appearance=NSAppearance(named:.aqua)
+        app.finishLaunching()
+        let store=AppComposition(clock:ManualScheduler()).store
+        let phase=CommandLine.arguments.last!
+        if phase=="before" {
+            let profile=store.createProfile(name:"Studio")
+            store.settings.searchEngine = .google
+            store.settings.showToolbar=true
+            store.settings.toolbarShowsFullURL=false
+            store.settings.autoArchive = .sevenDays
+            store.settings.instantLinks=false
+            store.settings.fiveSecondPreviews=false
+            store.setProfile(profile.id,forSpace:store.orderedSpaces.first!.id)
+            let root=ArcImporter.userData
+            func source(_ name:String,_ engine:ChromiumSearchEngine) throws {
+                let folder=root.appendingPathComponent(name)
+                try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
+                var values=engine.templateURLData
+                values["url"]="https://example.test/private-marker?q={searchTerms}"
+                let data=try JSONSerialization.data(withJSONObject:["default_search_provider_data":["mirrored_template_url_data":values]])
+                try data.write(to:folder.appendingPathComponent("Preferences"))
+            }
+            try source("Default",ChromiumSearchEngine(.duckduckgo))
+            try source("Profile 1",ChromiumSearchEngine(.bing))
+            let plist:[String:Any]=["unknownSwitch":true,"topBarURLEnabled":false,"instantLinksEnabled":true]
+            try PropertyListSerialization.data(fromPropertyList:plist,format:.xml,options:0)
+                .write(to:ArcImporter.supportDir.appendingPathComponent("company.thebrowser.Browser.plist"))
+            store.flushSaves()
+        }
+        let profile=store.profiles.first(where: { $0.name=="Studio" })!
+        let model=Review(store)
+        model.profileNameMap["Profile 1"]="Research"
+        model.review.targets=["Default":.existing("Default"),"Profile 1":.existing(profile.directoryName)]
+        var plan=ImportPlan(source:"Fixture")
+        plan.piPreferenceAudit.inspect(ArcImporter.storedPreferences)
+        plan.settings.showToolbar=ArcImporter.showsToolbar
+        plan.settings.sidebarWidth=312
+        plan.settings.toolbarShowsFullURL=true
+        plan.settings.autoArchive = .thirtyDays
+        plan.settings.habits = ArcHabitsImport.values(in:ArcImporter.habitPreferences)
+        let controls=ReviewControls(model:model,plan:plan)
+        let old=model.existingSearch("Profile 1")
+        check(old==(phase=="restart" ? SearchEngine.bing.label : SearchEngine.google.label),"relaunch scope")
+        check(model.existingSearch("Default")==SearchEngine.google.label,"default preserved")
+        check(model.review.searchSelections.isEmpty,"no inherited grants")
+        check(!store.settings.instantLinks && !store.settings.fiveSecondPreviews,"network approval")
+        model.reviewProviders()
+        check(model.searchSources.count==2 && plan.piPreferenceAudit.notices==["unknownSwitch · On"],"source review")
+        check(CraEngineRuntime.writes.isEmpty,"read-only provider preview")
+        func selected() -> ImportPlan {
+            var result=model.review.filtered(plan,choices:model.choices,spaces:[],existing:[])
+            result.piDestinations=model.review.targets
+            return result
+        }
+        check(selected().settings.piSearch.isEmpty,"no implied provider request")
+        if phase=="before" {
+            try render(controls,"Import search before")
+            let main:[String:Any]=[
+                "spaces":["a",["title":"Studio","containerIDs":["pinned","p"]] as [String:Any]] as [Any],
+                "items":["p",["childrenIds":["one","missing","feed"]],
+                         "one",["childrenIds":["first","second"],"data":["splitView":[String:Any]()]] as [String:Any],
+                         "first",["data":["tab":["savedURL":"https://example.test/first"]]],
+                         "feed",["childrenIds":["third"],"data":["list":["automaticLiveFolderData":["dataSource":["github":[String:Any]()]]]]] as [String:Any],
+                         "third",["data":["tab":["savedURL":"https://example.test/third"]]]] as [Any]]
+            let sidebar=try JSONSerialization.data(withJSONObject:["sidebar":["containers":[main]]])
+            let parsed=try ArcImporter.plan(sidebar:sidebar,archive:nil,ranking:nil,sidebarOnly:true)
+            check(parsed.spaces[0].piRecoveryWarnings.count==4,"degraded split, pin and feed")
+            try render(RepairControls(sp:parsed.spaces[0]),"Import repairs")
+        } else if phase=="declined" {
+            controls.provider("Profile 1").wrappedValue=true
+            check(controls.provider("Profile 1").wrappedValue,"check action")
+            controls.provider("Profile 1").wrappedValue=false
+            check(selected().settings.piSearch.isEmpty,"unchecked")
+            model.apply(selected(),result:SidebarStore.ImportResult())
+            check(CraEngineRuntime.writes.isEmpty,"no writes without approval")
+        } else if phase=="accepted" {
+            controls.provider("Profile 1").wrappedValue=true
+            controls.toolbar().wrappedValue=false
+            check(selected().settings.piSearch==["Profile 1":.bing],"scope")
+            check(selected().settings.showToolbar==nil,"excluded toolbar")
+            check(selected().settings.habits.isEmpty,"no network grant")
+            try render(controls,"Import search selected")
+            let approved=selected()
+            let result=store.apply(approved,includeArchive:false,includeSettings:true)
+            SearchEngines.shared.blocked=profile.id
+            model.apply(approved,result:result)
+            check(CraEngineRuntime.writes.isEmpty && model.failures.count==1,"owning extension")
+            SearchEngines.shared.blocked=nil
+            CraEngineRuntime.isLoaded=false
+            model.apply(approved,result:result)
+            check(CraEngineRuntime.writes.isEmpty,"pending")
+            check(model.existingSearch("Profile 1")==SearchEngine.bing.label,"pending picker")
+            CraEngineRuntime.isLoaded=true
+            RunLoop.main.run(until: Date(timeIntervalSinceNow:0.8))
+            check(CraEngineRuntime.writes==[profile.directoryName],"one approved write on load")
+            store.flushSaves()
+        } else {
+            check(store.settings.showToolbar && store.settings.toolbarShowsFullURL,"chosen setup")
+            check(store.settings.autoArchive == .thirtyDays && store.prefs.sidebarWidth==312,"chosen layout")
+            check(CraEngineRuntime.writes.isEmpty,"no write on restart")
+            try render(controls,"Import search reopened")
+        }
+        print("PASS",phase,count)
+    }
+}

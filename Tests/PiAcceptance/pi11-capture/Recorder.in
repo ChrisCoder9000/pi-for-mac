@@ -1,0 +1,54 @@
+protocol RecordingPickerDelegate: AnyObject {}
+protocol RecordingServiceDelegate: AnyObject {}
+@MainActor final class RecordingService {
+    enum SharingContentScope { case standard }
+}
+
+@MainActor final class RecordingPicker {
+    static var shown = 0
+    static var choices = 0
+    static var closes = 0
+    static weak var current: RecordingPicker?
+    weak var delegate: CaptureImagePicker?
+    weak var host: NSView?
+    let items: [Any]
+    var anchor: NSRect = .zero
+    var edge: NSRectEdge?
+    init(items: [Any]) { self.items = items }
+    func show(relativeTo rect: NSRect, of view: NSView, preferredEdge: NSRectEdge) {
+        precondition(delegate != nil)
+        host = view
+        anchor = rect
+        edge = preferredEdge
+        Self.shown += 1
+        Self.current = self
+    }
+    func close() {
+        precondition(delegate == nil)
+        Self.closes += 1
+    }
+    func cancel() {
+        guard let delegate else { fatalError("Missing picker delegate") }
+        delegate.sharingServicePicker(self, didChoose:nil)
+        delegate.sharingServicePicker(self, didChoose:nil)
+    }
+    func select(success: Bool, cancel: Bool = false) {
+        guard let delegate, let window = host?.window else { fatalError("Detached picker") }
+        Self.choices += 1
+        let service = RecordingService()
+        let provider = delegate.sharingServicePicker(self,delegateFor:service)
+        precondition((provider as? CaptureImagePicker) === delegate)
+        delegate.sharingServicePicker(self,didChoose:service)
+        var scope = RecordingService.SharingContentScope.standard
+        let source = delegate.sharingService(service,sourceWindowForShareItems:items,sharingContentScope:&scope)
+        precondition(window === source)
+        if success {
+            delegate.sharingService(service,didShareItems:items)
+            delegate.sharingService(service,didShareItems:items)
+        } else {
+            let code: CocoaError.Code = cancel ? .userCancelled : .fileWriteNoPermission
+            delegate.sharingService(service,didFailToShareItems:items,error:CocoaError(code))
+            delegate.sharingService(service,didFailToShareItems:items,error:CocoaError(code))
+        }
+    }
+}

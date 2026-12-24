@@ -1,0 +1,68 @@
+    static func main() async {
+        let w = FakeWindow()
+        let url = "https://destination.com/public"
+        w.shift=true
+        expect(w.hover(url)==nil,"off")
+        w.store.settings.fiveSecondPreviews=true
+        w.store.incognito=true
+        expect(w.hover(url)==nil,"incognito")
+        w.store.incognito=false
+        w.shift=false
+        expect(w.hover(url)==nil,"ordinary link")
+        expect(ClosedProtocol.requests.isEmpty,"no engine traffic")
+        w.shift=true
+        let request=w.hover(url)!
+
+        let fetcher = LinkSummaryFetch(protocolClasses:[ClosedProtocol.self])
+        var modelCalls=0
+        let service = LinkSummaryService(fetch:{ await fetcher.load($0) },image:{_ in nil},answer:{ _, extracted,_,_,_ in
+            modelCalls += 1
+            expect(String(describing:extracted).contains("ANONYMOUS-MARKER"),"profile body passed to local model")
+            return answer
+        })
+        var card: LinkSummaryService.Card?
+        await service.load(request) {card=$0}
+        expect(card?.result?.quickSummary==answer.quickSummary && modelCalls==1,"one summary")
+        expect(ClosedProtocol.requests.count == 1 && ClosedProtocol.requests.first?.url?.absoluteString == url && ClosedProtocol.requests.first?.httpShouldHandleCookies == false,"anonymous hop")
+        await cancelledModelCannotCache()
+        await cancelledTitleCannotStartFetching()
+        await LinkSummaryFetchTests.run(expect)
+        print("PASS S28 \(checks) assertions. No request before permission, in incognito, or on ordinary hover. Shift-hover used a fresh cookie-free session and no profile. The local model substitute received anonymous page text. Cancellation blocked later results.")
+    }
+}
+@MainActor final class LinkSummaryPreviewController {
+    static let shared = LinkSummaryPreviewController()
+    func validate(windowID: UUID) {}
+    func stop(windowID: UUID) {}
+    func pointerLeftLink(windowID: UUID,tabID:UUID){}
+}
+final class TestStore {
+    var settings=AppSettings(), incognito=false
+    func isIncognito(space:UUID)->Bool{incognito}
+    func profilePath(item:UUID)-> String?{"mock-signed-in"}
+    func spaceID(ofItem:UUID)->UUID?{nil}
+}
+final class Runtime {
+    var browser:Runtime{self}
+    let currentURL="https://elsewhere.org/test"
+    let visibleTabIDs = Set([UUID()])
+    func runtime(for:UUID) -> Runtime?{self}
+}
+final class ClosedProtocol: URLProtocol,@unchecked Sendable {
+    nonisolated(unsafe) static var requests = [URLRequest]()
+    override class func canInit(with request:URLRequest) -> Bool {true}
+    override class func canonicalRequest(for request:URLRequest) -> URLRequest {request}
+    override func stopLoading(){}
+    override func startLoading(){
+        Self.requests.append(request)
+        let page="<html><head><title>Test</title></head><body>Anonymous user ANONYMOUS-MARKER sees synthetic data for this mock page. Read this article for more information about the test.</body></html>"
+        let reply = HTTPURLResponse(url:request.url!,statusCode:200,httpVersion:nil,headerFields:["Content-Type":"text/html"])!
+        client?.urlProtocol(self,didReceive:reply,cacheStoragePolicy:.notAllowed)
+        client?.urlProtocol(self,didLoad:Data(page.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+}
+@MainActor final class FakeWindow {
+    let store=TestStore(),browsers=Runtime(),focusedSpaceID=UUID(),windowID=UUID()
+    var shift=false, captured:LinkSummaryRequest?
+    func hover(_ value:String)->LinkSummaryRequest?{captured=nil; linkHovered(value,tabID:browsers.visibleTabIDs.first); return captured}

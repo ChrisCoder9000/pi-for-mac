@@ -1,0 +1,26 @@
+
+@main @MainActor private enum KeyReference {
+    static func main() throws {
+        let registry = KeyBindingRegistry()
+        func rows() -> [[String:String]] {
+            registry.actions.map { action in
+                ["id": action.id,
+                 "name": L10n.lookup(action.name),
+                 "menu": action.section.rawValue,
+                 "keys": action.shortcuts.map(\.display).joined(separator:"   /   "),
+                 "commandBar": action.inCommandBar ? "yes" : "no",
+                 "priority": String(describing: registry.priority(of: action.id))]
+            }
+        }
+        let fresh = rows()
+        precondition(!registry.usesNoteKeys)
+        precondition(registry.setNoteKeys(true))
+        let classic = rows()
+        let changed = zip(fresh,classic).filter { $0 != $1 }.map { $0.0["id"]! }
+        precondition(Set(changed) == ["piNewNote", "piNewNoteSplit"])
+        precondition(registry.setNoteKeys(false) && fresh == rows())
+        let out = URL(fileURLWithPath:CommandLine.arguments[1])
+        try JSONEncoder().encode(["fresh":fresh, "classic":classic]).write(to:out,options:.atomic)
+        print("PASS",fresh.count,"registry entries. Bound actions:",fresh.filter { $0["keys"] != "" }.count,"default,",classic.filter { $0["keys"] != "" }.count,"with classic Note keys.")
+    }
+}

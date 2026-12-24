@@ -1,0 +1,22 @@
+home
+budget rss=1100 stalls50=35
+pace 0.3
+seed settings.json {"hasSeenImportPrompt":true,"toolbarDefaultMigrated":true,"mediaLibraryEnabled":false,"mediaFolders":["downloads"]}
+cra://debug?windowSize=1280x800
+cra://action/viewMedia
+wait 1
+cra://debug?mediaIntroduction=first
+wait 1
+cra://debug?mediaFiles=before
+cra://debug?mediaIntroduction=closed&close=1
+wait 1
+cra://debug?mediaFiles=closed
+cra://debug?mediaPreview=image08.png
+cra://action/viewDownloads
+wait 0.8
+cra://action/viewMedia
+wait 1
+cra://debug?mediaIntroduction=again
+wait 1
+cra://debug?mediaFiles=again
+reject-log fault:

@@ -1,0 +1,53 @@
+# Same origin in two profiles, independent site controls, restart, and a private page.
+budget rss=1200 stalls50=48
+pace 0.5
+seed settings.json {"hasSeenImportPrompt":true,"toolbarDefaultMigrated":true,"showToolbar":false,"peekInEveryTab":true}
+seed boosts.json [{"id":"0E5B6E0A-5C3B-4F8D-9C55-4A7C5F2B9E11","host":"127.0.0.1","name":"Home","enabled":true,"hue":0,"strength":0,"invert":false,"contrast":50,"brightness":50,"saturation":50,"textScale":1,"textCase":"none","zapped":[],"css":"html { --pi-profile: Home !important; }","js":"window.piCount=(window.piCount || 0)+1; window.piOwner=\"Home\""}]
+seed sidebar.json {"version":1,"spaceOrder":["A0000000-0000-0000-0000-000000000001","A0000000-0000-0000-0000-000000000002"],"spaces":[{"id":"A0000000-0000-0000-0000-000000000001","title":"Personal","emoji":"🏠","favoritesContainerID":"C0000000-0000-0000-0000-000000000011","pinnedContainerID":"C0000000-0000-0000-0000-000000000012","todayContainerID":"C0000000-0000-0000-0000-000000000013","createdAt":"2026-11-06T08:00:00Z","theme":{"colors":["#8389FF","#8389FF"],"intensity":0.5,"noise":0,"appearance":"light","accent":"#8389FF","solid":true,"key":["#8389FF"]}},{"id":"A0000000-0000-0000-0000-000000000002","title":"Random","emoji":"🎲","favoritesContainerID":"C0000000-0000-0000-0000-000000000021","pinnedContainerID":"C0000000-0000-0000-0000-000000000022","todayContainerID":"C0000000-0000-0000-0000-000000000023","createdAt":"2026-11-06T08:00:00Z","profileID":"B0000000-0000-0000-0000-000000000001","theme":{"colors":["#8389FF","#8389FF"],"intensity":0.5,"noise":0,"appearance":"light","accent":"#8389FF","solid":true,"key":["#8389FF"]}}],"profiles":[{"id":"B0000000-0000-0000-0000-000000000001","name":"Hobbies"}],"items":[{"id":"C0000000-0000-0000-0000-000000000011","children":[],"isUnread":false,"createdAt":"2026-11-06T08:00:00Z","data":{"container":{"_0":{"favorites":{"spaceID":"A0000000-0000-0000-0000-000000000001"}}}}},{"id":"C0000000-0000-0000-0000-000000000012","children":[],"isUnread":false,"createdAt":"2026-11-06T08:00:00Z","data":{"container":{"_0":{"pinned":{"spaceID":"A0000000-0000-0000-0000-000000000001"}}}}},{"id":"C0000000-0000-0000-0000-000000000013","children":[],"isUnread":false,"createdAt":"2026-11-06T08:00:00Z","data":{"container":{"_0":{"today":{"spaceID":"A0000000-0000-0000-0000-000000000001"}}}}},{"id":"C0000000-0000-0000-0000-000000000021","children":[],"isUnread":false,"createdAt":"2026-11-06T08:00:00Z","data":{"container":{"_0":{"favorites":{"spaceID":"A0000000-0000-0000-0000-000000000002"}}}}},{"id":"C0000000-0000-0000-0000-000000000022","children":[],"isUnread":false,"createdAt":"2026-11-06T08:00:00Z","data":{"container":{"_0":{"pinned":{"spaceID":"A0000000-0000-0000-0000-000000000002"}}}}},{"id":"C0000000-0000-0000-0000-000000000023","children":[],"isUnread":false,"createdAt":"2026-11-06T08:00:00Z","data":{"container":{"_0":{"today":{"spaceID":"A0000000-0000-0000-0000-000000000002"}}}}}]}
+seed boosts-B0000000-0000-0000-0000-000000000001.json [{"id":"0E5B6E0A-5C3B-4F8D-9C55-4A7C5F2B9E12","host":"127.0.0.1","name":"Work","enabled":true,"hue":0,"strength":0,"invert":false,"contrast":50,"brightness":50,"saturation":50,"textScale":1,"textCase":"none","zapped":[],"css":"html { --pi-profile: Work !important; }","js":"window.piCount=(window.piCount || 0)+1; window.piOwner=\"Work\""}]
+cra://open?url=${PAGE}?n=first&space=A0000000-0000-0000-0000-000000000002
+expect-log loaded 127\.0\.0\.1 \(HTTP 200\)
+wait 1.4
+cra://debug?cdp=Runtime.evaluate&params={"expression":"'named-first '+location.search.slice(3)+' '+(window.piOwner||'none')+' '+(window.piCount||0)+' '+(getComputedStyle(document.documentElement).getPropertyValue('--pi-profile').trim()||'none')","returnByValue":true}
+expect-log Cra cdp Runtime.evaluate .*"value":"named-first first Work 1 Work"
+cra://debug?boostsRead=1
+expect-log boosts: Work@127\.0\.0\.1=on$
+cra://debug?urlFieldHover=1
+cra://debug?urlFieldPress=siteControls
+expect-log url field press siteControls: pressed true, site control center shown
+cra://debug?siteControlsRead=work
+expect-log site controls: actions=.* boosts=Work, Enabled$
+cra://debug?siteControlsPress=Work, Enabled
+expect-log site controls pressed Work, Enabled
+wait 1
+cra://debug?cdp=Runtime.evaluate&params={"expression":"'off-first '+location.search.slice(3)+' '+(window.piOwner||'none')+' '+(window.piCount||0)+' '+(getComputedStyle(document.documentElement).getPropertyValue('--pi-profile').trim()||'none')","returnByValue":true}
+expect-log Cra cdp Runtime.evaluate .*"value":"off-first first Work 1 none"
+cra://open?url=${PAGE}?n=second&space=A0000000-0000-0000-0000-000000000001
+expect-log loaded 127\.0\.0\.1 \(HTTP 200\)
+wait 1.4
+cra://debug?cdp=Runtime.evaluate&params={"expression":"'default-second '+location.search.slice(3)+' '+(window.piOwner||'none')+' '+(window.piCount||0)+' '+(getComputedStyle(document.documentElement).getPropertyValue('--pi-profile').trim()||'none')","returnByValue":true}
+expect-log Cra cdp Runtime.evaluate .*"value":"default-second second Home 1 Home"
+cra://debug?boostsRead=1
+expect-log boosts: Home@127\.0\.0\.1=on$
+relaunch
+wait 2
+cra://open?url=${PAGE}?n=third&space=A0000000-0000-0000-0000-000000000002
+expect-log loaded 127\.0\.0\.1 \(HTTP 200\)
+wait 1.4
+cra://debug?cdp=Runtime.evaluate&params={"expression":"'named-third '+location.search.slice(3)+' '+(window.piOwner||'none')+' '+(window.piCount||0)+' '+(getComputedStyle(document.documentElement).getPropertyValue('--pi-profile').trim()||'none')","returnByValue":true}
+expect-log Cra cdp Runtime.evaluate .*"value":"named-third third none 0 none"
+cra://open?url=${PAGE}?n=fourth&space=A0000000-0000-0000-0000-000000000001
+expect-log loaded 127\.0\.0\.1 \(HTTP 200\)
+wait 1.4
+cra://debug?cdp=Runtime.evaluate&params={"expression":"'default-fourth '+location.search.slice(3)+' '+(window.piOwner||'none')+' '+(window.piCount||0)+' '+(getComputedStyle(document.documentElement).getPropertyValue('--pi-profile').trim()||'none')","returnByValue":true}
+expect-log Cra cdp Runtime.evaluate .*"value":"default-fourth fourth Home 1 Home"
+cra://action/newIncognitoWindow
+wait 3
+cra://commandbar?query=${PAGE}%3Fn%3Dprivate
+wait 1
+cra://debug?commandBarReturn=private
+expect-log command bar return private: pressed
+expect-log loaded \(incognito\) \(HTTP 200\)
+wait 2
+cra://debug?cdp=Runtime.evaluate&params={"expression":"'private '+location.search.slice(3)+' '+(window.piOwner||'none')+' '+(window.piCount||0)+' '+(getComputedStyle(document.documentElement).getPropertyValue('--pi-profile').trim()||'none')","returnByValue":true}
+expect-log Cra cdp Runtime.evaluate .*"value":"private private none 0 none"

@@ -1,0 +1,175 @@
+
+@main private struct SimultaneousDocumentEdits {
+    @MainActor static func main() async throws {
+        let root = AppPaths.supportDir
+        let fs = FileManager.default
+        let peerID = UUID()
+        let local = PiNoteStore(root: root, profile: nil)
+        let remote = PiNoteStore(root: root, profile: peerID)
+        let localBoost = BoostStore.shared
+        let remoteBoost = BoostStore.profile(peerID)
+        let png = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")!
+        let note = try local.create(title: "Both", body: "base ![a](a.png)", pictures: ["a.png": png])
+        _ = try remote.index()
+        let notePath = note.id.uuidString + ".json"
+        try fs.copyItem(at: local.folder.appendingPathComponent(notePath), to: remote.folder.appendingPathComponent(notePath))
+        var initial = Boost(host: "sync.example.invalid", name: "Synthetic")
+        initial.enabled = true
+        initial.brightness = 50
+        localBoost.add(initial)
+        remoteBoost.add(initial)
+        let bounds = Easel.Rect(x: 0, y: 0, width: 120, height: 100)
+        let board = Easel(title: "Prior board", items: [.init(kind: .image(file: "a.png"), frame: bounds)])
+        let folder = EaselFiles.folder.appendingPathComponent(board.id.uuidString)
+        try fs.createDirectory(at: folder, withIntermediateDirectories: true)
+        try png.write(to: folder.appendingPathComponent("a.png"))
+        let file = EaselFiles.store(board.id)
+        precondition(file.saveNow(board))
+        let original = try Data(contentsOf: file.url)
+        var incoming = board
+        incoming.title = "Two pictures"
+        incoming.items.append(.init(kind: .image(file: "b.png"), frame: bounds))
+        var bundled = PiDocumentArchive.Board(easel: incoming, pictures: ["a.png": png, "b.png": png])
+
+        // Both editors have the same baseline. Real app writes are MainActor serialized.
+        let left = Task { @MainActor in
+            var visual = localBoost.boost(initial.id)!
+            await Task.yield()
+            let revision = try local.save(note, title: note.title, body: "local ![a](a.png)")
+            visual.brightness = 83
+            localBoost.update(visual)
+            return revision
+        }
+        let right = Task { @MainActor in
+            var visual = remoteBoost.boost(initial.id)!
+            await Task.yield()
+            let revision = try remote.save(note, title: note.title, body: "remote ![a](a.png)")
+            visual.brightness = 29
+            remoteBoost.update(visual)
+            return revision
+        }
+        let mine = try await left.value
+        let theirs = try await right.value
+        precondition(mine.id == theirs.id && mine.revision == theirs.revision && mine.body != theirs.body)
+        precondition(localBoost.boost(initial.id)?.brightness == 83 && remoteBoost.boost(initial.id)?.brightness == 29)
+        do {
+            _ = try local.save(note, title: note.title, body: "late")
+            fatalError("Stale note overwrote a newer revision")
+        } catch PiNoteStore.Failure.conflict {}
+        print("PASS divergent Note and visual Boost edits from identical IDs on two profiles. Stale Note save refused")
+
+        // Construct the separate v1 archives used by selected folder exports.
+        let notes = root.appendingPathComponent("Notes-Default.json")
+        let boosts = root.appendingPathComponent("Visual Boosts.json")
+        let easel = root.appendingPathComponent("Easel-" + board.id.uuidString + ".json")
+        var safe = try PiDocumentArchive.disabledAppearance(remoteBoost.boost(initial.id)!)
+        safe.id = initial.id
+        try PiDocumentArchive(notes: [theirs]).encoded().write(to: notes)
+        try PiDocumentArchive(boosts: [safe]).encoded().write(to: boosts)
+        bundled.pictures.removeValue(forKey: "b.png")
+        try PiDocumentArchive(easels: [bundled]).encoded().write(to: easel)
+        let preview = PiDocumentReader.read([notes, boosts, easel])
+        precondition(preview.issues.count == 1 && preview.issues[0].contains("b.png"))
+        precondition(preview.documents.easels.isEmpty && preview.documents.notes.count == 1 && preview.documents.boosts.count == 1)
+        precondition(preview.documents.notes[0].id == mine.id && preview.documents.boosts[0].id == initial.id)
+        try PiDocumentRow(.note(preview.documents.notes[0])).restore(to: local, boostProfile: nil)
+        try PiDocumentRow(.boost(preview.documents.boosts[0])).restore(to: local, boostProfile: nil)
+        let saved = try local.index().entries
+        precondition(saved.count == 2 && saved.contains(mine))
+        precondition(saved.contains { $0.id != mine.id && $0.body == theirs.body && $0.pictures == theirs.pictures })
+        let styles = try JSONDecoder().decode([Boost].self, from: Data(contentsOf: root.appendingPathComponent("boosts.json")))
+        precondition(styles.count == 2 && styles.contains { $0.id == initial.id && $0.brightness == 83 && $0.enabled })
+        precondition(styles.contains { $0.id != initial.id && $0.brightness == 29 && !$0.enabled })
+        print("PASS recovery from explicit selection preserved both Note bodies and visual variants on disk. Imported Boost remained off")
+
+        let before = try fs.contentsOfDirectory(atPath: EaselFiles.folder.path).sorted()
+        var refused = false
+        do { try PiDocumentRow(.board(bundled)).restore(to: local, boostProfile: nil) } catch { refused = true }
+        let after = try fs.contentsOfDirectory(atPath: EaselFiles.folder.path).sorted()
+        let untouched = try Data(contentsOf: file.url)
+        precondition(refused && before == after && untouched == original)
+        var editable = try JSONDecoder().decode(Easel.self, from: untouched)
+        editable.title = "Edited while waiting"
+        precondition(file.saveNow(editable))
+        let changed = try local.save(mine, title: "Re-edited", body: mine.body)
+        var style = localBoost.boost(initial.id)!
+        style.brightness = 84
+        localBoost.update(style)
+        precondition(changed.revision == mine.revision + 1 && localBoost.boost(initial.id)?.brightness == 84)
+        print("PASS missing second picture blocked Easel preview and save. No partial files. Earlier Easel, Note and visual Boost remained editable")
+
+        bundled.pictures["b.png"] = png
+        try PiDocumentArchive(easels: [bundled]).encoded().write(to: easel)
+        let retried = PiDocumentReader.read([easel])
+        precondition(retried.issues.isEmpty && retried.documents.easels.count == 1)
+        try PiDocumentRow(.board(retried.documents.easels[0])).restore(to: local, boostProfile: nil)
+        let boards = try fs.contentsOfDirectory(at: EaselFiles.folder, includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "json" }
+            .map { try JSONDecoder().decode(Easel.self, from: Data(contentsOf: $0)) }
+        precondition(boards.count == 2 && boards.contains(editable))
+        let recovered = boards.first { $0.id != board.id }!
+        let complete = try PiDocumentArchive.Board.read(recovered, folder: EaselFiles.folder)
+        precondition(complete.easel.title == incoming.title && complete.easel.items.count == 2 && complete.pictures.count == 2)
+        print("PASS retry with both pictures created a complete new Easel. Earlier local edit survived")
+
+        // A missing image must leave text available for inspection, but no
+        // new copy may be saved. Both rows intentionally have the same ID.
+        var missing = theirs
+        missing.pictures = nil
+        let image = root.appendingPathComponent("a.png")
+        try png.write(to: image)
+        try PiDocumentArchive(notes: [missing, theirs]).encoded().write(to: notes)
+        let bad = PiDocumentReader.read([notes])
+        precondition(bad.issues.contains { $0.contains("a.png") })
+        precondition(bad.documents.notes.count == 2 && bad.notesAwaitingPictures == IndexSet(integer: 0))
+        let pending = PiDocumentRow(.note(bad.documents.notes[0]), needsPictures: true)
+        precondition(pending.detail.hasPrefix("Preview only"))
+        let beforeNotes = try local.index().entries
+        do {
+            try pending.restore(to: local, boostProfile: nil)
+            fatalError("Pending preview was saved")
+        } catch PiDocumentArchive.Failure.missing {}
+        do {
+            try PiDocumentRow(.note(missing)).restore(to: local, boostProfile: nil)
+            fatalError("Missing picture bypassed the final write check")
+        } catch PiDocumentArchive.Failure.missing {}
+        print("PASS Missing image blocked preview selection and direct restore. A complete sibling with the same ID remained available")
+        var corrupt = theirs
+        corrupt.pictures = ["a.png": Data("damaged".utf8)]
+        do {
+            try PiDocumentRow(.note(corrupt)).restore(to: local, boostProfile: nil)
+            fatalError("Damaged picture restored")
+        } catch PiDocumentArchive.Failure.image {}
+        var unsafe = missing
+        unsafe.body = "![outside](..%2Fa.png)"
+        do {
+            try PiDocumentRow(.note(unsafe)).restore(to: local, boostProfile: nil)
+            fatalError("Path traversal was retained as an attachment")
+        } catch PiDocumentArchive.Failure.unsafe {}
+        let duplicateFolder = root.appendingPathComponent("second")
+        try fs.createDirectory(at: duplicateFolder, withIntermediateDirectories: false)
+        let otherImage = duplicateFolder.appendingPathComponent("a.png")
+        try Data("other".utf8).write(to: otherImage)
+        for files in [[image, otherImage], [otherImage, image]] {
+            let ambiguous = PiDocumentReader.read([notes] + files)
+            precondition(ambiguous.notesAwaitingPictures == IndexSet(integer: 0))
+            precondition(ambiguous.issues.contains { $0.contains("same name") })
+        }
+        let afterNotes = try local.index().entries
+        precondition(afterNotes == beforeNotes && afterNotes.contains(changed))
+        print("PASS Corrupt, unsafe and ambiguous pictures left every Note intact, including the later local edit")
+
+        let updated = try local.save(changed, title: "Waiting for a picture", body: changed.body + " modified")
+        let ready = PiDocumentReader.read([notes, image])
+        precondition(ready.notesAwaitingPictures.isEmpty && ready.issues.isEmpty)
+        // The user selected this image at review. Replacing the source file
+        // afterward must never inject the changed image into that selection.
+        try Data("changed after review".utf8).write(to: image)
+        try PiDocumentRow(.note(ready.documents.notes[0])).restore(to: local, boostProfile: nil)
+        let reloaded = try PiNoteStore(root: root, profile: nil).index().entries
+        precondition(reloaded.count == beforeNotes.count + 1 && reloaded.contains(updated))
+        let added = reloaded.filter { item in !beforeNotes.contains(where: { $0.id == item.id }) }
+        precondition(added.count == 1 && added[0].pictures == ["a.png": png] && added[0].body == theirs.body)
+        print("PASS Explicit retry used the reviewed picture bytes after a source change. One new copy and the edited original survived reopening")
+    }
+}

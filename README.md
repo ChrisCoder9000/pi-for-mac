@@ -1,0 +1,86 @@
+<div align="center">
+
+# π Pi for Mac
+
+### Arc is gone. The way we browse doesn't have to be.
+
+A native, open-source browser for people who miss the way Arc felt.
+
+[![Download Pi for Mac](https://img.shields.io/badge/Download-Pi%20for%20Mac-4939F4?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/ChrisCoder9000/pi-for-mac/releases/download/v0.1.0-pi.11/Pi-for-Mac-arm64.dmg)
+
+[Releases](https://github.com/ChrisCoder9000/pi-for-mac/releases) · [Roadmap & feedback](https://github.com/ChrisCoder9000/pi-for-mac/issues) · [Build from source](LOCAL-BUILD.md)
+
+![Pi Preview welcome screen with a sample Space](docs/pi/welcome.png)
+
+**Apple silicon** · **macOS 14+** · **MIT licensed** · **Developer preview**
+
+</div>
+
+## Why Pi exists
+
+Arc made the browser feel less like a pile of tabs and more like a place to work. Then [Arc for Mac and Windows went away on December 22, 2026](https://arc.net/farewell).
+
+I didn't want that idea to disappear with it. So I started rebuilding the experience I loved: a sidebar that makes sense, separate Spaces for different parts of life, fast keyboard navigation, and a quieter browser that feels at home on the Mac.
+
+Pi is my attempt to keep that idea alive in the open. It's not an official Arc release or a product of The Browser Company. It builds on the excellent MIT-licensed [Cra](https://github.com/crabrowser/cra) project and Chromium, with Pi's own interface, import workflows and additional features. Thank you to Cra's contributors for making this possible.
+
+Now I'd like to build it with the community. No more depending on a single company to keep this kind of browser alive.
+
+## Make yourself at home
+
+| | |
+| --- | --- |
+| **Spaces, Favorites & pinned tabs** | Organize your work and keep important tabs in reach. |
+| **Command bar & keyboard shortcuts** | Find pages, switch tabs and navigate without reaching for the mouse. |
+| **Split View & Little Windows** | Give two pages room to breathe or open a temporary window. |
+| **Notes, Easels & captures** | Keep ideas alongside the pages you're working with. |
+| **Profiles & extensions** | Separate browsing contexts and use supported Chromium extensions. |
+| **Bring your sidebar** | Preview Spaces, tabs and Favorites from Arc before importing, or start empty. |
+
+These are features of the current preview, not a promise of complete Arc parity.
+
+## Download
+
+[Download Pi for Mac (Apple silicon, DMG)](https://github.com/ChrisCoder9000/pi-for-mac/releases/download/v0.1.0-pi.11/Pi-for-Mac-arm64.dmg) or [download the ZIP](https://github.com/ChrisCoder9000/pi-for-mac/releases/download/v0.1.0-pi.11/Pi-for-Mac-arm64.zip).
+
+1. Open the disk image and drag Pi to Applications (preferably in a disposable macOS test account).
+2. Open Pi and choose **Start Empty**, or review a synthetic sidebar import.
+3. Enjoy exploring Spaces.
+
+**Early preview, not a daily driver.** Preview 11 is Apple silicon only and is ad hoc signed, not notarized. macOS Gatekeeper may block the app; do not disable security protections. The engine retains the upstream Cra Safe Storage Keychain identity, automatic security updates are not configured, and real credential imports, production sync, physical gestures and some online services remain unverified. Use a disposable macOS test account with synthetic data; do not import personal passwords or live sessions. See [release notes](docs/pi/PREVIEW-11.md).
+
+## Build it yourself
+
+Apple silicon, full Xcode and macOS 14+ are required; the reference build used macOS 26.5.1 and Xcode 26.5.
+
+```bash
+git clone https://github.com/ChrisCoder9000/pi-for-mac.git
+cd pi-for-mac
+./build-local.sh
+codesign --verify --deep --strict --verbose=2 build/Pi.app
+```
+
+The build pins and verifies the upstream Cra Chromium engine and Sparkle archives. The source of the Pi app, integration layer and engine patches is here; a full Chromium checkout/toolchain is not bundled. See [LOCAL-BUILD.md](LOCAL-BUILD.md) for the architecture, dependencies, tests and isolation details.
+
+## The next chapter is open
+
+The first milestone is a reliable, independent browser:
+
+- Finish the remaining Arc-inspired interactions and accessibility checks.
+- Isolate the browser engine's Keychain identity and verify personal-data migration.
+- Set up independent signing, notarization and timely Chromium/security updates.
+- Verify Intel Mac support, physical gestures and real-world compatibility.
+
+If you miss Arc, help shape Pi. Try the preview with test data, [file an issue](https://github.com/ChrisCoder9000/pi-for-mac/issues/new), or open a pull request. Specific repro steps and small fixes are particularly welcome. See [contributing](CONTRIBUTING.md).
+
+## Credits & license
+
+Pi is MIT-licensed. It is derived from [Cra at commit 6c76d27](https://github.com/crabrowser/cra/tree/6c76d270a79b4d0a13b118da8dc6ccfd3f9de170), copyright Victor Kildahl and its contributors; the [original MIT notice](LICENSE) is preserved. Chromium, Sparkle, assets and other components have their respective licenses and notices, including [asset notices](resources/licenses) and [engine patch licenses](engine/chromium/patches). Browser names and marks identify their respective products and owners. No Arc application or Arc account services are distributed.
+
+Made by Christian Nonis, with the community.
+
+<div align="center">
+
+**Keep the good ideas alive.**
+
+</div>

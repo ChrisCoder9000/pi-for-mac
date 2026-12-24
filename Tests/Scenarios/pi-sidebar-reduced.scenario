@@ -1,0 +1,16 @@
+# Docking the sidebar must reach a consistent end state with animations disabled.
+home
+cra://open?url=${PAGE}?n=quiet
+expect-log loaded 127\.0\.0\.1 \(HTTP 200\)
+wait 1
+cra://debug?reduceMotion=on
+cra://action/toggleSidebar
+wait 0.3
+cra://debug?windowState=quietHidden
+expect-log window state quietHidden: main0 .* lightsHidden=1 lights=hidden,hidden,hidden
+cra://action/toggleSidebar
+wait 0.3
+cra://debug?windowState=quietShown
+expect-log window state quietShown: main0 .* lightsHidden=0 lights=1.0,1.0,1.0 .* sidebar=left edge=left w=[0-9]+ lights=\+13
+cra://debug?checkStore=1
+reject-log fault:

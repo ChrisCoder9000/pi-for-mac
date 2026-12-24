@@ -1,0 +1,121 @@
+@MainActor final class FolderChooser {
+    static var attempts = 0
+    var canChooseFiles = true
+    var canChooseDirectories = false
+    var canCreateDirectories = false
+    var allowsMultipleSelection = true
+    var directoryURL: URL?
+    var url: URL?
+    func beginSheetModal(for sheet: NSWindow, completionHandler: @escaping (NSApplication.ModalResponse) -> Void) {
+        precondition(canChooseDirectories && !canChooseFiles && canCreateDirectories && !allowsMultipleSelection)
+        precondition(sheet.sheetParent != nil && directoryURL == DownloadsFolder.current)
+        Self.attempts += 1
+        if CommandLine.arguments.last?.hasPrefix("folder") == true {
+            url = DownloadsFolder.current.appendingPathComponent("Custom", isDirectory:true)
+            try! FileManager.default.createDirectory(at: url!, withIntermediateDirectories:true)
+            completionHandler(.OK)
+        } else {
+            completionHandler(.cancel)
+        }
+    }
+}
+
+@MainActor final class HostDelegate: NSObject, NSApplicationDelegate {
+    var pageSaveAttempts = 0
+    @objc func savePage(_ sender: Any) { pageSaveAttempts += 1 }
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply { .terminateCancel }
+}
+
+@main @MainActor private enum Natural {
+    static func main() {
+        let app = NSApplication.shared
+        app.setActivationPolicy(.accessory)
+        Task { @MainActor in
+            do { try await exercise(); exit(0) }
+            catch { print(error); exit(1) }
+        }
+        // NSButton.performClick enters a nested event loop. Keep an actual
+        // AppKit host running until its completion callback is observed.
+        app.run()
+        exit(3)
+    }
+
+    static func exercise() async throws {
+        let folder = DownloadsFolder.current
+        precondition(folder.path.contains("/pi-capture-natural."))
+        let data = Data(base64Encoded:"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")!
+        let app = NSApplication.shared
+        let delegate = HostDelegate()
+        app.delegate = delegate
+        let menu = NSMenu(title: "Test")
+        let top = menu.addItem(withTitle: "Host", action:nil, keyEquivalent:"")
+        let file = NSMenu(title:"Host")
+        menu.setSubmenu(file, for:top)
+        let pageSave = file.addItem(withTitle:"Save Page", action:#selector(HostDelegate.savePage(_:)), keyEquivalent:"s")
+        pageSave.target = delegate
+        app.mainMenu = menu
+        let parent = NSPanel(contentRect: NSRect(x:0,y:0,width:730,height:480), styleMask:[.titled], backing:.buffered,defer:false)
+        let other = NSPanel(contentRect: NSRect(x:0,y:0,width:350,height:220), styleMask:[.titled], backing:.buffered,defer:false)
+        if CommandLine.arguments.last == "other" { other.orderFront(nil) }
+        parent.center()
+        parent.orderFront(nil)
+        let fm = FileManager.default
+        var gaps = 0
+        for action in CommandLine.arguments.dropFirst() {
+            var returns = 0
+            let sheet = CaptureImageSaveSheet(image:data,suggested:action+".png",owner:parent,downloads:folder)
+            sheet.present(over:parent) { returns += 1 }
+            try await Task.sleep(for:.milliseconds(340))
+            let field = sheet.contentView!.subviews.first { $0.identifier?.rawValue == "pi.capture.filename" } as! NSTextField
+            let buttons = sheet.contentView!.subviews.compactMap { $0 as? NSButton }
+            let choose = buttons.first { $0.title == L10n.tr("Choose Folder…") }!
+            let save = buttons.first { $0.title == L10n.tr("Save") }!
+            let standard = folder.appendingPathComponent(action+".png")
+            let destination = action.hasPrefix("folder") ? folder.appendingPathComponent("Custom") : folder
+            let target = destination.appendingPathComponent(action+".png")
+            precondition(field.currentEditor() != nil && sheet.firstResponder === field.currentEditor())
+            func key(_ chars:String,_ code:UInt16,_ flags:NSEvent.ModifierFlags = [], in window:NSWindow? = nil) {
+                for type in [NSEvent.EventType.keyDown,.keyUp] {
+                    let event = NSEvent.keyEvent(with:type, location:.zero,modifierFlags:flags,
+                       timestamp:ProcessInfo.processInfo.systemUptime,windowNumber:(window ?? sheet).windowNumber,
+                       context:nil,characters:chars,charactersIgnoringModifiers:chars,isARepeat:false,keyCode:code)!
+                    app.sendEvent(event)
+                }
+            }
+            switch action {
+            case "blur": precondition(sheet.makeFirstResponder(nil))
+            case "chooser", "folder", "folderSave":
+                precondition(sheet.makeFirstResponder(choose))
+                choose.performClick(nil)
+                precondition(FolderChooser.attempts == 1)
+                if action == "folderSave" {
+                    try await Task.sleep(for:.milliseconds(220))
+                    precondition(!fm.fileExists(atPath:target.path) && !fm.fileExists(atPath:standard.path))
+                    precondition(returns == 0 && parent.attachedSheet === sheet)
+                    save.performClick(nil)
+                }
+            case "escape": key("\u{1b}",53)
+            case "return": key("\r",36)
+            case "cmds": key("s",1,.command)
+            case "other": key("s",1,.command,in:other)
+            case "shift": key("S",1,[.command,.shift])
+            case "button": save.performClick(nil)
+            default: fatalError()
+            }
+            try await Task.sleep(for:.milliseconds(510))
+            let writes = ["return","button","cmds","folderSave"].contains(action)
+            let closes = writes || action == "escape"
+            let bytes = try? Data(contentsOf:target)
+            let good = delegate.pageSaveAttempts == (action == "other" ? 1 : 0) &&
+                (target == standard || !fm.fileExists(atPath:standard.path)) && (writes ? bytes == data : !fm.fileExists(atPath:target.path)) &&
+                (closes ? parent.attachedSheet == nil && returns == 1 : parent.attachedSheet === sheet && returns == 0)
+            if !good { gaps += 1 }
+            print("\(good ? "PASS" : "FAIL") C10 \(action) file=\(bytes != nil) closed=\(returns) pageSave=\(delegate.pageSaveAttempts)")
+            if parent.attachedSheet === sheet { parent.endSheet(sheet,returnCode:.cancel) }
+            try await Task.sleep(for:.milliseconds(200))
+        }
+        parent.orderOut(nil)
+        other.orderOut(nil)
+        if gaps != 0 { exit(1) }
+    }
+}

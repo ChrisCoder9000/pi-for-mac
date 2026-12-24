@@ -1,0 +1,87 @@
+home
+budget rss=1100 stalls50=35
+pace 0.4
+seed settings.json {"hasSeenImportPrompt":true,"toolbarDefaultMigrated":true,"showToolbar":true,"searchSuggestions":false}
+@sidebar@
+extension ${FIXTURES}/PopupContextExtension
+cra://debug?windowSize=1500x900
+cra://open?url=${PAGE}?n=owner&space=A0000000-0000-0000-0000-000000000001
+wait 3
+cra://debug?pinExtension=${POPUP_CONTEXT_EXTENSION_ID}
+wait 2
+cra://debug?extensionMenu=${POPUP_CONTEXT_EXTENSION_ID}&label=pinned
+expect-log extension pinned pinned: 1$
+cra://debug?extensionMenu=${POPUP_CONTEXT_EXTENSION_ID}&label=site&submenu=This%20Can%20Read%20and%20Change%20Site%20Data
+expect-log extension menu site: When You Click the Extension \| On 127\.0\.0\.1 ✓ \| On All Sites \(off\)
+cra://action/addRightSplit
+cra://navigate?url=${PAGE}?n=other
+cra://dismiss
+wait 3
+cra://debug?browserWindows=split
+expect-log browser windows split: kind=normal listed=1 tabs=2 open=1 commandBar=0 pages=2$
+cra://debug?extensionAction=${POPUP_CONTEXT_EXTENSION_ID}
+wait 1
+expect-log GET /page\.html\?n=popup-context-current-other-last-other HTTP
+expect-log GET /page\.html\?n=picker-context-other-none-7-false-true HTTP
+until-log cra://debug?extensionPopup=split extension popup split: shown, hangs from page
+cra://dismiss
+wait 1
+cra://action/focusPaneLeft
+wait 1
+cra://debug?extensionMenu=${POPUP_CONTEXT_EXTENSION_ID}&label=change&submenu=This%20Can%20Read%20and%20Change%20Site%20Data&press=When%20You%20Click%20the%20Extension
+expect-log extension site access [a-p]{8}: onClick set
+wait 1
+cra://debug?extensionMenu=${POPUP_CONTEXT_EXTENSION_ID}&label=withheld&submenu=This%20Can%20Read%20and%20Change%20Site%20Data
+expect-log extension menu withheld: When You Click the Extension ✓ \| On 127\.0\.0\.1 \| On All Sites \(off\)
+cra://debug?extensionMenu=${POPUP_CONTEXT_EXTENSION_ID}&label=unpin&press=Unpin
+expect-log extension pinned unpin: 0$
+wait 1
+cra://debug?extensionMenu=${POPUP_CONTEXT_EXTENSION_ID}&label=unpinned
+expect-log extension pinned unpinned: 0$
+cra://open?url=${PAGE}?n=visiting&space=A0000000-0000-0000-0000-000000000002
+wait 3
+cra://debug?currentSpace=second
+expect-log current space second: Random profile=Hobbies$
+cra://debug?extensionList=second
+expect-log extension list second: incognito=0 \[Cra Popup Context Fixture\]$
+cra://debug?extensionAction=${POPUP_CONTEXT_EXTENSION_ID}
+wait 1
+expect-log GET /page\.html\?n=popup-context-current-visiting-last-visiting HTTP
+expect-log GET /page\.html\?n=picker-context-visiting-none-none-false-true HTTP
+until-log cra://debug?extensionPopup=visiting extension popup visiting: shown, hangs from page
+cra://dismiss
+wait 1
+cra://open?url=${PAGE}?n=returning&space=A0000000-0000-0000-0000-000000000001
+wait 3
+cra://debug?currentSpace=returned
+expect-log current space returned: Personal profile=Default$
+cra://debug?extensionList=returned
+expect-log extension list returned: incognito=0 \[Cra Popup Context Fixture\]$
+cra://debug?extensionMenu=${POPUP_CONTEXT_EXTENSION_ID}&label=returned&submenu=This%20Can%20Read%20and%20Change%20Site%20Data
+expect-log extension pinned returned: 0$
+cra://debug?extensionAction=${POPUP_CONTEXT_EXTENSION_ID}
+wait 1
+expect-log GET /page\.html\?n=popup-context-current-returning-last-returning HTTP
+expect-log GET /page\.html\?n=picker-context-returning-7-7-false-true HTTP
+until-log cra://debug?extensionPopup=reopened extension popup reopened: shown, hangs from page
+cra://dismiss
+wait 2
+cra://debug?pinExtension=${POPUP_CONTEXT_EXTENSION_ID}
+wait 2
+cra://debug?extensionMenu=${POPUP_CONTEXT_EXTENSION_ID}&label=afterReturn&submenu=This%20Can%20Read%20and%20Change%20Site%20Data
+expect-log extension pinned afterReturn: 1$
+expect-log extension menu afterReturn: When You Click the Extension ✓ \| On 127\.0\.0\.1 \| On All Sites \(off\)
+cra://debug?extensionMenu=${POPUP_CONTEXT_EXTENSION_ID}&label=back&submenu=This%20Can%20Read%20and%20Change%20Site%20Data&press=On%20127.0.0.1
+expect-log extension site access [a-p]{8}: onSite set
+wait 1
+cra://debug?extensionMenu=${POPUP_CONTEXT_EXTENSION_ID}&label=approved&submenu=This%20Can%20Read%20and%20Change%20Site%20Data
+expect-log extension menu approved: When You Click the Extension \| On 127\.0\.0\.1 ✓ \| On All Sites \(off\)
+cra://debug?extensionMenu=${POPUP_CONTEXT_EXTENSION_ID}&label=unpinAgain&press=Unpin
+expect-log extension pinned unpinAgain: 0$
+wait 1
+cra://debug?incognitoWindow=${PAGE}?n=private
+wait 3
+cra://debug?extensionList=private&window=incognito
+expect-log extension list private: incognito=1 \[\]$
+reject-log popup-context-current-private
+reject-log fault:

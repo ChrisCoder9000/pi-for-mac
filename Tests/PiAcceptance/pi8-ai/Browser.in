@@ -1,0 +1,51 @@
+import AppKit
+
+enum PageScript { static let world = 1024 }
+@MainActor final class Store {
+    var isPrivate = false
+    var profile = "local-profile"
+    struct Settings { var askOnPage = true }
+    var settings = Settings()
+    func isIncognito(space: UUID) -> Bool { isPrivate }
+    func profilePath(space: UUID) -> String? { profile }
+}
+@MainActor final class Page {
+    var reads = 0
+    var completion: ((String?, Error?) -> Void)?
+    func evaluate(inIsolatedWorld world: Int, params: String, completion: @escaping (String?, Error?) -> Void) {
+        precondition(world == PageScript.world)
+        precondition(params.contains("getSelection()") && !params.contains("innerText") && !params.contains("innerHTML"))
+        reads += 1
+        self.completion = completion
+    }
+}
+@MainActor final class BrowserManager {
+    struct Context: Equatable {
+        var url = "https://example.test/hidden-token"
+        var tabID = UUID()
+        var incognito = false
+        var navigationRevision = 0
+    }
+    var page: Context? = Context()
+    var askOnPageFocusRevision: UInt = 1
+    var visibleTabID: UUID? { page?.tabID }
+    var documentAvailable = true
+    func findPageContext() -> Context? { page }
+    func askOnPageContext() -> Context? { documentAvailable ? page : nil }
+}
+@MainActor final class AppDelegate: NSObject, NSApplicationDelegate { weak var main: MainWindowController? }
+@MainActor final class CommandBarController {}
+@MainActor final class LittleWindowController: NSWindowController {}
+@MainActor final class MainWindowController {
+    struct Window { var isVisible = true }
+    var window: Window? = Window()
+    let app = AppDelegate()
+    let commandBar = CommandBarController()
+    var isIncognito = false
+    var store = Store()
+    var browsers: BrowserManager! = BrowserManager()
+    var focusedSpaceID = UUID()
+    var selectedTabID: UUID? { browsers.visibleTabID }
+    var currentBrowser: Page? = Page()
+    init() { app.main = self }
+}

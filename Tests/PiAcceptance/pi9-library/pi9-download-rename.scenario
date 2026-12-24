@@ -1,0 +1,51 @@
+# A downloaded picture is renamed outside Pi, put back, and hidden from its preview.
+home
+budget rss=1000 stalls50=35
+pace 0.4
+seed settings.json {"hasSeenImportPrompt":true,"toolbarDefaultMigrated":true,"searchSuggestions":false}
+cra://open?url=file://${FIXTURES}/Pages/downloads.html
+expect-log loaded file:
+wait 1
+cra://debug?cdp=Input.dispatchMouseEvent&params={"type":"mousePressed","x":36,"y":88,"button":"left","clickCount":1}
+cra://debug?cdp=Input.dispatchMouseEvent&params={"type":"mouseReleased","x":36,"y":88,"button":"left","clickCount":1}
+until-log cra://debug?downloadState=picture download state picture: running=false .* finished=1
+wait 1
+cra://debug?downloads=1
+wait 1
+cra://debug?downloadsTray=drag&drag=${DATA}/drag.png
+expect-log downloads tray drag: open=true .* drag=row [0-9]+x48
+cra://debug?downloads=0
+cra://debug?libraryCopy=Swatch.png&from=list
+expect-log library copy Swatch\.png: Copy Image$
+cra://debug?pasteboardItems=download
+expect-log pasteboard items download: 1 files=Swatch\.png$
+cra://debug?pasteboardImage=download
+expect-log pasteboard image download: 64x24$
+cra://debug?libraryDownloads=before
+expect-log library downloads before: Swatch\.png:
+pi-nine-rename
+cra://debug?libraryDownloads=renamed
+expect-log library downloads renamed: $
+cra://debug?downloadsList=moved
+expect-log downloads list moved:
+reject-log downloads list moved: .*Swatch\.png
+pi-nine-restore
+cra://debug?libraryDownloads=returned
+expect-log library downloads returned: Swatch\.png:
+cra://action/viewDownloads
+until-log cra://debug?libraryShown=open library shown open: downloads
+cra://debug?libraryDownloadClick=Swatch.png
+until-log cra://debug?mediaPreviewShows=picture media preview shows picture: Swatch\.png 1 of 1$
+cra://debug?mediaPreviewShows=hide&do=hide
+until-log cra://debug?mediaPreviewShows=hidden media preview shows hidden: none
+cra://debug?libraryDownloads=hidden
+expect-log library downloads hidden: $
+cra://debug?downloadsList=hidden
+expect-log downloads list hidden:
+reject-log downloads list hidden: .*Swatch\.png
+relaunch
+wait 2
+cra://debug?libraryDownloads=restarted
+expect-log library downloads restarted: $
+pi-nine-export
+reject-log fault:

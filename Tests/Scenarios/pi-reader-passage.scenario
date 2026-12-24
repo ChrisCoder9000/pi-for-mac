@@ -1,0 +1,33 @@
+home
+cra://open?url=${ORIGIN}/pi-flags.html
+expect-log loaded 127\.0\.0\.1 \(HTTP 200\)
+until-log cra://debug?reader=loaded reader loaded: offered=1 open=0
+cra://debug?cdp=Runtime.evaluate&params={"expression":"Array.from(document.querySelectorAll('h1,h2,h3'),h=>h.tagName.concat('-',h.textContent)).join('/')"}
+expect-log Cra cdp Runtime.evaluate .*"value":"H1-Signal flags/H2-Passage 1/H3-Beacon 1/H2-Passage 2/H3-Beacon 2/H2-Passage 3/H3-Beacon 3/H2-Passage 4/H3-Beacon 4/H2-Passage 5/H3-Beacon 5/H2-Passage 6/H3-Beacon 6"
+cra://debug?cdp=Runtime.evaluate&params={"expression":"Array.from(document.images,i=>[i.alt,i.complete,i.naturalWidth,i.naturalHeight].join(':')).join('/')"}
+expect-log Cra cdp Runtime.evaluate .*"value":"blue:true:32:32/orange:true:32:32"
+cra://debug?cdp=Runtime.evaluate&params={"expression":"(()=>{const p=document.querySelector('strong');p.scrollIntoView({block:'center'});const r=document.createRange();r.selectNodeContents(p);const s=getSelection();s.removeAllRanges();s.addRange(r);window.snapshot=[location.href,scrollY,history.length,p.getBoundingClientRect().top];return ['start',scrollY>2500,scrollY,s.toString()].join(':')})()"}
+expect-log Cra cdp Runtime.evaluate .*"value":"start:true:[0-9.]+:Follow the blue channel at dawn"
+cra://debug?key=r,15,1572864
+until-log cra://debug?reader=open reader open: offered=1 open=1 shown=1 keys=1 title=Signal flags
+until-log cra://debug?readerEval=ready&js=Array.from(document.images,i=>i.naturalWidth).join(':') reader eval ready: 32:32$
+cra://debug?readerEval=headings&js=Array.from(document.querySelectorAll('h1,h2,h3'),h=>h.tagName.concat('-',h.textContent)).join('/')
+expect-log reader eval headings: H1-Signal flags/H2-Passage 1/H3-Beacon 1/H2-Passage 2/H3-Beacon 2/H2-Passage 3/H3-Beacon 3/H2-Passage 4/H3-Beacon 4/H2-Passage 5/H3-Beacon 5/H2-Passage 6/H3-Beacon 6$
+cra://debug?readerEval=illustrations&js=Array.from(document.images,i=>[i.alt,i.complete,i.naturalWidth,i.naturalHeight].join(':')).join('/')
+expect-log reader eval illustrations: blue:true:32:32/orange:true:32:32$
+cra://debug?readerEval=selection&js=(()=>{const p=document.querySelector('strong');p.scrollIntoView({block:'center'});const r=document.createRange();r.selectNodeContents(p);const s=getSelection();s.removeAllRanges();s.addRange(r);return ['selected',scrollY>2500,scrollY,s.toString()].join(':')})()
+expect-log reader eval selection: selected:true:[0-9.]+:Follow the blue channel at dawn$
+cra://debug?readerEval=movement&js=(()=>{scrollTo(0,100);return [scrollY,getSelection().toString()].join(':')})()
+expect-log reader eval movement: 100:Follow the blue channel at dawn$
+cra://debug?key=%1B,53,0
+until-log cra://debug?reader=escaped reader escaped: offered=1 open=0
+wait 1
+cra://debug?cdp=Runtime.evaluate&params={"expression":"(()=>{const a=window.snapshot;return ['back',location.href===a[0],scrollY,scrollY-a[1],history.length===a[2],document.querySelector('strong').getBoundingClientRect().top-a[3],getSelection().toString()].join(':')})()"}
+expect-log Cra cdp Runtime.evaluate .*"value":"back:true:[0-9.]+:0:true:0:Follow the blue channel at dawn"
+cra://open?url=${ORIGIN}/pi-short.html
+expect-log loaded 127\.0\.0\.1 \(HTTP 200\)
+wait 2
+cra://debug?reader=plain
+expect-log reader plain: offered=0 open=0
+cra://action/readerMode
+until-log cra://debug?reader=asked reader asked: offered=0 open=1 shown=1

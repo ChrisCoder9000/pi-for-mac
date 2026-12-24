@@ -1,0 +1,23 @@
+# Pi opens the production import panel from the command registry. No user browser data.
+home
+env CRA_DIA_DIR=${FIXTURES}/Dia
+env CRA_ARC_DIR=${FIXTURES}/ArcLongSpace
+wait 1
+cra://action/importData
+wait 1
+cra://debug?importList=order
+expect-log import list order: arc\*,dia\*,.*bookmarks-file\*?$
+until-log cra://debug?importPreview=pick import preview pick: step=source favorites=10
+cra://debug?importPreview=show
+wait 1
+cra://debug?importPreview=read
+expect-log import preview read: step=spaces favorites=10 rows=23 tall=1[0-9][0-9][0-9] room=416 at=0$
+cra://debug?importPreview=folder
+wait 1
+cra://debug?importPreview=read
+expect-log import preview read: step=spaces favorites=10 rows=26 tall=1[0-9][0-9][0-9] room=416 at=0$
+cra://debug?importPreview=bottom
+wait 1
+cra://debug?importPreview=read
+expect-log import preview read: step=spaces favorites=10 rows=26 tall=1[0-9][0-9][0-9] room=416 at=[1-9][0-9]+$
+reject-log fault:

@@ -1,0 +1,206 @@
+import Foundation
+import CraCore
+
+// Lexical test doubles. These classes do not import, subclass, or call AppKit.
+final class NSPasteboard {
+    typealias Name = String
+    enum Kind { case string }
+    static let general = NSPasteboard(name:"general-spy")
+    let name: Name
+    var writes: [String] = []
+    var content: String?
+    init(name:Name) { self.name=name }
+    func clearContents() { content=nil }
+    func setString(_ s:String, forType:Kind) { content=s; writes.append(s) }
+}
+class NSView {
+    var parent:NSView?
+    func isDescendant(of host:NSView) -> Bool { parent === host }
+}
+class Window {
+    var isVisible=true, firstResponder:Any?
+    weak var drawnIn:Window?
+    func hangs(on w:Window?) -> Bool { false }
+}
+class LittleWindow:Window {
+    var host:NSView?=NSView()
+    var browserWindow:Window? { drawnIn }
+}
+enum NSApp { static var keyWindow:Window? }
+enum L10n { static func tr(_ s:String)->String {s} }
+enum CraLog { static func note(_ s:String){}; static func host(_ s:String)->String{s} }
+enum Action:Equatable { case share(String) }
+class ToastHost {
+    var messages:[String]=[], last:Action?
+    func showToast(_ s:String,action:Action?=nil) { messages.append(s); last=action }
+}
+final class Browser {
+    var currentTitle:String?="π", currentURL:String
+    var showsPageLoading=false, canGoBack=false, canGoForward=false
+    var reloads=0,stops=0
+    init(_ url:String) {currentURL=url}
+    func reload(){reloads+=1}
+    func stopLoading(){stops+=1}
+    func reloadIgnoringCache(){fatalError()}
+}
+struct Tab { var url:String }
+struct Item { var tab:Tab?, displayTitle="π" }
+struct Row { let url:String; let isPage:Bool }
+final class CommandBar {
+    var isOpen=false,selectedIndex=0,items:[Row]=[]
+    var result:CommandBar{self}
+    func close(){isOpen=false}
+}
+final class Store {
+    var selectedTabID:UUID?=UUID()
+    var settings:Store{self}
+    var showToolbar=false
+    var tabs:[UUID:Item]=[:], listed:[UUID]=[]
+    var selectedTab:Item?{selectedTabID.flatMap(item)}
+    func item(_ id:UUID)->Item?{tabs[id]}
+    func listedTabIDs(in space:UUID,window:UUID)->[UUID]{listed}
+    func refreshesIgnoringCache(url:String)->Bool{false}
+}
+final class Bar {
+    var reload:()->Void={},onCopy:()->Void={},onReload:()->Void={},copy:(String)->Void={_ in}
+}
+final class LittleWindowController:ToastHost {
+    var isParked=false,closingPeek=false,isPeek=true
+    var window:Window?=LittleWindow()
+    let peekID=UUID(),bar=Bar()
+    var browser:Browser?
+    var state=(url:"stale",title:"stale")
+    var focused=0
+    func focusPage(){focused+=1}
+    @KEYS_IN@
+    @URL@
+    @LITTLE_COPY@
+    @LITTLE_URL@
+    func wire(){
+        @CARD_RELOAD@
+        @CARD_COPY@
+    }
+    func handle(action id:String)->Bool {
+        @LITTLE_ROUTE@
+        @LITTLE_RELOAD@
+        @LITTLE_CASE@
+        default:return false
+        }
+        return true
+    }
+}
+final class AppDelegate:ToastHost {
+    var app:AppDelegate{self}
+    var main:AppDelegate{self}
+    var sidebarUI:AppDelegate{self}
+    let store=Store(),commandBar=CommandBar(),sidebarActions=Bar()
+    var littleWindows:[LittleWindowController]=[]
+    var peeks:[LittleWindowController]{littleWindows}
+    var peekPage:PeekAddress.Page?
+    var multiSelection:Set<UUID>=[]
+    let windowID=UUID(),focusedSpaceID=UUID(),visibleTabID=UUID()
+    var browsers:AppDelegate{self}
+    var currentBrowser:Browser?
+    func duplicateIfReloadClickAsks(_ id:UUID)->Bool{false}
+    @PASTE@
+    @MAIN_COPY@
+    @KEYS@
+    @FRONT@
+    @SIDE_PEEK@
+    @SYNC@
+    func wire(){
+        @SIDE_RELOAD@
+        sidebarActions.copy = { [weak self] id in
+            @SIDE_COPY@
+        }
+    }
+    func perform(_ id:String){
+        @ROUTE@
+        @MAIN_SWITCH@
+        @MAIN_CASE@
+        @RELOAD@
+        default:fatalError()
+        }
+    }
+}
+@main struct Probe {
+    static func main(){
+        let patched = !CommandLine.arguments.contains("--baseline")
+        let app=AppDelegate(), key=Window(), parent=Browser("https://parent.invalid/p?n=share&utm_source=n&utm_medium=e&utm_campaign=dec&fbclid=abc&id=7#frag")
+        let clean="https://parent.invalid/p?n=share&id=7#frag"
+        let receiver=AppDelegate.pasteboard, spy=NSPasteboard.general
+        NSApp.keyWindow=key
+        app.currentBrowser=parent
+        app.wire()
+        let id=app.store.selectedTabID!, second=UUID()
+        app.store.tabs[id]=Item(tab:Tab(url:parent.currentURL))
+        let duplicate="https://x.invalid/q?x=1&x=2&sig=a%2Bb%2F%3D&utm_source=x#π"
+        let kept="https://x.invalid/q?x=1&x=2&sig=a%2Bb%2F%3D#π"
+        app.store.tabs[second]=Item(tab:Tab(url:duplicate))
+        app.store.listed=[second,id]
+        app.perform("copyURL")
+        precondition(receiver.content==clean && receiver.writes.count==1 && spy.writes.isEmpty)
+        precondition(app.last == .share(clean) && app.messages.last=="Copied Current URL")
+        app.multiSelection=[id,second]
+        app.perform("copyURL")
+        precondition(receiver.content==kept+"\n"+clean && app.messages.last=="Copied item links")
+        app.multiSelection=[]
+        app.commandBar.items=[Row(url:duplicate,isPage:true)]
+        app.commandBar.isOpen=true
+        app.perform("copyURL")
+        precondition(receiver.content==kept && !app.commandBar.isOpen && app.last == .share(kept))
+        app.perform("copyURLMarkdown")
+        precondition(receiver.content=="[π](\(clean))")
+        print("PASS main command, share toast payload, ordered picks, command bar, Markdown, duplicate keys, escaped signature value, fragment")
+        let peek=LittleWindowController()
+        let preview=Browser("https://preview.invalid/?q=yes&utm_source=peek#π")
+        let stripped="https://preview.invalid/?q=yes#π"
+        let expected=patched ? stripped:preview.currentURL
+        let target=patched ? receiver:spy
+        let other=patched ? spy:receiver
+        peek.browser=preview
+        peek.window?.drawnIn=key
+        let child=NSView()
+        child.parent=(peek.window as! LittleWindow).host
+        key.firstResponder=child
+        app.littleWindows=[peek]
+        peek.wire()
+        for toolbar in [false,true] {
+            app.store.showToolbar=toolbar
+            app.syncPeekAddress()
+            precondition(app.peekPage?.url==preview.currentURL && (app.sidebarPeek == nil)==toolbar)
+            precondition(app.keyLittleWindow === peek)
+            precondition(PeekAddress.cardHasBar(showToolbar:toolbar,autoHidePeekToolbar:false,easel:false)==toolbar)
+            let n=target.writes.count, o=other.writes.count, r=preview.reloads, s=preview.stops, t=app.messages.count
+            let clickReload=toolbar ? peek.bar.onReload : app.sidebarActions.reload
+            clickReload()
+            preview.showsPageLoading=true
+            clickReload()
+            preview.showsPageLoading=false
+            precondition(preview.reloads==r+1 && preview.stops==s+1)
+            if toolbar { peek.bar.onCopy() } else { app.sidebarActions.copy("copyURL") }
+            precondition(target.writes.count==n+1 && target.content==expected && peek.last == .share(expected))
+            app.perform("reload")
+            app.perform("copyURL")
+            precondition(preview.reloads==r+2 && target.writes.count==n+2 && target.content==expected && peek.last == .share(expected))
+            precondition(other.writes.count==o && parent.reloads==0 && parent.stops==0 && app.messages.count==t)
+            print("PASS toolbar=\(toolbar) button + command targets, stop loading, parent untouched. Copy receiver=\(target.name) content=\(expected)")
+        }
+        peek.isPeek=false
+        peek.window?.drawnIn=nil
+        NSApp.keyWindow=peek.window
+        let n=target.writes.count
+        app.perform("copyURL")
+        precondition(target.writes.count==n+1 && target.content==expected && peek.last == .share(expected))
+        app.perform("copyURLMarkdown")
+        precondition(target.writes.count==n+2 && target.content=="[π](\(expected))")
+        print("PASS Little Window normal + Markdown receiver=\(target.name)")
+        peek.isParked=true
+        NSApp.keyWindow=key
+        app.syncPeekAddress()
+        app.perform("reload")
+        app.perform("copyURL")
+        precondition(app.peekPage==nil && parent.reloads==1 && receiver.content==clean)
+        print("PASS parent restored, normal receiver writes=\(receiver.writes.count), general-spy writes=\(spy.writes.count)")
+    }
+}

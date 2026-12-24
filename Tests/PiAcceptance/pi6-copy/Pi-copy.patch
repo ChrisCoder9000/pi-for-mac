@@ -1,0 +1,37 @@
+--- a/Sources/Cra/UI/Windows/LittleWindowController+Profile.swift
++++ b/Sources/Cra/UI/Windows/LittleWindowController+Profile.swift
+@@ -1,4 +1,5 @@
+ import AppKit
++import CraCore
+ import CraEngine
+ import SwiftUI
+ 
+@@ -296,7 +297,7 @@
+             }
+         case "copyURL": copyURL()
+         case "copyURLMarkdown":
+-            copy("[\(browser?.currentTitle ?? state.title)](\(currentURL))")
++            copy(CleanURL.markdown(title: browser?.currentTitle ?? state.title, url: currentURL))
+             showToast(L10n.tr("Copied URL as Markdown"))
+         case "viewSource": browser?.viewSource()
+         case "devTools": runDevTools(.toggle)
+@@ -356,14 +357,15 @@
+     }
+ 
+     private func copy(_ s: String) {
+-        NSPasteboard.general.clearContents()
+-        NSPasteboard.general.setString(s, forType: .string)
++        AppDelegate.pasteboard.clearContents()
++        AppDelegate.pasteboard.setString(s, forType: .string)
+     }
+ 
+     /// ⇧⌘C and the link button: Arc's toast over the window's top-right corner, as in a browser window.
+     func copyURL() {
+-        copy(currentURL)
+-        showToast(L10n.tr("Copied Current URL"), action: .share(currentURL))
++        let clean = CleanURL.withoutTrackers(currentURL)
++        copy(clean)
++        showToast(L10n.tr("Copied Current URL"), action: .share(clean))
+     }
+ 
+     /// The toast sits 8 pt under the window's top, over the toolbar (Arc's Little Arc).

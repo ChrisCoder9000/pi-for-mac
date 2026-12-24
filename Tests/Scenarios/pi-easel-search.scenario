@@ -1,0 +1,31 @@
+# App-local synthetic keys only. No global input or foreground switch.
+budget rss=800 stalls50=15
+seed settings.json {"hasSeenImportPrompt":true,"toolbarDefaultMigrated":true}
+cra://action/appearanceDark
+cra://open?url=${PAGE}?n=easel-key
+expect-log loaded 127\.0\.0\.1 \(HTTP 200\)
+wait 1
+cra://debug?key=e,14,393216&page=1&source=keyboard
+wait 2
+cra://debug?browserWindows=keyed
+expect-log Cra browser windows keyed: kind=normal .*open=easel://[0-9A-F-]{36} page=1
+cra://debug?easelTitle=Trip
+expect-log easel title Trip: typed=Trip .*dark=1$
+cra://action/viewEasels
+wait 1.5
+cra://debug?easelTileHover=1
+expect-log easel tile: hover=on .*title=Trip$
+cra://debug?key=z,6,0&source=keyboard
+wait 1
+cra://debug?easelTileHover=0
+expect-log easel tile: none$
+cra://debug?key=%7F,51,0&source=keyboard
+wait 0.5
+cra://debug?key=r,15,0&source=keyboard
+wait 1
+cra://debug?easelTileHover=0
+expect-log easel tile: hover=off .*title=Trip$
+cra://debug?easelTile=open
+wait 1.5
+cra://debug?peeks=found
+expect-log Cra peeks found: shown easel://[0-9A-F-]{36}$
