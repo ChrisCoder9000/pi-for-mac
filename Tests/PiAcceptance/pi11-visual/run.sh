@@ -27,6 +27,27 @@ test "$(plutil -extract CFBundleIdentifier raw "$CRA_APP/Contents/Info.plist")" 
 cp -R scripts test-local.sh "$work/"
 cp -R Tests/Fixtures "$work/Tests/"
 for name; do cp "Tests/Scenarios/$name.scenario" "$work/Tests/Scenarios/"; done
+# The developer toolbar follows the first Space's Auto theme. The
+# archived reference used Graphite. Pin only this test process to Dark,
+# as the media fixture already does. Leave system preferences untouched.
+case "${PI_VISUAL_APPEARANCE:-dark}" in
+    dark)
+        if [[ -f "$work/Tests/Scenarios/toolbar-pinned-extensions.scenario" ]]; then
+            awk '{
+                if ($0 == "cra://action/toggleDeveloperMode" && !seen++) {
+                    print "cra://debug?systemAppearance=dark"
+                    print "wait 1"
+                }
+                print
+                if ($0 == "snapshot PaneToolbarView toolbar-pinned-developer") {
+                    print "cra://debug?systemAppearance=system"
+                    print "wait 1"
+                }
+            }' "$sourceRoot/Tests/Scenarios/toolbar-pinned-extensions.scenario" > "$work/Tests/Scenarios/toolbar-pinned-extensions.scenario"
+        fi ;;
+    system) ;;
+    *) echo "PI_VISUAL_APPEARANCE must be dark or system" >&2; exit 2 ;;
+esac
 # Pi and Cra see the same pixels. Keep the two separate verdicts even when
 # the first comparison fails or the renderer supplies no image.
 status=0

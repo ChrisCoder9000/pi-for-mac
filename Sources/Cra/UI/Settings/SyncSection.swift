@@ -19,12 +19,12 @@ struct SyncSection: View {
         VStack(alignment: .leading, spacing: 0) { content }
             .sheet(isPresented: $showsSelection) { PiSelectedReview(sync: sync) }
             .sheet(isPresented: $showsDetails) { CloudSyncDetailsSheet { showsDetails = false }.environment(sync) }
-            .alert(L10n.tr("Use the sidebar from your other Mac?"), isPresented: Binding(get: { sync.pendingChoice != nil }, set: { _ in })) {
-                Button(L10n.tr("Use That Sidebar")) { sync.useRemote() }
-                Button(L10n.tr("Replace It with This Mac’s")) { sync.useLocal() }
-                Button(L10n.tr("Cancel"), role: .cancel) { sync.disable() }
-            } message: {
-                if let found = sync.pendingChoice { Text(L10n.tr("\(Self.describe(found)) Using it replaces this Mac’s sidebar, settings and shortcuts, and adds its easels without removing any of this Mac’s.")) }
+            .sheet(isPresented: Binding(get: { sync.pairingPreview != nil }, set: { _ in })) {
+                if let preview = sync.pairingPreview, let summary = sync.pendingChoice {
+                    PiPairingReview(sync: sync, preview: preview, summary: summary)
+                        .id(preview.id)
+                        .interactiveDismissDisabled()
+                }
             }
             .alert(L10n.tr("Import these settings?"), isPresented: Binding(get: { importing != nil }, set: { if !$0 { importing = nil } })) {
                 Button(L10n.tr("Import")) {
@@ -366,5 +366,86 @@ struct SyncSection: View {
         .onAppear { service.start(sync) }
         .onChange(of: choice) { _,_ in preview = nil; note = nil }
         .onDisappear { task?.cancel() }
+    }
+}
+
+/// Replacement is a separate decision tied to the same snapshot as the visible counts.
+private struct PiPairingReview: View {
+    let sync: SettingsSyncService
+    let preview: SettingsSyncService.PairingPreview
+    let summary: SyncBundleSummary
+    @State private var replacing: SettingsSyncService.PairingAction?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Label("Review full sync", systemImage: "arrow.triangle.2.circlepath")
+                .font(.title2.bold())
+            Text("From \(summary.device) · \(summary.writtenAt.formatted(date: .abbreviated, time: .shortened))")
+                .foregroundStyle(.primary.opacity(0.82))
+                .lineLimit(2)
+            Grid(alignment: .trailing, horizontalSpacing: 22, verticalSpacing: 9) {
+                GridRow {
+                    Text("Included").gridColumnAlignment(.leading)
+                    Text("This Mac")
+                    Text("Incoming")
+                    Text("Merged")
+                }.font(.callout.weight(.semibold)).foregroundStyle(.primary.opacity(0.82))
+                Divider()
+                row("Spaces", preview.localSpaces, preview.remoteSpaces, preview.mergedSpaces)
+                row("Tabs", preview.localTabs, preview.remoteTabs, preview.mergedTabs)
+                row("Easels", preview.localEasels, preview.remoteEasels, preview.mergedEasels)
+                row("Custom shortcuts", preview.localShortcuts, preview.remoteShortcuts, preview.mergedShortcuts)
+            }
+            .monospacedDigit()
+            .padding(14)
+            .background(.quaternary, in: RoundedRectangle(cornerRadius: 12))
+            Text("Keep Spaces from both Macs. Incoming edits to shared items and settings take priority. If both Macs customized the same shortcut, Pi keeps this Mac’s choice.")
+            Text("Full sync includes all regular Spaces, even those excluded from selected copies. Notes, logins and history stay on this Mac.")
+                .foregroundStyle(.primary.opacity(0.82))
+            if let error = sync.error {
+                Label(error, systemImage: "exclamationmark.triangle.fill").accessibilityLabel("Sync paused. \(error)")
+            } else if preview.mergedShortcuts == nil {
+                Label("Pi couldn’t read both shortcut files. Check them before merging.", systemImage: "exclamationmark.triangle.fill")
+            }
+            Divider()
+            HStack {
+                Menu("Replace…") {
+                    Button("Replace This Mac’s Sidebar…") { replacing = .useRemote }
+                    Button("Replace the Sync Folder…") { replacing = .useLocal }
+                }
+                .fixedSize()
+                .disabled(sync.pairingBusy)
+                Spacer()
+                if sync.pairingBusy { ProgressView().controlSize(.small) }
+                Button("Cancel", role: .cancel) { sync.disable() }.keyboardShortcut(.cancelAction)
+                Button("Merge Both") { sync.mergeBoth(preview.id) }
+                    .buttonStyle(.borderedProminent)
+                    .tint(Color(red: 0.30, green: 0.24, blue: 0.82))
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(sync.pairingBusy || preview.mergedShortcuts == nil)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(24)
+        .frame(width: 498)
+        .alert(replacing == .useRemote ? "Replace this Mac’s sidebar?" : "Replace the sync folder?",
+               isPresented: Binding(get: { replacing != nil }, set: { if !$0 { replacing = nil } }),
+               presenting: replacing) { action in
+            Button("Replace", role: .destructive) { sync.resolvePairing(preview.id, action) }
+            Button("Cancel", role: .cancel) {}
+        } message: { action in
+            Text(action == .useRemote
+                 ? "Incoming Spaces, settings and shortcuts replace this Mac’s. Incoming Easels are added or updated. Spaces only on this Mac will be lost."
+                 : "This Mac’s Spaces, settings, shortcuts and Easels replace the folder contents. Other Macs can lose items the next time they sync.")
+        }
+    }
+
+    private func row(_ name: String, _ local: Int?, _ incoming: Int?, _ merged: Int?) -> some View {
+        GridRow {
+            Text(name)
+            Text(local.map(String.init) ?? "—")
+            Text(incoming.map(String.init) ?? "—")
+            Text(merged.map(String.init) ?? "—").bold()
+        }
     }
 }

@@ -2,6 +2,8 @@
 
 The two background browser scenarios cover the opt-in card for local media and the normal, developer and focused split toolbars with two pinned extensions. Run on a Mac with a 2× display. The toolbar case uses a local page on port 47125. Each run has an isolated home, Chromium state, named test pasteboard and runner directory.
 
+The archived developer bar used Graphite, the dark half of the first Space’s Auto theme. The runner sets the appearance of the test process to dark for that single capture, then restores automatic appearance. The original source scenario, the references and the pixel thresholds are unchanged. Set `PI_VISUAL_APPEARANCE=system` to retain the host appearance throughout. On a light Mac the Auto theme uses Sky, so the blue developer bar differs from the Graphite reference.
+
 From an extracted Pi source directory, set `CRA_APP` to an absolute path to the Pi test app if it is outside `build/Pi.app`.
 
 ```bash

@@ -21,6 +21,7 @@ import CraCore
         let dataDir: URL
     }
     var review = PiImportReview()
+    var arcPreview = PiArcPreview.all
     var profileNameMap = ["Default":"Personal","Profile 1":"Studio"]
     var source: Origin? = Origin(kind: .arc, dataDir: ArcImporter.userData)
     var failures: [String] = []

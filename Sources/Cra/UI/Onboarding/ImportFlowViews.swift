@@ -171,6 +171,17 @@ private struct PiLearningUndoButton: View {
 private struct SourceStep: View {
     let model: ImportFlowModel
     let c: ImportColors
+    @State private var choosingArcData = false
+
+    private func pick(_ source: ImportSource) {
+        guard model.sources.contains(source) else { return }
+        if source.kind == .arc {
+            choosingArcData = true
+        } else {
+            withAnimation(.easeOut(duration: 0.18)) { model.select(source) }
+        }
+    }
+
     var body: some View {
         ZStack(alignment: .topLeading) {
             StepHeader(title: "Import from another browser",
@@ -184,7 +195,7 @@ private struct SourceStep: View {
                     PiLearningUndoButton(model: model)
                     LazyVGrid(columns: cols, alignment: .leading, spacing: ImportMetrics.gap) {
                         ForEach(model.listedSources) { s in
-                            BrowserCard(source: s, model: model, c: c)
+                            BrowserCard(source: s, model: model, c: c) { pick(s) }
                         }
                     }
                 }
@@ -217,6 +228,54 @@ private struct SourceStep: View {
                     .offset(x: -1, y: ImportMetrics.buttonTop)
             }
         }
+        .sheet(isPresented: $choosingArcData) {
+            ArcPreviewPicker(preview: model.arcPreview) { model.select(.arc, arc: $0) }
+        }
+    }
+}
+
+private struct ArcPreviewPicker: View {
+    @Environment(\.dismiss) private var dismiss
+    @State var preview: PiArcPreview
+    let apply: (PiArcPreview) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("What should Pi read from Arc?").font(.title2.bold())
+            Text("Pi opens Arc’s sidebar for Spaces, tabs, Favorites and themes. Choose any extra data to preview. You’ll decide what to import next.")
+                .foregroundStyle(.primary.opacity(0.82)).fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Button("Select All") { preview = .all }
+                Button("Sidebar Only") { preview = PiArcPreview() }
+            }.buttonStyle(.link)
+            Divider()
+            VStack(alignment: .leading, spacing: 10) {
+                Toggle("Archived tabs", isOn: $preview.archive)
+                Toggle("Learned Command Bar choices", isOn: $preview.ranking)
+                Toggle("Browser preferences", isOn: $preview.preferences)
+                Toggle("Link routing and site profiles", isOn: $preview.routing)
+                Text("Routing and preferences share a settings file. Pi keeps only the fields you select.")
+                    .font(.callout).foregroundStyle(.primary.opacity(0.82)).fixedSize(horizontal: false, vertical: true)
+                Divider()
+                Toggle("Website icons", isOn: $preview.icons)
+                Toggle("Extensions and toolbar pins", isOn: $preview.extensions)
+                Toggle("Profiles for passwords and sign-ins", isOn: $preview.signIns)
+                Text("These options check all Arc profiles. Passwords and sign-ins require separate approval. Choose history by profile in the next steps.")
+                    .font(.callout).foregroundStyle(.primary.opacity(0.82)).fixedSize(horizontal: false, vertical: true)
+            }.toggleStyle(.checkbox)
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Preview Arc") {
+                    dismiss()
+                    apply(preview)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(Color(red: 0.30, green: 0.24, blue: 0.82))
+                .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(24).frame(width: 440)
     }
 }
 
@@ -539,6 +598,7 @@ private struct BrowserCard: View {
     let source: ImportSource
     let model: ImportFlowModel
     let c: ImportColors
+    let pick: () -> Void
     @State private var hover = false
 
     /// The picked browser only: asking means reading inside its folder, which waits for the pick (#757).
@@ -575,6 +635,8 @@ private struct BrowserCard: View {
                 } else if blocked {
                     Text(L10n.tr("Needs Full Disk Access")).font(.system(size: 11)).foregroundStyle(c.body)
                         .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                } else if selected && source.kind == .arc {
+                    Text("Edit preview…").font(.system(size: 11)).foregroundStyle(c.body).underline(hover)
                 } else if selected, let plan = model.plan, !plan.spaces.isEmpty {
                     Button { model.continueFromSource() } label: {
                         Text(L10n.tr("\(model.selectedSpaces.count) of \(plan.spaces.count) spaces"))
@@ -594,11 +656,12 @@ private struct BrowserCard: View {
         .frame(width: ImportMetrics.card.width, height: ImportMetrics.card.height)
         .contentShape(shape)
         .onHover { hover = $0 }
-        .onTapGesture { withAnimation(.easeOut(duration: 0.18)) { model.select(source) } }
+        .onTapGesture(perform: pick)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(available ? source.rawValue : "\(source.rawValue), \(source.isInstalled ? "nothing to import" : "not on this Mac")")
+        .accessibilityHint(source.kind == .arc && available ? "Choose which Arc files to preview" : "")
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
-        .accessibilityAction { withAnimation(.easeOut(duration: 0.18)) { model.select(source) } }
+        .accessibilityAction { pick() }
     }
 }
 
@@ -898,11 +961,21 @@ private struct PiImportDetailSheet: View {
     @Environment(\.dismiss) private var dismiss
     var store: SidebarStore { model.importStore }
     @State private var section = "Profiles"
+    private var sections: [String] {
+        let preview = model.source?.kind == .arc ? model.arcPreview : .all
+        var tabs = ["Profiles"]
+        if preview.preferences { tabs.append("Preferences") }
+        if preview.routing { tabs.append("Routing") }
+        if preview.archive { tabs.append("Archive") }
+        if preview.extensions { tabs.append("Extensions") }
+        return tabs + ["Summary"]
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 15) {
             Text("Review import details").font(.title2.bold())
             Picker("Review", selection: $section) {
-                ForEach(["Profiles", "Preferences", "Routing", "Archive", "Extensions", "Summary"], id: \.self) { Text($0) }
+                ForEach(sections, id: \.self) { Text($0) }
             }.pickerStyle(.segmented).labelsHidden()
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 14) {
@@ -1024,7 +1097,7 @@ private struct PiImportDetailSheet: View {
                 }
             }
         }
-        if model.source?.kind.keepsChromiumHistory == true {
+        if model.canReviewProviders {
             Divider()
             Text("Search engines by profile").font(.headline)
             Text("Only built-in equivalents are offered. Check each change separately. The Default choice also supplies Pi’s fallback for profiles without a search engine.").foregroundStyle(.secondary)

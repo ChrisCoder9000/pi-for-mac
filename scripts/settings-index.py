@@ -108,6 +108,10 @@ def entries():
                 start = src.index(only[0])
                 nxt = re.search(r"\n(?:private |fileprivate )?(?:struct|enum|extension|final class|class) ", src[start + 1:])
                 src = src[start:start + 1 + nxt.start()] if nxt else src[start:]
+            # About embeds Pi's shared update controls. Index them here once for both layouts.
+            if tab == "system/about" and "PiUpdateSettings()" in src:
+                shared = open(os.path.join(ROOT, path), encoding="utf-8").read().split("struct PiUpdateSettings: View", 1)[1]
+                src = src.replace("PiUpdateSettings()", shared)
             marks = []
             for m in HEADER.finditer(src):
                 marks.append((m.start(), "header", text(m.group(1)), m.end()))

@@ -1,14 +1,9 @@
 import AppKit
-import IOKit.pwr_mgt
 import Observation
 import Sparkle
 
-/// Arc's SoftwareUpdaterClient, rebuilt from the same parts (docs/arc-reverse-engineering.md,
-/// "Software updates"): Sparkle 2 with an EdDSA-signed appcast, checked every 8 hours,
-/// downloaded in the background and installed when Cra quits. A custom user driver
-/// replaces Sparkle's windows with the updater window (Check for Updates…) and the
-/// sidebar banners, and a downloaded update installs itself once the user is away, the
-/// way Arc's auto-update restarts Arc.
+/// Sparkle manages the signed feed, scheduling, staging and replacement. Pi owns
+/// the sidebar, review window, and the once-per-install, offline changelog.
 @MainActor
 @Observable
 final class SoftwareUpdater: NSObject {
@@ -20,44 +15,35 @@ final class SoftwareUpdater: NSObject {
     /// Found by a background check while automatic updates are off.
     private(set) var foundRelease: Release?
 
-    /// The first launch after an update: "Cra Updated!" with See What's New.
-    private(set) var updatedTo: String? {
-        // The card's rows are settled when it appears, so a click on Star on GitHub saves the
-        // answer without the row leaving the card under the pointer.
-        didSet { if updatedTo != nil, oldValue == nil { updatedRows = UpdatedCardRow.rows(app?.store.settings ?? AppSettings()) } }
-    }
-
-    /// The "Cra updated!" card's rows (UpdatedCardRow.rows).
-    private(set) var updatedRows: [UpdatedCardRow] = UpdatedCardRow.allCases
+    private(set) var updatedTo: String?
+    let updatedRows: [UpdatedCardRow] = [.whatsNew, .star]
 
     /// The close button on a banner hides it until the next launch (Arc counts these in
     /// autoUpdateBannerDismissalCount).
     var bannerDismissed = false
 
-    /// Arc's "Automatically update my Arc" (Dia: "Automatically update Dia"): download in
-    /// the background and restart while the user is away. Off, a found update only shows a
-    /// banner. Stored by Sparkle as SUAutomaticallyUpdate.
-    var automaticallyUpdates = false {
-        didSet { updater?.automaticallyDownloadsUpdates = automaticallyUpdates }
-    }
-
-    private(set) var isAvailable = false
-
-    /// New or Stable (GitHub #476), each Mac's own, kept beside Sparkle's settings. A change takes effect at the next
-    /// check, which Sparkle moves up to a moment from now.
-    var channel = UpdateChannel(stored: UserDefaults.standard.string(forKey: Keys.channel)) {
+    /// One Pi setting for silent downloads. With downloads off, the sidebar still
+    /// offers releases unless the user has also turned off scheduled checks.
+    var automaticallyChecks = false {
         didSet {
-            guard channel != oldValue else { return }
-            UserDefaults.standard.set(channel.rawValue, forKey: Keys.channel)
-            CraLog.note("update channel \(channel.rawValue), feed \(feedURL ?? "none")")
-            updater?.resetUpdateCycleAfterShortDelay()
-            lookUpStable()
+            guard let updater, automaticallyChecks != updater.automaticallyChecksForUpdates else { return }
+            updater.automaticallyChecksForUpdates = automaticallyChecks
         }
     }
 
-    /// The Stable release while it is older than this build. Sparkle never installs an older version, so a Mac that
-    /// switched to Stable stays where it is until Stable passes it, and Settings offers Stable's disk image instead.
-    private(set) var olderStable: AppcastRelease?
+    var automaticallyUpdates = false {
+        didSet {
+            guard let updater, automaticallyUpdates != updater.automaticallyDownloadsUpdates else { return }
+            updater.automaticallyDownloadsUpdates = automaticallyUpdates
+        }
+    }
+
+    private(set) var isAvailable = false
+    private(set) var unavailableReason = "Move Pi to Applications to enable updates."
+    private(set) var lastCheckDate: Date?
+    @ObservationIgnored private var feedURL: String?
+    @ObservationIgnored private var changelog: SoftwareUpdater?
+    @ObservationIgnored private var shouldShowNotes = false
 
     /// This launch came from an automatic restart, so it should not take focus.
     private(set) var launchedByAutoUpdate = false
@@ -76,14 +62,8 @@ final class SoftwareUpdater: NSObject {
 
     @ObservationIgnored private var acknowledgement: (() -> Void)?
 
-    @ObservationIgnored private var autoRestartTimer: ScheduledWork?
-
-    @ObservationIgnored private var inactiveSince: Date?
-
     /// The last release Sparkle offered, so a staged copy of it can be found (showReady has no item).
     private(set) var offeredRelease: Release?
-
-    @ObservationIgnored private lazy var prewarmer = UpdatePrewarmer(clock: app?.composition.clock ?? LiveScheduler.shared)
 
     // MARK: Cra.app replaced while it runs
 
@@ -112,7 +92,7 @@ extension SoftwareUpdater {
     struct Release: Equatable {
         var version: String
         var build: String
-        var notesHTML: String?
+        var notes: String?
 
         init(version: String, build: String) {
             self.version = version
@@ -122,7 +102,7 @@ extension SoftwareUpdater {
         init(_ item: SUAppcastItem) {
             version = item.displayVersionString
             build = item.versionString
-            notesHTML = item.itemDescription
+            notes = PiUpdatePolicy.notes(item.itemDescription)
         }
     }
 
@@ -131,6 +111,7 @@ extension SoftwareUpdater {
         case idle
         case checking
         case upToDate
+        case updated(Release)
         case found(Release, downloaded: Bool)
         case downloading(received: UInt64, expected: UInt64)
         case extracting
@@ -139,14 +120,14 @@ extension SoftwareUpdater {
         case failed(String)
     }
 
-    func debugUpdated(_ v: String?) { if isAvailable { updatedTo = v } }
+    func debugUpdated(_ v: String?) { if PiUpdatePolicy.isFixture { updatedTo = v } }
 
     /// Shows the "An update is ready!" banner for `version` (screenshots, cra://debug?bannerReady=).
-    func debugReady(_ version: String?) { guard isAvailable else { return }; readyRelease = version.map { Release(version: $0, build: $0) } }
+    func debugReady(_ version: String?) { guard PiUpdatePolicy.isFixture else { return }; readyRelease = version.map { Release(version: $0, build: $0) } }
 
     /// Shows "New Cra Version Available" for `version` as a scheduled check found it, with no answer for Sparkle
     /// pending, as after Sparkle ended its session (dismissUpdateInstallation): cra://debug?bannerFound= (#2002).
-    func debugFound(_ version: String?) { guard isAvailable else { return }; foundRelease = version.map { Release(version: $0, build: $0) } }
+    func debugFound(_ version: String?) { guard PiUpdatePolicy.isFixture else { return }; foundRelease = version.map { Release(version: $0, build: $0) } }
 
     /// What the "ready" banner says, and the toast says for a window whose sidebar is hidden.
     var notice: UpdateNotice? {
@@ -159,43 +140,60 @@ extension SoftwareUpdater {
         case .ready where readyRelease == nil && replacedBy != nil:
             // Cra.app on disk is already the new one: starting it again is the whole update.
             app?.relaunch()
-        case .ready: installAndRelaunch()
+        case .ready: checkForUpdates(nil)
         case .available: showFoundUpdate()
         }
     }
 
     /// Settings ▸ Advanced, next to Check for Updates: when Sparkle last looked.
     var lastCheckSummary: String {
-        guard isAvailable else { return L10n.tr("Development builds don’t update.") }
-        guard let date = updater?.lastUpdateCheckDate else { return L10n.tr("Not checked yet.") }
+        guard isAvailable else { return unavailableReason }
+        guard let date = lastCheckDate else { return L10n.tr("Not checked yet.") }
         return L10n.tr("Last checked \(L10n.ago(date)).")
     }
 
     private enum Keys {
-        static let pendingBuild = "updateSummaryPendingBuild"
-        static let autoRelaunch = "automaticUpdateWillRelaunchApp"
-        static let channel = "updateChannel"
+        static let pendingBuild = "pi.update.pendingBuild"
+        static let seenBuild = "pi.update.seenBuild"
     }
 
-    // Pi has no signed distribution channel. Neither an inherited feed nor an
-    // environment variable can turn on a feed, even in a release configuration.
-    private var feedURL: String? { nil }
-
-    func lookUpStable() { olderStable = nil }
-
-    /// Shortens every wait of the automatic restart to this many seconds, for testing.
-    private var quickRestart: TimeInterval? { ProcessInfo.processInfo.environment["CRA_UPDATE_IDLE_SECONDS"].flatMap(TimeInterval.init) }
-
     func prepareLaunchFlags() {
-        // Never replay update prompts from a migrated preference domain.
+        // Pi never forces a restart for inactivity or trusts a migrated Cra preference.
         launchedByAutoUpdate = false
-        updatedTo = nil
+        guard PiUpdatePolicy.endpoint != nil,
+              let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String else { return }
+        let defaults = UserDefaults.standard
+        shouldShowNotes = PiUpdatePolicy.shouldCelebrate(current: build,
+            pending: defaults.string(forKey: Keys.pendingBuild), seen: defaults.string(forKey: Keys.seenBuild))
     }
 
     func start(app: AppDelegate) {
         self.app = app
-        prepareLaunchFlags()
-        // No Sparkle instance, staged update prewarm or bundle replacement watcher.
+        guard updater == nil, let endpoint = PiUpdatePolicy.endpoint else { return }
+        feedURL = endpoint
+        let client = SPUUpdater(hostBundle: .main, applicationBundle: .main, userDriver: self, delegate: self)
+        do {
+            client.sendsSystemProfile = false
+            try client.start()
+            // Read the user's per-Mac preferences before the binding observers are connected.
+            automaticallyChecks = client.automaticallyChecksForUpdates
+            automaticallyUpdates = client.automaticallyDownloadsUpdates
+            lastCheckDate = client.lastUpdateCheckDate
+            updater = client
+            isAvailable = true
+            showNotesWhenActive()
+        } catch {
+            unavailableReason = error.localizedDescription
+            CraLog.note("Pi could not start the updater: \(error.localizedDescription)")
+        }
+    }
+
+    /// Wait for a normal, foreground window. Don't steal focus on a login launch,
+    /// interrupt importing, or count a failed relaunch as a successful installation.
+    func showNotesWhenActive() {
+        guard shouldShowNotes, isAvailable, let app, !app.isOnboarding,
+              NSApp.isActive || PiUpdatePolicy.isFixture else { return }
+        openReleaseNotes()
     }
 
     /// Development builds too: scripts/build.sh replaces build/Cra.app under a running copy the same way.
@@ -266,17 +264,27 @@ extension SoftwareUpdater {
     // MARK: Actions
 
     @objc func checkForUpdates(_ sender: Any?) {
+        guard let updater, isAvailable else {
+            phase = .failed(unavailableReason)
+            showWindow()
+            return
+        }
         // A downloaded update is one click from installing; Sparkle would only resume it.
         if readyRelease != nil {
             phase = .readyToInstall
             showWindow()
             return
         }
-        if case .found = phase, choiceReply != nil {
+        if choiceReply != nil || cancellation != nil || acknowledgement != nil || phase == .extracting || phase == .installing {
             showWindow()
             return
         }
-        updater?.checkForUpdates()
+        guard updater.canCheckForUpdates else {
+            phase = .failed("Pi is checking in the background. Try again in a moment.")
+            showWindow()
+            return
+        }
+        updater.checkForUpdates()
     }
 
     /// Install and Relaunch asks before cancelling a running download (#272); the `downloadGuards`
@@ -286,7 +294,7 @@ extension SoftwareUpdater {
     /// Restart into the downloaded update (the banner, Install and Relaunch).
     func installAndRelaunch() {
         // The restart would cancel a running download: ask first, as quitting does (#272). The
-        // automatic restart never gets here while one runs (autoUpdateBlocker).
+        // scheduled background update waits for a normal quit.
         var restarts = installNow != nil || phase == .readyToInstall
         if case .found(_, downloaded: true) = phase { restarts = true }
         guard restarts, relaunchAsksAboutDownloads else { return restartIntoUpdate() }
@@ -321,24 +329,22 @@ extension SoftwareUpdater {
 
     /// The banner for an update found while automatic updates are off.
     func showFoundUpdate() {
-        guard let r = foundRelease else { return }
-        phase = .found(r, downloaded: false)
-        showWindow()
+        // Sparkle may have ended the original background session already.
+        checkForUpdates(nil)
     }
 
     /// Later, Cancel, Close and the window's close button.
     func dismissWindowAction(closeWindow: Bool = true) {
-        if let reply = choiceReply {
-            choiceReply = nil
-            foundRelease = nil
-            reply(.dismiss)
-        }
-        cancellation?()
+        let reply = choiceReply, cancel = cancellation, acknowledge = acknowledgement
+        choiceReply = nil
         cancellation = nil
-        acknowledgement?()
         acknowledgement = nil
+        foundRelease = nil
         if readyRelease == nil { phase = .idle }
         if closeWindow { window?.close() }
+        reply?(.dismiss)
+        cancel?()
+        acknowledge?()
     }
 
     /// The banner's close button. A found update is answered "later" so Sparkle goes back
@@ -356,52 +362,40 @@ extension SoftwareUpdater {
         }
     }
 
-    /// The updated banner's "Sponsor Cra" row (Arc's "Gift Arc").
-    func openSponsors() {
-        openCardRow(.sponsor)
-    }
-
-    /// The updated banner's "Star on GitHub" row (in Arc's referral row's place). Once clicked
-    /// it doesn't come back on later updates.
     func openRepository() {
-        app?.store.settings.answerStarRow()
-        openCardRow(.star)
+        guard let app else { return }
+        let browser = app.useNormalWindow()
+        _ = app.store.createTab(url: "https://github.com/ChrisCoder9000/pi-for-mac", select: true, window: browser.windowID)
+        browser.showWindow(nil)
     }
 
-    /// The updated banner's "What's new" row. The card stays so Sponsor Cra is still there
-    /// after reading; only its ✕ (or the next launch) puts it away.
+    /// A separate presentation model lets Help show the installed changelog while a
+    /// different update is downloading, without consuming Sparkle's pending reply.
     func openReleaseNotes() {
-        openCardRow(.whatsNew)
-    }
-
-    /// A card row's page in a new tab, through Air Traffic Control (#1334): a route to a space opens it there and
-    /// the window goes along, as for a URL typed in ⌘T; otherwise the space in use, where a redirect to a routed
-    /// address (the site's go/ links on to GitHub) moves it as it moves a link from another app.
-    private func openCardRow(_ row: UpdatedCardRow) {
-        guard isAvailable, let app else { return }
-        let store = app.store
-        if let space = row.routedSpace(store.settings), store.space(space) != nil, !store.isStandalone(space: space) {
-            let window = app.useNormalWindow(forSpace: space)
-            store.createTab(url: row.url, in: space, select: true, window: window.windowID)
-            CraLog.note("updated card link: \(row.url) opens in its route's space \(store.space(space)?.title ?? "?")")
-        } else {
-            let window = app.useNormalWindow()
-            let tab = store.createTab(url: row.url, select: true, window: window.windowID)
-            window.browsers.beginRedirectRouting(for: tab.id, space: store.focusedSpaceID(window: window.windowID))
+        let info = Bundle.main.infoDictionary
+        var release = Release(version: info?["CFBundleShortVersionString"] as? String ?? "dev",
+                              build: info?["CFBundleVersion"] as? String ?? "")
+        if let source = Bundle.main.url(forResource: "PiChangelog", withExtension: "txt") {
+            release.notes = PiUpdatePolicy.notes(try? String(contentsOf: source, encoding: .utf8))
         }
-        app.main.showWindow(nil)
-    }
-
-    func openDownloadPage() {
-        dismissWindowAction()
-        // This build offers no installer download.
+        let model = changelog ?? SoftwareUpdater()
+        changelog = model
+        model.phase = .updated(release)
+        if shouldShowNotes {
+            shouldShowNotes = false
+            updatedTo = release.version
+            let defaults = UserDefaults.standard
+            defaults.set(release.build, forKey: Keys.seenBuild)
+            defaults.removeObject(forKey: Keys.pendingBuild)
+        }
+        model.showWindow()
     }
 
     private func showWindow() {
         if window == nil { window = UpdaterWindowController(updater: self) }
         window?.showWindow(nil)
         window?.window?.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        if !PiUpdatePolicy.isFixture { NSApp.activate(ignoringOtherApps: true) }
     }
 
     /// `cra://debug?updaterRelaunch=<button>`: the updater window at Ready to Install, its Install and Relaunch
@@ -413,10 +407,10 @@ extension SoftwareUpdater {
     /// once SwiftUI has sized it, and the window closed. The offer has Arc's changelog column beside the
     /// controls; every other state stays the 270 pt column (#1890).
     func debugUpdaterWindow(label: String, offer: Bool) {
-        guard isAvailable else { return }
+        guard PiUpdatePolicy.isFixture else { return }
         if offer {
             var release = Release(version: "9.9.9", build: "999999999999")
-            release.notesHTML = "<ul><li>One change</li><li>Another change</li></ul>"
+            release.notes = "One change\nAnother change"
             offeredRelease = release
             phase = .found(release, downloaded: false)
         } else {
@@ -433,7 +427,7 @@ extension SoftwareUpdater {
     }
 
     func debugRelaunchClick(answer: String) {
-        guard isAvailable else { return }
+        guard PiUpdatePolicy.isFixture else { return }
         let label = "updater relaunch \(answer)"
         phase = .readyToInstall
         showWindow()
@@ -472,47 +466,47 @@ extension SoftwareUpdater {
 
     func windowDidClose() {
         switch phase {
-        case .checking, .upToDate, .found, .failed, .downloading: dismissWindowAction(closeWindow: false)
+        case .checking, .upToDate, .found, .failed, .downloading, .updated: dismissWindowAction(closeWindow: false)
         default: break
         }
     }
 
-    // MARK: Automatic restart
-
-    /// Arc restarts into a downloaded update by itself (auto_update_queued, time_since_last_active,
-    /// ignore_user_idle, active_tabs_blocked_update, window_dialog_sheet_visible). Its timing comes
-    /// from remote flags (auto-update-inactivity-delay-in-seconds, auto-update-required-idle-
-    /// duration-in-seconds); Cra waits until the user is away: Cra in the background for 10
-    /// minutes and no input for 2, or no input at all for 30.
-    private func scheduleAutoRestart() {
-        autoRestartTimer?.cancel()
-        autoRestartTimer = (app?.composition.clock ?? LiveScheduler.shared).every(max(1, min(60, quickRestart ?? 60))) { [weak self] in
-            self?.considerAutoRestart()
+    /// Only a re-signed test bundle inside its disposable profile can use these commands.
+    func debugPiUpdate(_ command: String) {
+        guard PiUpdatePolicy.isFixture else { return }
+        let model = changelog?.window?.window?.isVisible == true ? changelog! : self
+        let name: String
+        var release = model.readyRelease ?? model.offeredRelease
+        var primary = "Install and Relaunch"
+        switch model.phase {
+        case .idle: name = "idle"
+        case .updated(let r): name = "updated"; release = r
+        case .checking: name = "checking"
+        case .found(let r, let downloaded):
+            name = downloaded ? "ready" : "found"
+            release = r
+            if !downloaded { primary = "Download" }
+        case .readyToInstall: name = "ready"
+        case .upToDate: name = "upToDate"
+        case .downloading: name = "downloading"
+        case .extracting: name = "extracting"
+        case .installing: name = "installing"
+        case .failed: name = "failed"
         }
-    }
-
-    private func considerAutoRestart() {
-        guard automaticallyUpdates, installNow != nil, let app else { return }
-        let idle = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
-        let background = inactiveSince.map { Date().timeIntervalSince($0) } ?? 0
-        let q = quickRestart
-        guard (background >= q ?? 600 && idle >= q ?? 120) || idle >= q ?? 1800 else { return }
-        if let reason = app.autoUpdateBlocker() ?? (Self.holdsPowerAssertion ? "a page is playing media" : nil) {
-            NSLog("Cra: automatic update waits: %@", reason)
-            return
+        let panel = model.window?.window
+        switch command {
+        case "state":
+            let hasNotes = release?.notes?.contains("Pi test changelog") == true
+            CraLog.note("pi update state phase=\(name) visible=\(panel?.isVisible == true) version=\(release?.version ?? "-") notes=\(hasNotes)")
+        case "check", "review": checkForUpdates(nil)
+        case "notes": openReleaseNotes()
+        case "install", "later", "close":
+            let button = command == "install" ? primary : command == "later" ? "Remind Me Later" : name == "updated" ? "Done" : "Close"
+            if let panel, panel.isVisible, !DialogClick.post(button, in: panel) {
+                CraLog.note("pi update could not click \(button)")
+            }
+        default: break
         }
-        NSLog("Cra: restarting to install the downloaded update")
-        UserDefaults.standard.set(true, forKey: Keys.autoRelaunch)
-        installAndRelaunch()
-    }
-
-    /// Chromium holds a power assertion while a page plays audio or video and while a
-    /// download runs (PowerSaveBlocker), which stands in for Arc's per-tab media check.
-    private static var holdsPowerAssertion: Bool {
-        var byProcess: Unmanaged<CFDictionary>?
-        guard IOPMCopyAssertionsByProcess(&byProcess) == kIOReturnSuccess,
-              let all = byProcess?.takeRetainedValue() as? [NSNumber: [[String: Any]]] else { return false }
-        return !(all[NSNumber(value: ProcessInfo.processInfo.processIdentifier)] ?? []).isEmpty
     }
 }
 
@@ -522,7 +516,7 @@ extension SoftwareUpdater: SPUUpdaterDelegate {
     func feedURLString(for updater: SPUUpdater) -> String? { feedURL }
 
     /// The update is downloaded and extracted. Keeping the block lets the banner and the
-    /// automatic restart install it now; otherwise it installs when Cra quits.
+    /// review window install it now. Otherwise it installs on normal quit.
     func updater(_ updater: SPUUpdater, willInstallUpdateOnQuit item: SUAppcastItem,
                  immediateInstallationBlock: @escaping () -> Void) -> Bool {
         installNow = immediateInstallationBlock
@@ -530,8 +524,8 @@ extension SoftwareUpdater: SPUUpdaterDelegate {
         foundRelease = nil
         bannerDismissed = false
         UserDefaults.standard.set(item.versionString, forKey: Keys.pendingBuild)
-        scheduleAutoRestart()
-        prewarmer.staged(build: item.versionString)
+        phase = .readyToInstall
+        lastCheckDate = updater.lastUpdateCheckDate
         return true
     }
 
@@ -540,14 +534,15 @@ extension SoftwareUpdater: SPUUpdaterDelegate {
     }
 
     func updater(_ updater: SPUUpdater, didAbortWithError error: Error) {
-        NSLog("Cra: software update stopped: %@", error.localizedDescription)
+        lastCheckDate = updater.lastUpdateCheckDate
+        CraLog.note("Pi update stopped: \(error.localizedDescription)")
     }
 }
 
 // MARK: - SPUUserDriver
 
 extension SoftwareUpdater: SPUUserDriver {
-    /// Even a manually invoked permission callback declines update checks.
+    /// Checks are configured in the app bundle. Never consent to an unexpected profile request.
     func show(_ request: SPUUpdatePermissionRequest, reply: @escaping (SUUpdatePermissionResponse) -> Void) {
         reply(SUUpdatePermissionResponse(automaticUpdateChecks: false, sendSystemProfile: false))
     }
@@ -564,6 +559,7 @@ extension SoftwareUpdater: SPUUserDriver {
         choiceReply = reply
         let release = Release(appcastItem)
         offeredRelease = release
+        lastCheckDate = updater?.lastUpdateCheckDate
         phase = .found(release, downloaded: state.stage != .notDownloaded)
         if state.userInitiated {
             showWindow()
@@ -574,9 +570,10 @@ extension SoftwareUpdater: SPUUserDriver {
     }
 
     func showUpdateReleaseNotes(with downloadData: SPUDownloadData) {
-        let html = String(data: downloadData.data, encoding: .utf8)
-        if case .found(var r, let downloaded) = phase, let html {
-            r.notesHTML = html
+        guard downloadData.data.count <= 16_384 else { return }
+        if case .found(var r, let downloaded) = phase,
+           let notes = PiUpdatePolicy.notes(String(data: downloadData.data, encoding: .utf8)) {
+            r.notes = notes
             offeredRelease = r
             if foundRelease?.build == r.build { foundRelease = r }
             phase = .found(r, downloaded: downloaded)
@@ -588,12 +585,13 @@ extension SoftwareUpdater: SPUUserDriver {
     func showUpdateNotFoundWithError(_ error: Error, acknowledgement: @escaping () -> Void) {
         cancellation = nil
         self.acknowledgement = acknowledgement
+        lastCheckDate = updater?.lastUpdateCheckDate
         phase = .upToDate
         showWindow()
     }
 
     func showUpdaterError(_ error: Error, acknowledgement: @escaping () -> Void) {
-        NSLog("Cra: software update error: %@", error.localizedDescription)
+        CraLog.note("Pi software update error: \(error.localizedDescription)")
         cancellation = nil
         // Background checks fail quietly (offline, GitHub down); only a window the user
         // is looking at reports it.
@@ -603,6 +601,7 @@ extension SoftwareUpdater: SPUUserDriver {
     }
 
     func showDownloadInitiated(cancellation: @escaping () -> Void) {
+        foundRelease = nil
         self.cancellation = cancellation
         phase = .downloading(received: 0, expected: 0)
     }
@@ -627,7 +626,7 @@ extension SoftwareUpdater: SPUUserDriver {
     func showReady(toInstallAndRelaunch reply: @escaping (SPUUserUpdateChoice) -> Void) {
         choiceReply = reply
         phase = .readyToInstall
-        if let build = offeredRelease?.build ?? readyRelease?.build { prewarmer.staged(build: build) }
+        if window?.window?.isVisible != true { showWindow() }
     }
 
     func showInstallingUpdate(withApplicationTerminated applicationTerminated: Bool,
@@ -649,6 +648,7 @@ extension SoftwareUpdater: SPUUserDriver {
         cancellation = nil
         acknowledgement = nil
         guard readyRelease == nil else { return }
+        foundRelease = nil
         phase = .idle
         window?.close()
     }
@@ -656,6 +656,6 @@ extension SoftwareUpdater: SPUUserDriver {
 
 extension SoftwareUpdater: NSMenuItemValidation {
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
-        isAvailable && (readyRelease != nil || updater?.canCheckForUpdates == true || choiceReply != nil)
+        isAvailable && (readyRelease != nil || updater?.canCheckForUpdates == true || choiceReply != nil || cancellation != nil)
     }
 }

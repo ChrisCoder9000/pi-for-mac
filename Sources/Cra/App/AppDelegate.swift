@@ -660,6 +660,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if firstRun {
             isOnboarding = false
             store.settings.hasSeenImportPrompt = true
+            SoftwareUpdater.shared.showNotesWhenActive()
         }
         if let id = outcome.focusSpaceID { store.focusSpace(id) }
         // Chromium reads --load-extension only at start-up, and imported passwords
@@ -1164,6 +1165,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         keepWindowsBehindForLink()
         comingForward = false
         installURLEventHandler()
+        SoftwareUpdater.shared.showNotesWhenActive()
         // keyOnComingForward's window=<n>: made key on the next turn, once AppKit has settled the keys on the window it
         // picked, so that window becomes the one in use just before the link is handled, as in the report.
         if let w = debugKeyOnComingForwardWindow {
@@ -3645,12 +3647,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 self?.settingsController?.show(SettingsPlace(.shortcuts))
             }
         case "revealData": NSWorkspace.shared.activateFileViewerSelecting([AppPaths.supportDir])
-        case "releaseNotes":
-            let panel = NSAlert()
-            let help = PiHelp()
-            panel.messageText = help.identification
-            panel.informativeText = help.release
-            panel.runModal()
+        case "releaseNotes": SoftwareUpdater.shared.openReleaseNotes()
         case "copyAppInfo":
             copy(appInfo())
             main.showToast(L10n.tr("Copied Cra Info!"))  // Arc's `basicInfoCopied` toast, "Copied Arc Info!"

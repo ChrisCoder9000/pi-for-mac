@@ -1,22 +1,66 @@
 #!/bin/bash
-# Static checks only. Do not start a browser or touch a user's data.
+# Static checks only. Optionally pass a release's Contents/Info.plist.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-plist="${1:-resources/Info.plist}"
+plist=resources/Info.plist
+if [[ $# -gt 0 ]]; then plist="$1"; fi
 plutil -lint "$plist"
-for key in SUFeedURL SUPublicEDKey SUEnableAutomaticChecks SUAutomaticallyUpdate; do
-    if /usr/libexec/PlistBuddy -c "Print :$key" "$plist" >/dev/null 2>&1; then
-        echo "Unexpected updater key $key" >&2
-        exit 1
-    fi
-done
-updater=Sources/Cra/Services/SoftwareUpdater.swift
-reporter=Sources/Cra/Services/SharingService.swift
-if grep -nE 'SPUUpdater\(|CRA_UPDATE_FEED|SUFeedURL|URLSession|github\.com/crabrowser/cra/releases' "$updater" ||
-   grep -nE 'URLSession|URLRequest|CRA_SHARING_ENDPOINT' "$reporter"; then
-    echo "Unexpected distribution or reporting transport" >&2
-    exit 1
-fi
-grep -Fq 'var mayReport: Bool { false }' "$reporter"
-grep -Fq 'private var feedURL: String? { nil }' "$updater"
-echo "PASS — Pi has no upstream updater or reporting transport in these services"
+python3 - "$plist" <<'PY'
+from pathlib import Path
+import plistlib
+import re
+import sys
+
+
+def require(condition, message):
+    if not condition:
+        sys.exit(f"Pi isolation failed: {message}")
+
+
+source = Path("resources/Info.plist").resolve()
+built = Path(sys.argv[1]).resolve()
+require(not any(k.startswith("SU") for k in plistlib.loads(source.read_bytes())),
+        "the source plist must have no Sparkle keys")
+notes = Path("resources/PiChangelog.txt").read_bytes()
+require(len(notes) <= 16_384 and notes.decode("utf-8").strip(), "invalid bundled changelog")
+if built != source:
+    info = plistlib.loads(built.read_bytes())
+    require(info.get("CFBundleIdentifier") == "local.pi.desktop"
+            and info.get("CFBundleExecutable") == "Pi", "expected Pi.app")
+    version = re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+-pi\.([0-9]+)", info.get("CFBundleShortVersionString", ""))
+    require(version and int(version[1]) >= 13 and re.fullmatch(r"[1-9][0-9]*", info.get("CFBundleVersion", "")),
+            "expected Pi Preview 13 or later with a numeric build")
+    expected = {
+        "SUFeedURL": "https://pi-browser.chrisss.me/updates/arm64.xml",
+        "SUPublicEDKey": "yCKraAwxKFfxmen7rdNi0OyI+65OidaAarqnJfWfF6I=",
+        "SURequireSignedFeed": True, "SUVerifyUpdateBeforeExtraction": True,
+        "SUAllowsKeyRotationBeforeExtraction": False, "SUSendProfileInfo": False,
+        "SUEnableAutomaticChecks": True, "SUAutomaticallyUpdate": True,
+        "SUScheduledCheckInterval": 28_800,
+    }
+    require({k for k in info if k.startswith("SU")} == expected.keys(), "unexpected or missing Sparkle keys")
+    for key, value in expected.items():
+        require(type(info[key]) is type(value) and info[key] == value, f"invalid {key}")
+    require("LSEnvironment" not in info, "unexpected environment overrides")
+    bundled = built.parent / "Resources/PiChangelog.txt"
+    require(bundled.is_file() and not bundled.is_symlink() and bundled.read_bytes() == notes,
+            "PiChangelog.txt must match the shipped notes")
+
+service = Path("Sources/Cra/Services")
+updater = (service / "SoftwareUpdater.swift").read_text()
+policy = (service / "PiUpdatePolicy.swift").read_text()
+reporter = (service / "SharingService.swift").read_text()
+require("var mayReport: Bool { false }" in reporter, "reporting must remain disabled")
+require(not re.search(r"URLSession|URLRequest|CRA_SHARING_ENDPOINT|(?:CRA|PI)_UPDATE_(?:FEED|URL)"
+                      r"|setFeedURL|github\.com/crabrowser|crabrowser\.app|releases\.arc\.net",
+                      updater + policy + reporter), "unexpected distribution or reporting transport")
+require("let endpoint = PiUpdatePolicy.endpoint" in updater and
+        re.findall(r"\bfeedURL\s*=(?!=)\s*(.*)", updater) == ["endpoint"] and
+        "func feedURLString(for updater: SPUUpdater) -> String? { feedURL }" in updater,
+        "only PiUpdatePolicy may select the feed")
+require("sendSystemProfile: false" in updater and "client.sendsSystemProfile = false" in updater and
+        updater.index("client.sendsSystemProfile = false") < updater.index("try client.start()") and
+        not re.search(r"sendSystemProfile:\s*true|sendsSystemProfile\s*=\s*true", updater),
+        "system profile reporting must be off before Sparkle starts")
+PY
+echo "PASS — Pi update isolation and reporting checks"

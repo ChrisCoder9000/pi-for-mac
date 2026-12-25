@@ -10,10 +10,10 @@ struct UpdateNoticeTests {
         #expect(UpdateNotice.current(ready: "0.1.36", found: nil, dismissed: true) == nil)
     }
 
-    @Test func theBannerKeepsArcsWords() {
+    @Test func theBannerOffersReviewBeforeRestart() {
         let ready = UpdateNotice.ready(version: "0.1.36"), found = UpdateNotice.available(version: "0.1.36")
-        #expect((ready.title, ready.subtitle, ready.button) == ("An update is ready!", "Click to restart", "Restart"))
-        #expect((found.title, found.subtitle, found.button) == ("New Cra Version Available", "Cra 0.1.36", "Update"))
+        #expect((ready.title, ready.subtitle, ready.button) == ("An update is ready!", "See what’s new and restart", "Review"))
+        #expect((found.title, found.subtitle, found.button) == ("A new Pi is available", "Pi 0.1.36", "Update"))
     }
 
     /// With the sidebar out the banner says it; hidden, the toast does.

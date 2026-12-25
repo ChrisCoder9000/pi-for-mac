@@ -22,7 +22,7 @@ struct PiHelp {
 
             La barre de commandes permet de rechercher un onglet ou une action. Les réglages des raccourcis permettent de modifier une touche ou de la supprimer.
 
-            Pi utilise Cra et Chromium. Cette version locale ne se met pas à jour automatiquement. Utilisez un profil de test.
+            Pi utilise Cra et Chromium. Gérez les mises à jour dans Réglages → Général. Utilisez un profil de test.
             """
         }
         return """
@@ -30,13 +30,7 @@ struct PiHelp {
 
         Use the Command Bar to find a tab or action. In Settings, choose Shortcuts to assign or clear keys. Open Keyboard Shortcuts below to see your current bindings.
 
-        Pi uses Cra and Chromium. This local build has no automatic updater. Use a test profile.
+        Pi uses Cra and Chromium. Manage updates in Settings → General and read about changes in Help → Release Notes. Use a test profile.
         """
-    }
-    var release: String {
-        if french {
-            return "La recherche utilise vos raccourcis pour passer au résultat précédent ou suivant. Les sauvegardes Pi incomplètes signalent les images manquantes avant la restauration.\n\nCette version locale de Chromium ne se met pas à jour automatiquement."
-        }
-        return "Find Next and Find Previous use your chosen keys in the search field. Restore checks Pi backups for missing Note images before saving.\n\nThis build uses a bundled Chromium engine. It has no automatic update service. Install a reviewed new build to receive security fixes."
     }
 }

@@ -2,8 +2,17 @@ import AppKit
 import CraCore
 import CraEngine
 import Foundation
+import Sparkle
 
 // MARK: - Minimal app doubles so production DarkWebsitesSetting, LiveFolderManager and SoftwareUpdater compile directly.
+
+// Catch updater activation attempts here so tests never open a window or steal focus.
+@MainActor final class ApplicationStub {
+    let isActive = false
+    var activations = 0
+    func activate(ignoringOtherApps: Bool) { activations += 1 }
+}
+@MainActor let NSApp: ApplicationStub! = ApplicationStub()
 
 @MainActor
 final class SystemAppearance {
@@ -15,6 +24,8 @@ final class SystemAppearance {
 final class SidebarStore {
     struct LiveRequestContext: Equatable {
         var plugin: LiveFolderPluginConfiguration?
+        var serverURL: String?
+        var profile = "Default"
     }
 
     let clock: Scheduler
@@ -111,6 +122,7 @@ final class MainWindowStub {
 
 @MainActor
 final class AppDelegate {
+    var isOnboarding = false
     let store: SidebarStore
     let composition: AppCompositionStub
     let main = MainWindowStub()
@@ -129,10 +141,12 @@ final class AppDelegate {
 
 @MainActor
 final class UpdaterWindowController {
+    static var shown: SoftwareUpdater.Phase?
+    weak var model: SoftwareUpdater?
     var window: NSWindow?
-    init(updater: SoftwareUpdater) {}
-    func showWindow(_ sender: Any?) {}
-    func close() {}
+    init(updater: SoftwareUpdater) { model = updater }
+    func showWindow(_ sender: Any?) { Self.shown = model?.phase }
+    func close() { Self.shown = nil }
 }
 
 @MainActor
@@ -155,6 +169,8 @@ final class AppDialog {
     var window: NSWindow?
     var isShowing = false
     var actions = Actions()
+    init(title: String, message: String, actions: [DialogAction] = []) { self.title = title }
+    @discardableResult func runModal(over window: NSWindow?) -> NSApplication.ModalResponse { .alertSecondButtonReturn }
     func select(_ index: Int) {}
 }
 
@@ -183,6 +199,7 @@ enum IdleTimersPrefsTests {
         await testLiveItemsExpireInBackground()
         await testSoftwareUpdaterBundleCheckTimerLifecycle()
         testSoftwareUpdaterPrepareLaunchFlags()
+        testPiUpdateDriver()
         print("Idle timers and prefs: \(checks) checks passed")
     }
 
@@ -503,5 +520,69 @@ enum IdleTimersPrefsTests {
         unsetenv("CRA_TEST_AUTO_UPDATE_LAUNCH")
         updater.prepareLaunchFlags()
         expect(!updater.launchedByAutoUpdate && updater.updatedTo == nil, "Pi keeps automatic update launch flags disabled on repeated calls")
+    }
+
+    /// Exercise the production user driver directly with the Sparkle callbacks a
+    /// signed release would receive. No real network, installation or activation.
+    @MainActor
+    private static func testPiUpdateDriver() {
+        let driver = SoftwareUpdater()
+        var replies: [SUUpdatePermissionResponse] = []
+        driver.show(SPUUpdatePermissionRequest()) { replies.append($0) }
+        expect(replies.count == 1 && !replies[0].automaticUpdateChecks && !replies[0].sendSystemProfile,
+               "an unexpected permission prompt never opts the user in")
+
+        let item = SUAppcastItem()
+        item.displayVersionString = "0.1.0-pi.14"
+        item.versionString = "202612271312"
+        item.itemDescription = "  First change\nSecond change\n"
+        let state = SPUUserUpdateState()
+        var choices: [SPUUserUpdateChoice] = []
+        driver.showUpdateFound(with: item, state: state) { choices.append($0) }
+        expect(driver.notice == .available(version: item.displayVersionString), "a scheduled offer shows its sidebar notice")
+        expect(NSApp.activations == 0 && UpdaterWindowController.shown == nil, "a scheduled offer never interrupts the user")
+        driver.dismissBanner()
+        expect(choices == [.dismiss] && driver.notice == nil, "closing the offer dismisses that Sparkle session")
+
+        var cancelled = 0
+        state.userInitiated = true
+        driver.showUserInitiatedUpdateCheck { cancelled += 1 }
+        expect(UpdaterWindowController.shown == .checking, "manual checks open the compact window")
+        driver.showUpdateFound(with: item, state: state) { choices.append($0) }
+        let release = SoftwareUpdater.Release(item)
+        expect(UpdaterWindowController.shown == .found(release, downloaded: false),
+               "manual offers open the release notes window")
+        expect(driver.notice == nil && driver.offeredRelease?.notes == "First change\nSecond change",
+               "manual offers use the appcast notes and do not duplicate the sidebar banner")
+        let tooLong = SPUDownloadData()
+        tooLong.data = Data(repeating: 65, count: 16_385)
+        driver.showUpdateReleaseNotes(with: tooLong)
+        expect(driver.offeredRelease == release, "oversized notes do not overwrite the signed summary")
+        driver.dismissWindowAction()
+        driver.windowDidClose()
+        expect(choices == [.dismiss, .dismiss] && cancelled == 0, "Later replies once without cancelling a completed check")
+        expect(driver.phase == .idle && UpdaterWindowController.shown == nil, "Later closes the popup")
+        driver.showUserInitiatedUpdateCheck { cancelled += 1 }
+        driver.dismissWindowAction()
+        driver.windowDidClose()
+        expect(cancelled == 1, "an in-flight check receives exactly one cancellation")
+
+        let client = SPUUpdater(hostBundle: .main, applicationBundle: .main, userDriver: driver, delegate: driver)
+        let activations = NSApp.activations
+        var installs = 0
+        let pending = "pi.update.pendingBuild"
+        defer { UserDefaults.standard.removeObject(forKey: pending) }
+        let handlesQuit = driver.updater(client, willInstallUpdateOnQuit: item) { installs += 1 }
+        expect(handlesQuit && driver.notice == .ready(version: item.displayVersionString),
+               "a staged download presents the ready banner")
+        expect(installs == 0 && NSApp.activations == activations && UpdaterWindowController.shown == nil,
+               "staging alone never restarts Pi or takes focus")
+        expect(driver.readyRelease == release && UserDefaults.standard.string(forKey: pending) == item.versionString,
+               "the staged version retains its changelog and records its build for relaunch")
+        driver.dismissBanner()
+        expect(driver.notice == nil && driver.readyRelease == release && installs == 0,
+               "dismissing the banner keeps the update ready")
+        driver.installAndRelaunch()
+        expect(installs == 1 && driver.phase == .installing, "an explicit restart uses the staged install callback")
     }
 }

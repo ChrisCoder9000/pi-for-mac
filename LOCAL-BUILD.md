@@ -12,7 +12,7 @@ codesign --verify --deep --strict --verbose=2 build/Pi.app
 bash scripts/test-pi-isolation.sh build/Pi.app/Contents/Info.plist
 ```
 
-The wrapper produces an ad hoc signed **build/Pi.app**, with identifier **local.pi.desktop**. It does not install over another browser or make Pi the default. The release scheme optimizes the executable. It has no Developer ID, notarization, Pi release feed, or automated Chromium update service. A build date and local signature may vary.
+The wrapper produces an ad hoc signed **build/Pi.app**, with identifier **local.pi.desktop**. It does not install over another browser or make Pi the default. The release scheme optimizes the executable. Pi has a signed update feed for installed releases. Developer ID signing, notarization and automated Chromium engine releases remain pending. A build date and local signature may vary.
 
 ## Package the Pi installer
 
@@ -36,7 +36,7 @@ The wrapper fetches two pinned Apple silicon dependencies from their upstream re
 | Cra Framework 159.0.8154.113 | [Engine build 19](https://github.com/crabrowser/cra/releases/tag/engine-159.0.8154.113-19) | `caae0e61c6e853fb66aa88ec5047e21b204f002b5d4146ca0c90391d53aef77b` |
 | Sparkle 2.10.0 | [Release](https://github.com/sparkle-project/Sparkle/releases/tag/2.10.0) | `c2bf58aa8387266ac179357b1415d6f2635f044da8be41042af32425dae6da0c` |
 
-The Chromium engine is a compiled dependency with its own framework and helper names. The kit contains the app, integration layer and upstream patch material. A complete Chromium checkout and toolchain are outside this source kit. Sparkle is retained as a pinned build dependency. Pi disables the upstream updater and reporting service. Normal browsing, extension traffic, browser services and any explicitly enabled network features can still contact the network.
+The Chromium engine is a compiled dependency with its own framework and helper names. The kit contains the app, integration layer and upstream patch material. A complete Chromium checkout and toolchain are outside this source kit. Sparkle is retained as a pinned build dependency. Pi uses its own signed update feed and disables upstream reporting. Normal browsing, extension traffic, browser services and any explicitly enabled network features can still contact the network.
 
 ## Exercise Pi
 
@@ -213,9 +213,62 @@ The optional renderer recovery test uses a disposable home and a local loopback 
 
 The local browser harness now always provides a per-process named board, and it refuses to start any pi-copy scenario whose own named board is missing. Avoid running ad hoc clipboard scenarios outside the test harness.
 
-## Preview 11
+## Preview 13 and future Pi releases
 
-The current wrapper builds 0.1.0-pi.11. Keep this development build in a disposable profile. The prebuilt Chromium engine retains upstream Safe Storage identifiers. Builds use local signatures and have no Pi security update channel.
+Read [Preview 13](docs/pi/PREVIEW-13.md) for user-facing behavior. Update resources/PiChangelog.txt with one plain-text change per line. Set the preview version in build-local.sh and use an increasing numeric build number. The default comes from the build time. Run the updater suites on a Mac with a graphical login.
+
+```sh
+bash build-local.sh
+bash Tests/PiAcceptance/pi13-policy/run.sh
+python3 Tests/PiAcceptance/pi13-feed/run.py
+bash Tests/PiAcceptance/pi13-ui/run.sh
+bash scripts/test-idle-timers-prefs.sh
+python3 -I -S Tests/PiAcceptance/pi13-update/run.py --case all
+```
+
+The [browser rehearsal](Tests/PiAcceptance/pi13-update/README.md) creates isolated app copies, loopback feeds and disposable keys. Use the same build and real version metadata for release packaging. Only the publisher needs the dedicated Sparkle signing key in the macOS Keychain account `local.pi.desktop.updates`. Keep the signing key private and backed up. Regenerating it would break the trust chain for installed copies. Forks must choose their own identity, feed and public key before distributing a build.
+
+```sh
+bash scripts/package-pi-update.sh build/dist/preview-13
+```
+
+Choose a new directory for every build. The script generates a checked DMG, a ZIP, SHA256SUMS.txt and signed arm64.xml. It reads the version and notes from the actual bundle. It compares the ZIP with that bundle, then verifies both signatures against the embedded public key.
+
+1. Publish all four files as a GitHub prerelease at the corresponding source commit, tagged v followed by the version. Verify the public downloads against the local hashes.
+2. Serve the signed arm64.xml unchanged at https://pi-browser.chrisss.me/updates/arm64.xml. Publish the feed only after the referenced ZIP is accessible. Keep the ZIP available while its feed is in use.
+3. Run `bash Tests/PiAcceptance/pi13-published/run.sh build/dist/preview-13/arm64.xml`. This read-only check compares the remote feed byte for byte and uses Sparkle with disposable bundle IDs. An older build must find the expected release. The current build must receive no offer.
+
+An update is a new complete Pi bundle. Chromium fixes require a new engine and another release. Sparkle signatures do not provide Apple notarization.
+
+## Preview 12
+
+Preview 12 was a local development build. See [Preview 12](docs/pi/PREVIEW-12.md) for merge rules, Arc read permissions and known limits. The Chromium engine still shares the upstream storage identity. Use a disposable macOS test account with synthetic data.
+
+Run the service and view checks from the repository root. They use temporary profiles, simulated providers and offscreen SwiftUI views.
+
+~~~sh
+bash Tests/PiAcceptance/pi12-import/read-scope.sh
+bash Tests/PiAcceptance/pi9-folder/run.sh
+bash Tests/PiAcceptance/pi12-sync/run.sh
+bash Tests/PiAcceptance/pi12-ui/run.sh
+bash Tests/PiAcceptance/pi12-ui/welcome-keys.sh
+bash scripts/test-pi-sync-manifest.sh
+bash scripts/test-pi-selected-sync.sh
+bash scripts/test-cloud-sync.sh
+bash scripts/test-store.sh
+python3 scripts/test-pi-storage.py
+~~~
+
+After building, run these checks on the actual app. The upgrade fixture takes the path to your previous Preview 11 app as its first argument. Packaging verifies the ad hoc signature and the matching preview storage markers.
+
+~~~sh
+./build-local.sh
+bash Tests/PiAcceptance/pi12-browser/run.sh
+bash Tests/PiAcceptance/pi6-upgrade/run.sh "/path/to/Preview 11/Pi.app" build/Pi.app
+bash scripts/package-pi.sh
+~~~
+
+## Preview 11
 
 Under Settings > Shortcuts the classic Note keys are optional. With them on, Control Shift N creates a Note and Control Option N opens a Note in Split View. A personal assignment or an explicitly cleared key takes priority. The two commands remain available from the menu. Live Folders start paused on each Mac. Click the paused icon to review the session origins. To stop refreshes, clear Allow Updates in This Profile in the folder menu. This stops local results from being applied. A network request already sent may finish.
 
@@ -236,7 +289,7 @@ bash test-local.sh pi-note-keys pi-swipe-boundaries pi-easel-search
 bash test-local.sh pi-boost-peek pi-boost-profiles pi-boost-editor-return pi-boost-canvas-switched-off
 ```
 
-For the upgrade check, supply the Preview 10 bundle followed by the Preview 11 bundle to Tests/PiAcceptance/pi6-upgrade/run.sh. The test scripts use distinct application folders. The scenario runner assigns a private pasteboard for copy checks.
+The upgrade check also accepts a Preview 10 bundle followed by the Preview 11 bundle. The test scripts use distinct application folders. The scenario runner assigns a private pasteboard for copy checks.
 
 The registry export and Picture in Picture measurements are reproducible locally. The first command compares the 185 actions with classic Note keys disabled and enabled. The last command checks the actual widths logged by the resize scenario against the trackpad gain and the restored minimum size.
 
@@ -316,7 +369,7 @@ bash test-local.sh site-controls-settings-peek peek-site-settings-new-tab site-s
 bash test-local.sh pi9-identity-en pi9-identity-fr pi-menu-coverage
 ```
 
-All data in the folder tests is synthetic. In a real full sync pairing, the first choice can replace one side. Use That Sidebar replaces this Mac's sidebar, settings and shortcuts. Replace It with This Mac’s writes to the other folder. Cancel keeps both. The filters for selected one-way copies apply only to that tool.
+All data in the folder tests is synthetic. Preview 12 offers Merge Both, Cancel and explicit replacements. The interrupted-transfer fixture tests replacement. The pi12-sync fixture tests the merge path. Full sync and selected folder copies have separate scopes.
 
 The diagnostics test uses generated logs and an in-memory credential substitute. The consent fixture supplies simulated system responses and exercises IPv6 and per-port site origins. The sharing test uses a local page that asks to share its own tab. It switches tabs, closes the selected tab and verifies that the original page reports an ended track and both window markers clear. It does not record the desktop. Use the packaged test scripts with disposable data directories.
 

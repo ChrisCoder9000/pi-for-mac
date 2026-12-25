@@ -636,9 +636,10 @@ enum ArcImporter {
         return ArcHabitsImport.arcKeys.reduce(into: [:]) { out, key in out[key] = snapshot[key] }
     }
 
-    private static func applyPreferences(to plan: inout ImportPlan) {
+    private static func applyPreferences(to plan: inout ImportPlan, preview: PiArcPreview) {
+        guard preview.preferences || preview.routing else { return }
         let windowFile = supportDir.appendingPathComponent("StorableWindows.json")
-        if FileManager.default.fileExists(atPath: windowFile.path) {
+        if preview.preferences, FileManager.default.fileExists(atPath: windowFile.path) {
             if let info = try? windowFile.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
                info.isRegularFile == true, info.isSymbolicLink != true, let size = info.fileSize, size <= 64 * 1024 * 1024,
                let data = try? Data(contentsOf: windowFile),
@@ -657,12 +658,18 @@ enum ArcImporter {
             plan.piPreferenceAudit.failed("Arc preferences")
             return
         }
-        plan.piPreferenceAudit.inspect(prefs)
+        // Site destinations and behavior switches share one preferences file.
+        // Only materialize the requested fields, including in the audit.
+        let siteKey = "domainToProfilePreferences"
+        if preview.routing {
+            let sites = prefs[siteKey] as? [String: String] ?? [:]
+            plan.settings.siteProfiles = sites.sorted { $0.key < $1.key }.map { ImportedSiteProfile(site: $0.key, folder: $0.value) }
+        }
+        plan.piPreferenceAudit.inspect(prefs.filter { $0.key == siteKey ? preview.routing : preview.preferences })
+        guard preview.preferences else { return }
         plan.settings.autoArchive = (prefs["autoArchiveTimeThreshold"] as? String).flatMap(AutoArchiveThreshold.init(rawValue:))
         plan.settings.showToolbar = PiPreferenceAudit.boolean(prefs["topBarURLEnabled"])
         plan.settings.toolbarShowsFullURL = PiPreferenceAudit.boolean(prefs["toolbarShowFullURLsEnabledPreference"])
-        let sites = prefs["domainToProfilePreferences"] as? [String: String] ?? [:]
-        plan.settings.siteProfiles = sites.sorted { $0.key < $1.key }.map { ImportedSiteProfile(site: $0.key, folder: $0.value) }
         plan.settings.habits = ArcHabitsImport.values(in: prefs)
     }
 
@@ -677,31 +684,32 @@ enum ArcImporter {
 
     /// With `favicons` (a User Data folder, for an import), a tab Arc's caches have no icon for takes its
     /// host's from the Favicons databases there. Rebuild from Arc reads only the spaces and skips them.
-    static func plan(favicons userData: URL? = nil) throws -> ImportPlan {
+    static func plan(favicons userData: URL? = nil, preview: PiArcPreview = .all) throws -> ImportPlan {
         let url = supportDir.appendingPathComponent("StorableSidebar.json")
         guard let data = try? Data(contentsOf: url) else { throw ImportError.notFound("Arc") }
-        var plan = try plan(sidebar: data)
+        var plan = try plan(sidebar: data, preview: preview)
         plan.piSourceFile = url
         plan.piSourceHash = Data(SHA256.hash(data: data))
         for i in plan.spaces.indices {
             plan.spaces[i].piSourceID = "\(plan.piSourceHash!.base64EncodedString()).\(i)"
         }
-        if let userData { ImportFavicons.attach(to: &plan, folder: "cra-arc-favicons", from: ImportSource.Kind.arc.iconStores(dataDir: userData)) }
+        if preview.icons, let userData { ImportFavicons.attach(to: &plan, folder: "cra-arc-favicons", from: ImportSource.Kind.arc.iconStores(dataDir: userData)) }
         return plan
     }
 
-    /// The plan from a StorableSidebar.json's contents, a StorableArchiveItems.json's and a
-    /// StorableCommandBarAdditionalRanking.json's (favicons and profiles still come from `supportDir`).
+    /// Delay both optional file reads until the sidebar is valid and the preview
+    /// allows them. A standalone sidebar never inherits local Arc data.
     static func plan(sidebar data: Data,
-                     archive: Data? = try? Data(contentsOf: supportDir.appendingPathComponent("StorableArchiveItems.json")),
-                     ranking: Data? = try? Data(contentsOf: supportDir.appendingPathComponent("StorableCommandBarAdditionalRanking.json")),
-                     sidebarOnly: Bool = false) throws -> ImportPlan {
+                     archive: @autoclosure () throws -> Data? = try? Data(contentsOf: supportDir.appendingPathComponent("StorableArchiveItems.json")),
+                     ranking: @autoclosure () throws -> Data? = try? Data(contentsOf: supportDir.appendingPathComponent("StorableCommandBarAdditionalRanking.json")),
+                     sidebarOnly: Bool = false, preview: PiArcPreview = .all) throws -> ImportPlan {
+        let preview = sidebarOnly ? PiArcPreview() : preview
         guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let sidebar = root["sidebar"] as? [String: Any],
               let containers = sidebar["containers"] as? [[String: Any]] else { throw ImportError.unreadableSidebar("Arc") }
         var plan = ImportPlan(source: "Arc")
         // ⌘T's picks (#1726), whatever the sidebar holds; a file that is missing or damaged brings none.
-        plan.commandBarPicks = sidebarOnly ? [] : ranking.map(ImportedCommandBarPicks.picks(fromArcRanking:)) ?? []
+        if preview.ranking { plan.commandBarPicks = try ranking().map(ImportedCommandBarPicks.picks(fromArcRanking:)) ?? [] }
         // A file can hold an older spaces container ahead of the real one, one untitled space with an
         // empty Today (#749): take the one holding the most items, the first of equals.
         guard let main = containers.filter({ $0["spaces"] != nil })
@@ -806,7 +814,7 @@ enum ArcImporter {
                 }
             }
             var item = ImportedItem(customTitle: custom, pageTitle: tab["savedTitle"] as? String ?? "", url: u, createdAt: created,
-                                    faviconPath: sidebarOnly ? nil : faviconFile(forItemID: id), liveItemURL: tagged(tab["liveItemID"], "url"))
+                                    faviconPath: preview.icons ? faviconFile(forItemID: id) : nil, liveItemURL: tagged(tab["liveItemID"], "url"))
             if let current = tab["currentURL"] as? String, current != u, !current.isEmpty {
                 if let parts = URLComponents(string: current), let scheme = parts.scheme?.lowercased(),
                    ["http", "https"].contains(scheme), parts.host?.isEmpty == false,
@@ -872,7 +880,7 @@ enum ArcImporter {
         }
 
         // Each space is on a Chromium profile in User Data, named as Arc's space menu shows it.
-        let profileNames = sidebarOnly ? [:] : ChromiumImporter.profileNames(userData: userData)
+        let profileNames = preview.needsProfiles ? ChromiumImporter.profileNames(userData: userData) : [:]
 
         // Favorites (topApps): one container per profile, shared by that profile's spaces.
         var favoritesByProfile: [(profile: NSDictionary, id: String, items: [ImportedItem])] = []
@@ -965,7 +973,7 @@ enum ArcImporter {
         if sidebarOnly { return plan }
 
         // Archive
-        if let adata = archive,
+        if preview.archive, let adata = try archive(),
            let aroot = try? JSONSerialization.jsonObject(with: adata) as? [String: Any],
            let aitems = aroot["items"] as? [Any] {
             for case let e as [String: Any] in aitems {
@@ -981,7 +989,7 @@ enum ArcImporter {
                 if let src = e["source"] as? [String: Any], let sp = src["space"] as? [String: Any], let id = sp["_0"] as? String { spaceTitle = spaceTitleByID[id] }
                 plan.archive.append(ImportedArchiveEntry(customTitle: si["title"] as? String, pageTitle: tab["savedTitle"] as? String ?? "",
                                                          url: u, archivedAt: refDate(e["archivedAt"]), reason: reason, spaceTitle: spaceTitle,
-                                                         faviconPath: (si["id"] as? String).flatMap { faviconFile(forItemID: $0, in: "ArchiveItemsFaviconCache") }))
+                                                         faviconPath: preview.icons ? (si["id"] as? String).flatMap { faviconFile(forItemID: $0, in: "ArchiveItemsFaviconCache") } : nil))
             }
             plan.archive.sort { $0.archivedAt > $1.archivedAt }
             // As many as Cra's archive keeps (#614), as the Crest import takes; the older ones are listed as left out.
@@ -993,8 +1001,8 @@ enum ArcImporter {
             }
         }
 
-        applyPreferences(to: &plan)
-        if let ldata = try? Data(contentsOf: supportDir.appendingPathComponent("StorableLinkRouting.json")),
+        applyPreferences(to: &plan, preview: preview)
+        if preview.routing, let ldata = try? Data(contentsOf: supportDir.appendingPathComponent("StorableLinkRouting.json")),
            let lroot = try? JSONSerialization.jsonObject(with: ldata) as? [String: Any] {
             plan.settings.defaultLinkDestination = linkDestination(lroot["defaultDestination"], spaceTitles: spaceTitleByID)
             plan.settings.linkRoutes = (lroot["rules"] as? [[String: Any]] ?? []).compactMap { linkRoute($0, spaceTitles: spaceTitleByID) }

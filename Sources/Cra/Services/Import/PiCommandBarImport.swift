@@ -29,6 +29,23 @@ struct PiHistoryBatch: Sendable {
     var latest: Date?
     var readable = true
 
+    /// Only the recent-page category contributes suggestions. Typed addresses
+    /// and full-history totals were approved for different destinations.
+    static func pinSuggestions(_ batches: [PiHistoryBatch]) -> [TopSite] {
+        var sites: [String: TopSite] = [:]
+        for batch in batches where batch.readable {
+            for row in batch.visits where row.visitCount > 0 {
+                guard var site = TopSite(url: row.url, title: row.title, visits: row.visitCount) else { continue }
+                if let previous = sites[site.host] {
+                    site.title = previous.title
+                    site.visits += previous.visits
+                }
+                sites[site.host] = site
+            }
+        }
+        return Array(sites.values.sorted { $0.visits == $1.visits ? $0.host < $1.host : $0.visits > $1.visits }.prefix(16))
+    }
+
     static func read(dataDir: URL, folder: String, kind: ImportSource.Kind,
                      parts: Set<PiHistoryPart>) -> PiHistoryBatch {
         guard !parts.isEmpty, kind.keepsTypedHistory, !folder.isEmpty,

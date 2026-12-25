@@ -612,7 +612,7 @@ extension KeyBindingRegistry {
                       triggers: ["shortcuts", "keyboard shortcuts", "hotkeys"], symbol: "keyboard"),
             // Arc's Release Notes row and its command-bar keywords (MainMenu.nib, resourcesReleaseNotes, #1025).
             KeyAction(id: "releaseNotes", name: L10n.key("Release Notes"), section: .help, shortcuts: [],
-                      triggers: ["release notes", "changelog", "whats new", "what's new", "cra updates"], symbol: "clock"),
+                      triggers: ["release notes", "changelog", "whats new", "what's new", "pi updates", "cra updates"], symbol: "clock"),
             // Arc: Help ▸ Troubleshooting ▸ Reveal Arc Data, Copy Arc Info.
             KeyAction(id: "revealData", name: L10n.key("Reveal Cra Data"), section: .help, shortcuts: [], triggers: ["data folder", "reveal data"]),
             KeyAction(id: "copyAppInfo", name: L10n.key("Copy Cra Info"), section: .help, shortcuts: [], triggers: ["version", "copy info"]),

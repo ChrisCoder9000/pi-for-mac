@@ -1,0 +1,172 @@
+import AppKit
+import Observation
+import SwiftUI
+
+enum L10n {
+    static func tr(_ value: String) -> String { value }
+    static func lookup(_ value: String) -> String { value }
+}
+
+extension NSWindow {
+    func centerOnTestScreen() {}
+}
+
+@MainActor @Observable final class SoftwareUpdater {
+    struct Release {
+        let version: String, build: String
+        var notes: String?
+    }
+    enum Phase {
+        case idle, checking, upToDate, found(Release, downloaded: Bool), downloading(received: UInt64, expected: UInt64)
+        case extracting, readyToInstall, installing, updated(Release), failed(String)
+    }
+    var phase: Phase = .idle
+    var offeredRelease: Release?
+    var readyRelease: Release?
+    var actions: [String] = []
+    func windowDidClose() {}
+    func dismissWindowAction(closeWindow: Bool = true) { actions.append(closeWindow ? "dismiss" : "acknowledge") }
+    func installAndRelaunch() { actions.append("accept") }
+    func checkForUpdates(_ sender: Any?) { actions.append("retry") }
+}
+
+@main @MainActor struct ReviewCheck {
+    static func main() throws {
+        NSApplication.shared.setActivationPolicy(.prohibited)
+        NSApp.applicationIconImage = NSImage(contentsOf: Bundle.main.url(forResource: "AppIcon", withExtension: "icns")!)!
+        let release = SoftwareUpdater.Release(version: "0.1.0-pi.14", build: "202612271312", notes: """
+            Choose which Spaces and folders to bring over from another browser.
+            Your keyboard shortcuts now take priority when two Macs sync for the first time.
+            Pi keeps the release notes open while an update downloads.
+            Fixed an issue where hiding the sidebar could interrupt a shortcut.
+            """)
+        let changelog = Bundle.main.url(forResource: "PiChangelog", withExtension: "txt")!
+        var installed = SoftwareUpdater.Release(version: "0.1.0-pi.13", build: "202612251312",
+                                               notes: try String(contentsOf: changelog, encoding: .utf8))
+        var long = release
+        long.notes = String(repeating: "• A long note that wraps to the next line, including literal <i>tags</i> and [link](https://example.invalid/).\n", count: 40)
+        let scenarios: [(String, SoftwareUpdater.Phase, String)] = [
+            ("checking", .checking, "Cancel"),
+            ("current", .upToDate, "Close"),
+            ("found", .found(release, downloaded: false), "Download"),
+            ("downloading", .downloading(received: 161_000_000, expected: 258_000_000), "Cancel"),
+            ("unknown", .downloading(received: 0, expected: 0), "Cancel"),
+            ("extracting", .extracting, "Install and Relaunch"),
+            ("ready", .readyToInstall, "Install and Relaunch"),
+            ("installing", .installing, "Install and Relaunch"),
+            ("updated", .updated(installed), "Done"),
+            ("failed", .failed("Couldn’t reach the update server. Check your internet connection and try again."), "Try Again"),
+            ("verbose-failure", .failed(String(repeating: "An unusually long server error. ", count: 40)), "Try Again"),
+            ("long", .found(long, downloaded: false), "Download")
+        ]
+        installed.notes = nil
+        for dark in [false, true] {
+            for (name, state, button) in scenarios + [("missing", .updated(installed), "Done")] {
+                let updater = SoftwareUpdater()
+                updater.offeredRelease = release
+                updater.phase = state
+                if case .readyToInstall = state { updater.readyRelease = release }
+                try render(name, updater, dark, button)
+            }
+        }
+    }
+
+    static func render(_ scenario: String, _ updater: SoftwareUpdater, _ dark: Bool, _ button: String) throws {
+        let name = scenario + (dark ? "-dark" : "-light")
+        DialogClick.frames.removeAll()
+        NSApp.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        let settled = updater.phase
+        updater.phase = .checking
+        let wc = UpdaterWindowController(updater: updater)
+        let window = wc.window!
+        window.alphaValue = 0
+        window.ignoresMouseEvents = true
+        window.setFrameOrigin(NSPoint(x: -5000, y: -5000))
+        window.orderBack(nil)
+        defer { window.orderOut(nil) }
+        window.layoutIfNeeded()
+        // The real Sparkle callbacks resize an already visible compact window.
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.10))
+        updater.phase = settled
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.32))
+        let host = window.contentView!
+        host.layoutSubtreeIfNeeded()
+        guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { exit(10) }
+        host.cacheDisplay(in: host.bounds, to: rep)
+        guard let png = rep.representation(using: .png, properties: [:]) else { exit(11) }
+        let folder = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
+        try png.write(to: folder.appendingPathComponent(name + ".png"))
+        func check(_ condition: Bool, _ message: String) {
+            if !condition { print("FAIL", name, message); exit(12) }
+        }
+        let w = Int(host.bounds.width), h = Int(host.bounds.height)
+        let compact = ["checking", "current", "failed", "verbose-failure"].contains(scenario)
+        check(w == (compact ? 270 : 674) && (342...474).contains(h), "unexpected dimensions \(host.bounds.size)")
+        if scenario == "current" { check(h == 342, "compact state drifted") }
+        var buttons = [button]
+        if ["found", "ready", "long"].contains(scenario) { buttons.append("Remind Me Later") }
+        if scenario == "failed" || scenario == "verbose-failure" { buttons.append("Close") }
+        for title in buttons {
+            guard let frame = DialogClick.frames[title] else { print("FAIL", name, "missing", title); exit(13) }
+            check(host.bounds.contains(frame) && frame.width > 20 && frame.height > 10, "\(title) bounds \(frame)")
+        }
+        // A visible button frame alone does not ensure a readable label.
+        // Sample enabled control text and notes against their own backgrounds.
+        guard let rep = rep.converting(to: .sRGB, renderingIntent: .default),
+              let data = rep.bitmapData, !rep.isPlanar, rep.bitsPerSample == 8,
+              rep.samplesPerPixel >= 3, !rep.bitmapFormat.contains(.alphaFirst) else { exit(14) }
+        let linear = (0...255).map { byte -> Double in
+            let value = Double(byte) / 255
+            return value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
+        }
+        func luminance(_ x: Int, _ y: Int) -> Double {
+            let p = data + y * rep.bytesPerRow + x * rep.samplesPerPixel
+            return linear[Int(p[0])] * 0.2126 + linear[Int(p[1])] * 0.7152 + linear[Int(p[2])] * 0.0722
+        }
+        let scale = rep.pixelsWide / w
+        check(scale >= 1 && rep.pixelsHigh >= h * scale, "cropped backing store")
+        var contrastSamples: [String] = []
+        func contrast(_ frame: CGRect, label: String) {
+            let text = frame.insetBy(dx: 10, dy: 2)
+            let bg = luminance((Int(frame.minX) + 4) * scale, Int(frame.midY) * scale)
+            var peak = 1.0
+            for y in (Int(text.minY) * scale)..<(Int(text.maxY) * scale) {
+                for x in (Int(text.minX) * scale)..<(Int(text.maxX) * scale) {
+                    let level = luminance(x, y)
+                    peak = max(peak, (max(bg, level) + 0.05) / (min(bg, level) + 0.05))
+                }
+            }
+            check(peak >= 4.5, "\(label) low contrast \(peak)")
+            contrastSamples.append(label + String(format: " %.2f", peak))
+        }
+        let bg = luminance(5 * scale, 5 * scale)
+        check(dark ? bg < 0.2 : bg > 0.7, "unexpected appearance")
+        if scenario != "extracting" && scenario != "installing" {
+            contrast(DialogClick.frames[button]!, label: button)
+        }
+        if !compact { contrast(CGRect(x: 318, y: 110, width: 290, height: 28), label: "notes") }
+        // Route Return and Escape through AppKit to the real SwiftUI buttons.
+        func key(_ key: String, _ keyCode: UInt16, expected: [String]) {
+            updater.actions = []
+            let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                                         timestamp: ProcessInfo.processInfo.systemUptime,
+                                         windowNumber: window.windowNumber, context: nil,
+                                         characters: key, charactersIgnoringModifiers: key,
+                                         isARepeat: false, keyCode: keyCode)!
+            _ = window.performKeyEquivalent(with: event)
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+            check(updater.actions == expected, "key \(keyCode) got \(updater.actions), expected \(expected)")
+        }
+        let primary: [String]
+        switch updater.phase {
+        case .found, .readyToInstall: primary = ["accept"]
+        case .extracting, .installing: primary = []
+        case .failed: primary = ["acknowledge", "retry"]
+        default: primary = ["dismiss"]
+        }
+        key("\r", 36, expected: primary)
+        if buttons.count > 1 { key("\u{1B}", 53, expected: ["dismiss"]) }
+        print("PASS", name, buttons.count == 2 ? "Return + Escape" : "Return", "\(w)×\(h) pt", buttons.joined(separator: " + "), contrastSamples.joined(separator: ", "))
+        withExtendedLifetime(wc) {}
+    }
+}

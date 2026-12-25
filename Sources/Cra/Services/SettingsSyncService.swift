@@ -8,7 +8,7 @@ import Security
 /// Settings ▸ General ▸ Sync: the sidebar, the settings, the shortcut overrides and the easels kept
 /// the same on the user's Macs, through iCloud (the app's iCloud Documents container) or through
 /// a folder a file provider syncs (Dropbox, OneDrive or a similar service). Cra writes a bundle
-/// into a `Cra` folder there when something changed here and applies a bundle another Mac
+/// into a `Pi` folder there when something changed here and applies a bundle another Mac
 /// wrote when it is newer (SettingsSync in CraCore decides). Easels go in its `Easels` folder as in
 /// the data folder, each JSON with the pictures its cards show, and apply with the rest or not at all.
 /// No server of Cra's own: iCloud or the provider moves the files. Logins, cookies, history and the
@@ -18,7 +18,7 @@ import Security
 final class SettingsSyncService {
     private(set) var location: Location?
 
-    /// The folder the bundle is in: `<container>/Documents/Cra` for iCloud, `<chosen>/Cra` for a folder.
+    /// The folder the bundle is in: `<container>/Documents/Pi` for iCloud, `<chosen>/Pi` for a folder.
     private(set) var folder: URL?
 
     private(set) var lastSync: Date?
@@ -28,8 +28,28 @@ final class SettingsSyncService {
 
     private(set) var error: String?
 
-    /// The bundle waiting for the user's choice after sync was turned on.
-    private(set) var pendingChoice: SyncBundleSummary?
+    /// One review belongs to one pair of snapshots. A stale UI action must never
+    /// approve a different sidebar, even if the device and counts are identical.
+    struct PairingPreview: Identifiable {
+        let id = UUID()
+        let localSpaces, remoteSpaces, mergedSpaces: Int
+        let localTabs, remoteTabs, mergedTabs: Int
+        let localEasels, remoteEasels, mergedEasels: Int
+        let localShortcuts, remoteShortcuts, mergedShortcuts: Int?
+    }
+
+    private struct Pairing {
+        let preview: PairingPreview
+        let summary: SyncBundleSummary
+        let remote: SyncManifest
+        let local: Shape
+        let shortcuts: Data?
+    }
+
+    private var pairing: Pairing?
+    var pendingChoice: SyncBundleSummary? { pairing?.summary }
+    var pairingPreview: PairingPreview? { pairing?.preview }
+    var pairingBusy: Bool { pairing != nil && picturesRunning != nil }
 
     /// iCloud is signed in and this build may use Cra's container (a signed build with the
     /// entitlement, or CRA_SYNC_ICLOUD_DIR for a test).
@@ -243,9 +263,6 @@ final class SettingsSyncService {
 
     /// A change here, written `SettingsSync.writeSoonDelay` after the last one (#598).
     private var writeSoon: ScheduledWork?
-
-    /// Use That Sidebar again once the other Mac's next bundle has landed (BundleChanged).
-    private var useRemoteSoon: ScheduledWork?
 
     /// The bundle last written or applied, without last-active times: a change to those alone waits
     /// for the 30-second look. Kept as values and compared with ==, never encoded: at 5,000 tabs an
@@ -529,7 +546,7 @@ extension SettingsSyncService {
             state.approvedDeviceID = deviceID
             folder = nil
             error = nil
-            pendingChoice = nil
+            pairing = nil
             awaitingDownload = true
             enablingCloud = true
             lastSync = nil
@@ -542,7 +559,7 @@ extension SettingsSyncService {
         return enable(.iCloud, at: Self.bundleFolder(inContainer: container))
     }
 
-    /// The user chose a folder. Cra's bundle goes into its `Cra` subfolder.
+    /// The user chose a folder. Pi’s bundle goes into its `Pi` subfolder.
     func enable(folder picked: URL) -> Outcome {
         enable(.folder(picked.path), at: Self.bundleFolder(in: picked))
     }
@@ -564,7 +581,7 @@ extension SettingsSyncService {
         history = SyncHistory()
         historyFile.saveNow(history)
         error = nil
-        pendingChoice = nil
+        pairing = nil
         failedChoice = nil
         awaitingDownload = false
         mixWait.reset()
@@ -573,7 +590,7 @@ extension SettingsSyncService {
         stateFile.saveNow(state)
         switch look(at: target) {
         case .bundle(let manifest, let bundle) where !isOwn(manifest):
-            pendingChoice = SyncBundleSummary(manifest: manifest, document: bundle.document)
+            preparePairing(manifest, bundle)
             return .bundleFound(pendingChoice!)
         case .downloading:
             awaitingDownload = true
@@ -603,35 +620,97 @@ extension SettingsSyncService {
         }
     }
 
-    /// The bundle in the folder replaces this Mac's sidebar, settings and shortcuts.
-    func useRemote() {
-        pendingChoice = nil
-        guard let folder else { return }
-        // The look that asked hashed the pictures: one that changed since is hashed on a picture task, then this runs again.
-        switch look(at: folder) {
-        case .hashing(let pictures):
-            picturesOffMain(pictures) { [weak self] _ in self?.useRemote() }
-        case .bundle(let manifest, let bundle):
-            do { try apply(manifest, bundle, merge: false, retry: { [weak self] in self?.useRemote() }) } catch is BundleChanged {
-                // The other Mac is writing its next bundle: used once it has landed.
-                useRemoteSoon = clock.after(SettingsSync.writeSoonDelay) { [weak self] in
-                    self?.useRemoteSoon = nil
-                    self?.useRemote()
-                }
-            } catch {
-                easelsNotSaved(manifest, error.localizedDescription)
-            }
-        case .newer: error = Self.newerCraError
-        default: writeBundle()
-        }
-        startWatching()
-        sendUnsentBundle()
+    /// Keep a shortcut override as one value, including priorities, cleared
+    /// bindings and any fields added by a newer client. A malformed file blocks
+    /// merging instead of silently turning into an empty set of shortcuts.
+    private static func overrides(_ data: Data) -> [String: Any]? {
+        guard (try? decoder.decode(KeyBindingOverrides.self, from: data)) != nil else { return nil }
+        return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
     }
 
-    /// This Mac's sidebar replaces the bundle in the folder; the other Mac takes it on its next look.
+    private func preparePairing(_ manifest: SyncManifest, _ bundle: Bundle) {
+        let local = localBundle(), here = localEasels()
+        let combined = SidebarMerge.mergeWithoutBase(local: local.document, remote: bundle.document)
+        let summary = SyncBundleSummary(manifest: manifest, document: bundle.document)
+        let remoteEasels = bundle.easels ?? [:]
+        let mine = Self.overrides(local.keybindings), theirs = Self.overrides(bundle.keybindings)
+        var shortcuts: Data?, count: Int?
+        if let mine, let theirs {
+            let both = theirs.merging(mine) { _, local in local }
+            count = both.count
+            shortcuts = mine.isEmpty ? bundle.keybindings : theirs.isEmpty ? local.keybindings :
+                try? JSONSerialization.data(withJSONObject: both, options: [.sortedKeys, .prettyPrinted])
+        }
+        let preview = PairingPreview(
+            localSpaces: local.document.spaces.count, remoteSpaces: summary.spaces, mergedSpaces: combined.spaces.count,
+            localTabs: local.document.items.filter { $0.tab != nil }.count, remoteTabs: summary.tabs,
+            mergedTabs: combined.items.filter { $0.tab != nil }.count,
+            localEasels: here.easels.count, remoteEasels: remoteEasels.count,
+            mergedEasels: Set(here.easels.keys).union(remoteEasels.keys).count,
+            localShortcuts: mine?.count, remoteShortcuts: theirs?.count, mergedShortcuts: count)
+        pairing = Pairing(preview: preview, summary: summary, remote: manifest,
+                          local: shape(of: local, easels: here), shortcuts: shortcuts)
+        error = nil
+    }
+
+    enum PairingAction { case merge, useRemote, useLocal }
+
+    func mergeBoth(_ expected: UUID) { resolvePairing(expected, .merge) }
+
+    func useRemote() {
+        if let id = pairingPreview?.id { resolvePairing(id, .useRemote) }
+    }
+
     func useLocal() {
-        pendingChoice = nil
-        writeBundle()
+        if let id = pairingPreview?.id { resolvePairing(id, .useLocal) }
+    }
+
+    /// Keep the review open during picture work. A retry rechecks the exact
+    /// manifest and this Mac's data before touching either sidebar.
+    func resolvePairing(_ expected: UUID, _ action: PairingAction) {
+        guard let review = pairing, expected == review.preview.id, let folder, picturesRunning == nil else { return }
+        error = nil
+        switch look(at: folder) {
+        case .hashing(let pictures):
+            picturesOffMain(pictures) { [weak self] _ in self?.resolvePairing(expected, action) }
+        case .bundle(let manifest, let bundle):
+            guard manifest == review.remote, currentShape() == review.local else {
+                preparePairing(manifest, bundle)
+                error = "Sync data changed. Review the updated counts before continuing."
+                return
+            }
+            if action == .useLocal {
+                writeBundle(reviewed: expected)
+                return
+            }
+            if action == .merge, review.shortcuts == nil {
+                error = "Pi could not read both shortcut files. Check the files before merging."
+                return
+            }
+            do {
+                let completed = try apply(manifest, bundle, merge: action == .merge,
+                                          pairingKeys: action == .merge ? review.shortcuts : nil,
+                                          retry: { [weak self] in self?.resolvePairing(expected, action) })
+                // A canvas saving its changes also returns false, after it has
+                // committed the bundle. A pending picture copy has not.
+                guard completed || hasSynced else { return }
+                finishPairing(expected)
+                if action == .merge, completed { poll() }
+            } catch is BundleChanged {
+                self.error = "The other Mac is updating the sync folder. Try again when it finishes."
+            } catch {
+                easelsNotSaved(manifest, error.localizedDescription)
+                if action == .useRemote { finishPairing(expected) }
+            }
+        case .newer: error = Self.newerCraError
+        case .none, .mixed, .downloading:
+            error = "The reviewed bundle is incomplete. Wait for the folder to finish syncing and try again."
+        }
+    }
+
+    private func finishPairing(_ expected: UUID) {
+        guard pairingPreview?.id == expected else { return }
+        pairing = nil
         startWatching()
         sendUnsentBundle()
     }
@@ -647,7 +726,7 @@ extension SettingsSyncService {
         enablingCloud = false
         location = nil
         folder = nil
-        pendingChoice = nil
+        pairing = nil
         failedChoice = nil
         awaitingDownload = false
         picturesRunning = nil
@@ -767,7 +846,7 @@ extension SettingsSyncService {
             if !hasSynced {
                 // The bundle sync was turned on against has arrived: now the user picks.
                 if !isOwn(manifest) {
-                    if manifest != failedChoice { pendingChoice = SyncBundleSummary(manifest: manifest, document: bundle.document) }
+                    if manifest != failedChoice { preparePairing(manifest, bundle) }
                     return
                 }
             } else if !isOwn(manifest), SettingsSync.shouldApply(remote: manifest, lastApplied: state.lastApplied, deviceID: deviceID) {
@@ -864,7 +943,7 @@ extension SettingsSyncService {
         }
     }
 
-    /// `<picked>/Cra`, or `picked` itself when the user pointed at the Cra folder.
+    /// `<picked>/Pi`, or `picked` itself when the user pointed at the Pi folder.
     var syncSpaceCount: Int { store.document.forSync().spaces.count }
 
     static func bundleFolder(in picked: URL) -> URL {
@@ -1143,7 +1222,7 @@ extension SettingsSyncService {
 
     /// Pictures first, on a picture task when the folder lacks any or holds one damaged; then, on the main thread,
     /// the easel JSONs, the three files and the manifest last.
-    private func writeBundle() {
+    private func writeBundle(reviewed: UUID? = nil) {
         guard let folder else { return }
         bundleWrites += 1
         do {
@@ -1162,7 +1241,10 @@ extension SettingsSyncService {
                 let manifest = folder.appendingPathComponent(SettingsSync.manifestName), found = fileState(manifest).0
                 picturesOffMain(copies) { [weak self] failed in
                     guard let self else { return }
-                    if let failed { notWritten(failed) } else if fileState(manifest).0 != found { poll() } else { writeBundle() }
+                    if let failed { notWritten(failed) }
+                    else if let reviewed { resolvePairing(reviewed, .useLocal) }
+                    else if fileState(manifest).0 != found { poll() }
+                    else { writeBundle() }
                 }
                 return
             }
@@ -1178,6 +1260,7 @@ extension SettingsSyncService {
                 history.remember(id, bundle.document, settings: bundle.settings, easels: sent.sorted { SettingsSync.precedes($0.id, $1.id) })
                 historyFile.save(history)
             }
+            if let reviewed { finishPairing(reviewed) }
         } catch { notWritten(error.localizedDescription) }
     }
 
@@ -1217,26 +1300,32 @@ extension SettingsSyncService {
     private func write(_ files: [String: Data], easels: LocalEasels, pictures: [String: String], to folder: URL,
                        parentIDs: [UUID] = [], easelParentIDs: [UUID] = []) throws -> SyncManifest {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        // Prepare the full metadata snapshot before any JSON is published.
+        // PictureWork has already validated and staged the attachment batch.
         var written = pictures
+        var boards: [(path: String, data: Data, hash: String, target: URL)] = []
         for (path, hash) in easels.files {
             guard let target = Self.bundleURL(path, in: folder, unlink: true) else { throw CocoaError(.fileWriteNoPermission, userInfo: [NSFilePathErrorKey: path]) }
+            written[path] = hash
             if (downloadStatus(target).map { $0 == .current } ?? true) && fileHash(path, in: folder) == hash {
-                written[path] = hash
                 continue
             }
-            // An easel as listed, so the bundle, the manifest and the history agree.
-            guard let data = SettingsSync.easelPath(path).flatMap({ easels.json[$0.id] }) else { continue }
-            try Self.coordinatedWrite(data, to: path, in: folder)
-            written[path] = Self.hash(data)
-            know(target, hash: Self.hash(data))
+            guard let data = SettingsSync.easelPath(path).flatMap({ easels.json[$0.id] }),
+                  Self.hash(data) == hash else { throw CocoaError(.fileReadCorruptFile) }
+            boards.append((path, data, hash, target))
         }
-        for (name, data) in files { try Self.coordinatedWrite(data, to: name, in: folder) }
         let manifest = SyncManifest(device: device, deviceID: deviceID, writtenAt: clock.now, files: files.mapValues(Self.hash),
                                     id: UUID(), parentIDs: parentIDs,
                                     autoArchived: SyncAutoArchive.listed(store.autoArchivedTabs, now: clock.now), easels: written,
                                     easelParentIDs: easelParentIDs,
                                     phonePins: state.phonePinsHandled.isEmpty ? nil : state.phonePinsHandled)
-        try Self.coordinatedWrite(try Self.encoder.encode(manifest), to: SettingsSync.manifestName, in: folder)
+        let encoded = try Self.encoder.encode(manifest)
+        for board in boards {
+            try Self.coordinatedWrite(board.data, to: board.path, in: folder)
+            know(board.target, hash: board.hash)
+        }
+        for (name, data) in files { try Self.coordinatedWrite(data, to: name, in: folder) }
+        try Self.coordinatedWrite(encoded, to: SettingsSync.manifestName, in: folder)
         prune(folder, keeping: written)
         return manifest
     }
@@ -1502,7 +1591,7 @@ extension SettingsSyncService {
     /// - Throws: when an easel or a picture could not be copied or saved. Nothing else is applied then.
     @discardableResult
     private func apply(_ manifest: SyncManifest, _ bundle: Bundle, merge: Bool = true, remember: Bool = true,
-                       retry: (@MainActor () -> Void)?) throws -> Bool {
+                       pairingKeys: Data? = nil, retry: (@MainActor () -> Void)?) throws -> Bool {
         // An easel folder this Mac can't list or read is no proof of easels gone: merged with it, the other Mac's edits
         // would be lost, and the bundle remembered. Held, as a write is, and tried again at the next look.
         let here = localEasels()
@@ -1521,7 +1610,12 @@ extension SettingsSyncService {
             // Applied again once they are copied.
             picturesOffMain(copies) { [weak self] failed in
                 guard let self else { return }
-                if let failed { easelsNotSaved(manifest, failed) } else { retry() }
+                if let failed {
+                    easelsNotSaved(manifest, failed)
+                    // Explicit replacement reports the error in Settings until a
+                    // new manifest arrives. Merge keeps its review for retry.
+                    if remember, !merge, let id = pairingPreview?.id { finishPairing(id) }
+                } else { retry() }
             }
             return false
         }
@@ -1569,10 +1663,16 @@ extension SettingsSyncService {
                 sidebar.items.append(row)
             }
         }
+        let keys = pairingKeys ?? bundle.keybindings
+        if let pairingKeys {
+            try pairingKeys.write(to: AppPaths.file(SettingsSync.keybindingsName), options: .atomic)
+        }
         store.replace(document: sidebar)
         store.forgetAutoArchived(Set(document.items.map(\.id)))
         store.settings = store.settings.applyingSynced(settings)
-        try? bundle.keybindings.write(to: AppPaths.file(SettingsSync.keybindingsName), options: .atomic)
+        if pairingKeys == nil {
+            try? keys.write(to: AppPaths.file(SettingsSync.keybindingsName), options: .atomic)
+        }
         keybindingsChanged()
         if easels.changed { easelsChanged(easels.removed) }
         guard remember else { return !easels.onCanvas }
@@ -1587,7 +1687,7 @@ extension SettingsSyncService {
         // here. This Mac's own hashes, since a repaired sidebar need not encode to the same bytes.
         // A merge that kept something changed here differs from the folder's: it goes up on this look.
         // Easels were written as the bundle's bytes; an older Cra's bundle, which names none, gets this Mac's back.
-        let same = document == bundle.document && settings == bundle.settings
+        let same = document == bundle.document && settings == bundle.settings && keys == bundle.keybindings
         let hashes = same ? localHashes() ?? manifest.files : manifest.files
         state.lastWritten = SyncManifest(device: manifest.device, deviceID: manifest.deviceID, writtenAt: manifest.writtenAt, files: hashes,
                                          easels: manifest.easels)
@@ -1736,8 +1836,22 @@ extension SettingsSyncService {
         /// The hashes known when it was handed over, by path: a file whose size and date are the same isn't read.
         var known: [String: Hashed]
 
-        func run() -> Result {
+        /// Stage on local disk, never in the provider directory. Darwin's
+        /// tmpfile unlinks the backing file as soon as it opens, so an abrupt
+        /// exit leaves no named copies. Memory stays bounded by one picture.
+        func run(afterStaging: (Int) -> Void = { _ in }) -> Result {
             var result = Result()
+            var scratch: UnsafeMutablePointer<FILE>?
+            defer { if let scratch { fclose(scratch) } }
+            var staged: [(step: Step, length: Int, hash: String)] = []
+            func stage(_ data: Data, step: Step, hash: String) throws {
+                if scratch == nil { scratch = tmpfile() }
+                guard let scratch else { throw CocoaError(.fileWriteUnknown) }
+                let count = data.withUnsafeBytes { fwrite($0.baseAddress, 1, $0.count, scratch) }
+                guard count == data.count else { throw CocoaError(.fileWriteOutOfSpace) }
+                staged.append((step, count, hash))
+                afterStaging(staged.count)
+            }
             /// A file's hash, and its bytes when `read` read them now; nil when it isn't there or can't be read.
             func hashed(_ url: URL, _ read: () throws -> Data?) rethrows -> (hash: String, data: Data?)? {
                 guard let found = SettingsSyncService.stat(url) else { return nil }
@@ -1786,27 +1900,50 @@ extension SettingsSyncService {
                         guard here.data != nil || SettingsSyncService.hash(data) == here.hash else {
                             throw CocoaError(.fileReadCorruptFile)
                         }
-                        do { try SettingsSyncService.coordinatedWrite(data, to: path, in: folder) } catch {
-                            // A link or a file a peer put on its way, or a full disk: the write fails, and a later one tries again.
-                            throw CocoaError(.fileWriteUnknown, userInfo: [NSLocalizedDescriptionKey:
-                                "The picture \(picture.lastPathComponent) could not be written: \(error.localizedDescription)"])
-                        }
-                        written(folder.appendingPathComponent(path), hash: here.hash)
-                        result.sent[path] = here.hash
-                    case .take(let path, let folder, let target, let hash):
+                        try stage(data, step: step, hash: here.hash)
+                    case .take(let path, let folder, _, let hash):
                         guard let data = SettingsSyncService.coordinatedRead(path, in: folder), SettingsSyncService.hash(data) == hash else {
                             throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: (path as NSString).lastPathComponent])
                         }
                         result.reads += 1
-                        try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
-                        try data.write(to: target, options: .atomic)
-                        // A legacy bundle can contain metadata. The first subsequent
-                        // send must compute its own sanitized hash, even for an unchanged file.
+                        try stage(data, step: step, hash: hash)
                     }
                 } catch {
                     result.failed = error.localizedDescription
                     return result
                 }
+            }
+
+            // Only a fully prepared batch reaches the destination. A provider
+            // failure here still cannot publish a manifest for a partial batch.
+            guard let scratch else { return result }
+            do {
+                guard fflush(scratch) == 0, fseek(scratch, 0, SEEK_SET) == 0 else {
+                    throw CocoaError(.fileWriteUnknown)
+                }
+                for entry in staged {
+                    var data = Data(count: entry.length)
+                    let count = data.withUnsafeMutableBytes { fread($0.baseAddress, 1, $0.count, scratch) }
+                    guard count == entry.length, SettingsSyncService.hash(data) == entry.hash else {
+                        throw CocoaError(.fileReadCorruptFile)
+                    }
+                    switch entry.step {
+                    case .send(let picture, let path, let folder, _):
+                        do { try SettingsSyncService.coordinatedWrite(data, to: path, in: folder) } catch {
+                            throw CocoaError(.fileWriteUnknown, userInfo: [NSLocalizedDescriptionKey:
+                                "The picture \(picture.lastPathComponent) could not be written: \(error.localizedDescription)"])
+                        }
+                        written(folder.appendingPathComponent(path), hash: entry.hash)
+                        result.sent[path] = entry.hash
+                    case .take(_, _, let target, _):
+                        try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+                        try data.write(to: target, options: .atomic)
+                        // Legacy metadata must be sanitized on the first subsequent send.
+                    case .hash: preconditionFailure("A hash-only operation cannot stage a picture")
+                    }
+                }
+            } catch {
+                result.failed = error.localizedDescription
             }
             return result
         }
@@ -1985,8 +2122,6 @@ extension SettingsSyncService {
         watcherDebounce = nil
         writeSoon?.cancel()
         writeSoon = nil
-        useRemoteSoon?.cancel()
-        useRemoteSoon = nil
         watcher?.cancel()
         watcher = nil
         easelWatcher?.cancel()

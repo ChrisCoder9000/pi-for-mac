@@ -26,7 +26,12 @@ public final class SPUDownloadData: NSObject {
 public final class SPUUpdatePermissionRequest: NSObject {}
 
 public final class SUUpdatePermissionResponse: NSObject {
-    public init(automaticUpdateChecks: Bool, sendSystemProfile: Bool) {}
+    public let automaticUpdateChecks: Bool
+    public let sendSystemProfile: Bool
+    public init(automaticUpdateChecks: Bool, sendSystemProfile: Bool) {
+        self.automaticUpdateChecks = automaticUpdateChecks
+        self.sendSystemProfile = sendSystemProfile
+    }
 }
 
 @MainActor
@@ -62,6 +67,8 @@ public protocol SPUUserDriver: AnyObject {
 }
 
 public final class SPUUpdater: NSObject {
+    public var automaticallyChecksForUpdates = true
+    public var sendsSystemProfile = false
     public var automaticallyDownloadsUpdates = true
     public var lastUpdateCheckDate: Date?
     public var canCheckForUpdates = false

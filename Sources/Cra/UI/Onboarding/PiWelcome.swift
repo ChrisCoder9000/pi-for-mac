@@ -1,6 +1,33 @@
 import AppKit
 import SwiftUI
 
+/// A command sent to a sheet can otherwise reach the main menu before
+/// the hosted SwiftUI button. SwiftUI matches the lowercase key equivalent,
+/// even when a shifted event reports an uppercase character.
+@MainActor
+final class PiImportPanel: NSPanel {
+    func performImportShortcut(_ event: NSEvent) -> Bool {
+        guard event.type == .keyDown, attachedSheet == nil,
+              event.modifierFlags.intersection([.command, .shift, .control, .option, .function]) == [.command, .shift],
+              event.charactersIgnoringModifiers?.lowercased() == "i",
+              let key = NSEvent.keyEvent(with: .keyDown, location: event.locationInWindow,
+                  modifierFlags: event.modifierFlags, timestamp: event.timestamp, windowNumber: windowNumber,
+                  context: nil, characters: "i", charactersIgnoringModifiers: "i", isARepeat: false, keyCode: event.keyCode)
+        else { return false }
+        // Keep SwiftUI responsible for availability and disabled states.
+        return event.isARepeat || super.performKeyEquivalent(with: key)
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        // A hosted SwiftUI button can also match lowercase ⌘I without
+        // Shift. Require the exact modifiers for this letter before fallback.
+        if event.type == .keyDown, event.charactersIgnoringModifiers?.lowercased() == "i" {
+            return performImportShortcut(event)
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+}
+
 /// The two halves follow the 1280 × 800 pt Arc 1.177 welcome window.
 /// The right side is a drawing of a sample Space. It never loads a URL.
 @MainActor

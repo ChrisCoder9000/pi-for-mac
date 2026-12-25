@@ -103,9 +103,20 @@ sed -e "s/__VERSION__/$VERSION/" -e "s/__BUILD__/$BUILD_NUMBER/" resources/Info.
 if [ "${CRA_BUNDLE_ID:-}" = local.pi.desktop ]; then
   /usr/libexec/PlistBuddy -c 'Set :CFBundleName Pi' -c 'Set :CFBundleDisplayName Pi' -c 'Set :CFBundleExecutable Pi' "$APP/Contents/Info.plist"
 fi
-# Only release builds (scripts/release.sh) check the update feed; a dev build would
-# otherwise replace itself with the latest release. Intel copies have their own feed,
-# since each update archive holds one CPU's app (scripts/appcast.sh).
+# Pi's settings are sealed into the app. No user defaults, upstream release script or
+# environment variable selects a download server or supplies a different signing key.
+if [ "$EXE" = Pi ]; then
+  cp resources/PiChangelog.txt "$APP/Contents/Resources/"
+  if [ "$CONFIG" = release ] && [ "$ARCH" = arm64 ] && [[ "$VERSION" = *-pi.* ]]; then
+    /usr/libexec/PlistBuddy \
+      -c 'Add :SUFeedURL string https://pi-browser.chrisss.me/updates/arm64.xml' \
+      -c 'Add :SUPublicEDKey string yCKraAwxKFfxmen7rdNi0OyI+65OidaAarqnJfWfF6I=' \
+      -c 'Add :SURequireSignedFeed bool true' -c 'Add :SUVerifyUpdateBeforeExtraction bool true' \
+      -c 'Add :SUAllowsKeyRotationBeforeExtraction bool false' -c 'Add :SUEnableAutomaticChecks bool true' \
+      -c 'Add :SUAutomaticallyUpdate bool true' -c 'Add :SUScheduledCheckInterval integer 28800' \
+      -c 'Add :SUSendProfileInfo bool false' "$APP/Contents/Info.plist"
+  fi
+fi
 # Google API key for Safe Browsing (docs/release.md); the engine hands it to Chromium.
 [ -n "${CRA_GOOGLE_API_KEY:-}" ] && /usr/libexec/PlistBuddy -c "Add :CraGoogleAPIKey string $CRA_GOOGLE_API_KEY" "$APP/Contents/Info.plist"
 if [ "$EXE" = CraEngine ]; then

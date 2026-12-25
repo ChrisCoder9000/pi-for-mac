@@ -9,3 +9,7 @@ Do not import passwords, real sessions, or sensitive browser data.
 Pi is MIT licensed, based on Cra and Chromium. See Licenses
 and https://github.com/ChrisCoder9000/pi-for-mac for source.
 Chromium component notices are available via the browser's credits page.
+
+Once installed in Applications, Pi checks for signed previews every eight
+hours. Use the sidebar to review changes and restart, or quit normally to
+install a downloaded update. Manage updates in Settings → General.

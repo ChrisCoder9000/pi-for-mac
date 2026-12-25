@@ -91,6 +91,8 @@ struct GeneralPage: View {
                 })
             }
 
+            PiUpdateSettings()
+
             SettingsHeader("When Cra opens").padding(.top, 20)
             SettingsFeatureCard {
                 SettingsToggleRow("Open Cra at login",

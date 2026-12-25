@@ -20,6 +20,7 @@ version="$(plutil -extract CFBundleShortVersionString raw "$plist")"
 preview="${BASH_REMATCH[1]}"
 lipo "$app/Contents/MacOS/Pi" -verify_arch arm64
 codesign --verify --deep --strict "$app"
+python3 "$root/scripts/verify-pi-storage.py" --policy preview "$app"
 
 mkdir -p "$root/build" "$out"
 venv="$root/build/dmgbuild-venv"

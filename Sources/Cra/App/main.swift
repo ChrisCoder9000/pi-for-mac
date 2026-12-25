@@ -7,6 +7,10 @@ import CraEngine
 final class CraBrowserApplication: CraApplication {
     override func sendEvent(_ event: NSEvent) {
         if event.type == .keyDown { ArcTooltipController.shared.keyDown(event) }
+        if event.type == .keyDown, event.modifierFlags.contains([.command, .shift]),
+           let target = event.window ?? keyWindow,
+           let panel = (target.attachedSheet ?? target) as? PiImportPanel,
+           panel.sheetParent != nil, panel.performImportShortcut(event) { return }
         // The bar drawn in its browser window (#1927) has the keys there: the event is the browser window's.
         if event.type == .keyDown, isActive,
            let panel = event.overlayOrWindow as? CommandBarPanel, panel.isKeyWindow,
@@ -19,6 +23,17 @@ final class CraBrowserApplication: CraApplication {
         }
         super.sendEvent(event)
     }
+}
+
+// A disposable updater copy may be relaunched by LaunchServices. Fail closed if its
+// temporary home or command channel was lost, before opening any browser storage.
+if Bundle.main.bundleIdentifier == PiUpdatePolicy.testIdentifier {
+    // LaunchServices resets HOME on relaunch. Rebind it only to the fixture's validated home.
+    var fixture = ProcessInfo.processInfo.environment
+    guard let home = fixture["CFFIXED_USER_HOME"] else { exit(78) }
+    fixture["HOME"] = home
+    guard PiUpdatePolicy.fixtureAllowed(bundle: Bundle.main.bundleURL, environment: fixture),
+          setenv("HOME", home, 1) == 0, PiUpdatePolicy.isFixture else { exit(78) }
 }
 
 // A web app's launcher that started this Cra names the data folder its app belongs to (#2072): a copy of Cra on a folder

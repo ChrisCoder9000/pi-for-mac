@@ -11,6 +11,10 @@ plist="$app/Contents/Info.plist"
 [ "$(plutil -extract CFBundleDisplayName raw "$plist")" = Pi ]
 cmp resources/Pi-Space-Reader.html "$app/Contents/Resources/Pi-Space-Reader.html"
 bash scripts/test-pi-isolation.sh "$plist"
+bash Tests/PiAcceptance/pi13-policy/run.sh
+python3 Tests/PiAcceptance/pi13-feed/run.py
+bash Tests/PiAcceptance/pi13-ui/run.sh
+bash scripts/test-idle-timers-prefs.sh
 bash scripts/test-pi-handoff.sh "$app"
 mkdir -p build/pi-qa
 home=$(mktemp -d "$PWD/build/pi-qa/run.XXXXXXXX")

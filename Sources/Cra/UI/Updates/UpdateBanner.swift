@@ -597,17 +597,17 @@ final class UpdatedCard: BannerCard {
 
     init(rows kinds: [UpdatedCardRow]) {
         rows = kinds.map { kind in
-            BannerRow(symbol: kind.symbol, text: kind.title) {
+            BannerRow(symbol: kind.symbol, text: kind == .star ? "Pi on GitHub" : kind.title) {
                 let u = SoftwareUpdater.shared
                 switch kind {
                 case .whatsNew: u.openReleaseNotes()
                 case .star: u.openRepository()
-                case .sponsor: u.openSponsors()
+                case .sponsor: break
                 }
             }
         }
         super.init(frame: .zero)
-        title.stringValue = L10n.tr("Cra updated!")
+        title.stringValue = L10n.tr("Pi updated!")
         // Arc's ✕ here is larger and lighter than the ready card's hover one.
         close.image = SidebarSymbols.image("xmark", size: 12, weight: .regular)
         addSubview(title)

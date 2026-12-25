@@ -1,5 +1,46 @@
 import AppKit
 
+/// What the source picker may inspect. History and search engines have
+/// separate, per-profile review actions after the sidebar is available.
+struct PiArcPreview: Equatable, Sendable {
+    var archive = false
+    var preferences = false
+    var routing = false
+    var ranking = false
+    var icons = false
+    var extensions = false
+    var signIns = false
+
+    static let all = Self(archive: true, preferences: true, routing: true, ranking: true,
+                          icons: true, extensions: true, signIns: true)
+    var needsProfiles: Bool { icons || extensions || signIns }
+}
+
+/// Keep all source discovery behind the same choices, including the synchronous
+/// probes made before the plan finishes loading.
+struct PiSourcePreview {
+    let source: ImportSource
+    let arc: PiArcPreview
+
+    var needsFullDiskAccess: Bool {
+        guard source.kind == .arc else { return source.needsFullDiskAccess }
+        return ImportSource.isAccessDenied(ArcImporter.supportDir) || (arc.needsProfiles && source.needsFullDiskAccess)
+    }
+
+    var credentialProfiles: [ChromiumProfile] {
+        source.kind != .arc || arc.signIns ? source.credentialProfiles : []
+    }
+
+    var extensions: [ImportableExtension] {
+        source.kind != .arc || arc.extensions ? source.extensions() : []
+    }
+
+    func plan() throws -> ImportPlan {
+        if source.kind == .arc { return try ArcImporter.plan(favicons: source.dataDir, preview: arc) }
+        return try source.plan()
+    }
+}
+
 /// A browser the import can read: Dia's list (Arc, Brave, Chrome, Edge,
 /// Firefox, Opera, Opera GX, Safari) plus Dia itself, Vivaldi, Chromium, Helium, Yab, Ardia, Phi, Crest and Zen.
 struct ImportSource: Identifiable, Hashable {

@@ -1,0 +1,171 @@
+import AppKit
+import SwiftUI
+
+struct SyncBundleSummary {
+    let device: String
+    let writtenAt = Date(timeIntervalSince1970: 1_798_200_000)
+}
+
+@MainActor final class SettingsSyncService {
+    enum PairingAction { case merge, useRemote, useLocal }
+    struct PairingPreview {
+        let id = UUID()
+        let localSpaces = 5, remoteSpaces = 3, mergedSpaces = 7
+        let localTabs = 126, remoteTabs = 215, mergedTabs = 309
+        let localEasels = 2, remoteEasels = 1, mergedEasels = 3
+        let localShortcuts: Int? = 14
+        let remoteShortcuts, mergedShortcuts: Int?
+    }
+    var pairingBusy = false
+    var error: String?
+    func disable() { fatalError("no actions during rendering") }
+    func mergeBoth(_ expected: UUID) { fatalError("no actions during rendering") }
+    func resolvePairing(_ expected: UUID, _ action: PairingAction) { fatalError("no actions during rendering") }
+}
+
+@main @MainActor struct ReviewCheck {
+    enum Scenario: String, CaseIterable {
+        case ready, unreadable, busy, error, sidebar, all
+        var isArc: Bool { self == .sidebar || self == .all }
+    }
+
+    static func main() throws {
+        NSApplication.shared.setActivationPolicy(.prohibited)
+        for scenario in Scenario.allCases {
+            for dark in [false, true] {
+                try render(scenario, dark: dark)
+            }
+        }
+    }
+
+    static func pairing(_ scenario: Scenario) -> some View {
+        let sync = SettingsSyncService()
+        sync.pairingBusy = scenario == .busy
+        if scenario == .error {
+            sync.error = "The folder changed while you were reviewing it. Review the latest copy before continuing."
+        }
+        let unavailable = scenario == .unreadable
+        let summary = SyncBundleSummary(device: unavailable
+            ? "Studio MacBook Pro for the North Wing Typography and Illustration Team" : "Studio Mac")
+        let preview = SettingsSyncService.PairingPreview(remoteShortcuts: unavailable ? nil : 8,
+                                                          mergedShortcuts: unavailable ? nil : 20)
+        return PiPairingReview(sync: sync, preview: preview, summary: summary)
+    }
+
+    static func render(_ scenario: Scenario, dark: Bool) throws {
+        let name = (scenario.isArc ? "arc-" : "pairing-") + scenario.rawValue + (dark ? "-dark" : "-light")
+        let folder = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
+        let view = Group {
+            if scenario.isArc {
+                ArcPreviewPicker(preview: scenario == .all ? .all : PiArcPreview()) { _ in
+                    fatalError("no imports during rendering")
+                }
+            } else {
+                pairing(scenario)
+            }
+        }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color(nsColor: .windowBackgroundColor))
+            .environment(\.locale, Locale(identifier: "en_US"))
+            .environment(\.controlActiveState, .key)
+            .environment(\.colorScheme, dark ? .dark : .light)
+        let host = NSHostingView(rootView: view)
+        let appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        host.appearance = appearance
+        let fit = host.fittingSize
+        let box = NSRect(x: -5000, y: -5000, width: ceil(fit.width), height: ceil(fit.height))
+        let window = NSWindow(contentRect: box, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.appearance = appearance
+        window.alphaValue = 0
+        window.ignoresMouseEvents = true
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.setContentSize(box.size)
+        window.orderBack(nil)
+        defer { window.orderOut(nil) }
+        window.layoutIfNeeded()
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.24))
+        host.layoutSubtreeIfNeeded()
+        guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { exit(10) }
+        host.cacheDisplay(in: host.bounds, to: rep)
+        guard let png = rep.representation(using: .png, properties: [:]) else { exit(11) }
+        try png.write(to: folder.appendingPathComponent(name + ".png"))
+        verify(name, rep, dark: dark, scenario: scenario, size: host.bounds.size)
+    }
+
+    // Sample text and surrounding backgrounds in points so 1× and 2× displays agree.
+    // These are spot checks on the English layout, not a full accessibility audit.
+    static func verify(_ name: String, _ bitmap: NSBitmapImageRep, dark: Bool,
+                       scenario: Scenario, size: CGSize) {
+        func check(_ condition: Bool, _ message: String) {
+            if !condition { print("FAIL", name, message); exit(12) }
+        }
+        let w = Int(size.width), h = Int(size.height)
+        check(w == (scenario.isArc ? 440 : 498) && (400...650).contains(h), "unexpected dimensions \(size)")
+        guard let rep = bitmap.converting(to: .sRGB, renderingIntent: .default),
+              let data = rep.bitmapData, !rep.isPlanar, rep.bitsPerSample == 8,
+              rep.samplesPerPixel >= 3, !rep.bitmapFormat.contains(.alphaFirst) else { exit(13) }
+        let scale = rep.pixelsWide / w
+        check(scale >= 1 && rep.pixelsHigh >= h * scale, "cropped backing store")
+        let linear = (0...255).map { byte -> Double in
+            let c = Double(byte) / 255
+            return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
+        }
+        func luminance(_ x: Int, _ y: Int) -> Double {
+            let p = data + y * rep.bytesPerRow + x * rep.samplesPerPixel
+            return linear[Int(p[0])] * 0.2126 + linear[Int(p[1])] * 0.7152 + linear[Int(p[2])] * 0.0722
+        }
+        let background = luminance(0, 0)
+        check(dark ? background < 0.2 : background > 0.7, "unexpected appearance")
+        for y in 0..<h {
+            for x in 0..<w where min(x, w - x, y, h - y) < 16 {
+                check(abs(luminance(x * scale, y * scale) - background) < 0.04, "outer inset")
+            }
+        }
+        func contrast(_ xs: Range<Int>, _ ys: Range<Int>, against bg: Double) -> Double {
+            var peak = 1.0
+            for y in (ys.lowerBound * scale)..<(ys.upperBound * scale) {
+                for x in (xs.lowerBound * scale)..<(xs.upperBound * scale) {
+                    let level = luminance(x, y)
+                    peak = max(peak, (max(level, bg) + 0.05) / (min(level, bg) + 0.05))
+                }
+            }
+            return peak
+        }
+        var samples: [String: Double]
+        if scenario.isArc {
+            samples = [
+                "intro": contrast(25..<150, 60..<95, against: background),
+                "routing": contrast(25..<200, 280..<309, against: background),
+                "profiles": contrast(25..<200, (h - 93)..<(h - 65), against: background)
+            ]
+            // A selected checkbox has a contrasting tick within the flat central fill.
+            for y in [182, 208, 235, 261, 339, 365, 392] {
+                let fill = luminance(27 * scale, (y - 5) * scale)
+                let tick = contrast(27..<37, (y - 5)..<(y + 5), against: fill)
+                check((tick > 1.8) == (scenario == .all), "checkbox at y=\(y) (contrast \(tick))")
+            }
+        } else {
+            let offset = scenario == .unreadable ? 16 : 0
+            let card = luminance(185 * scale, (115 + offset) * scale)
+            samples = [
+                "device": contrast(25..<150, 60..<79, against: background),
+                "header": contrast(32..<143, (102 + offset)..<(126 + offset), against: card),
+                "merged": contrast(415..<465, (213 + offset)..<(235 + offset), against: card),
+                "scope": contrast(24..<150, (321 + offset)..<(345 + offset), against: background)
+            ]
+            if scenario == .error || scenario == .unreadable {
+                samples["warning"] = contrast(50..<200, (h - 115)..<(h - 80), against: background)
+            }
+        }
+        if scenario == .ready || scenario.isArc {
+            let button = luminance((w - 111) * scale, (h - 36) * scale)
+            samples["button"] = contrast((w - 104)..<(w - 40), (h - 44)..<(h - 28), against: button)
+        }
+        for (label, ratio) in samples {
+            check(ratio >= 4.5, "\(label) text contrast \(ratio)")
+        }
+        let report = samples.keys.sorted().map { $0 + String(format: " %.2f", samples[$0]!) }
+        print("PASS", name, "\(w)×\(h) pt", report.joined(separator: " "))
+    }
+}

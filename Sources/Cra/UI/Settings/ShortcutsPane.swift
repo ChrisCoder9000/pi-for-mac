@@ -619,6 +619,6 @@ enum ShortcutDescriptions {
         "rebuildArcProfiles": L10n.key("Put spaces imported from Arc back on their Arc profiles, with their sign-ins and extensions."),
         "clearBrowsingData": L10n.key("Delete history, cookies and cached files with Chrome’s dialog."),
         "languageSettings": L10n.key("Choose the languages websites show their pages in, for this space’s profile."),
-        "checkForUpdates": L10n.key("Look for a newer version of Cra."),
+        "checkForUpdates": L10n.key("Look for a newer version of Pi."),
     ]
 }

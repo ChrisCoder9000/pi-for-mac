@@ -488,6 +488,7 @@ extension AppDelegate {
             CraLog.note("block list counts \(label): " + parts.joined(separator: " | "))
             return true
         }
+        if let command = dict["piUpdate"] { SoftwareUpdater.shared.debugPiUpdate(command); return true }
         if let v = dict["banner"] { SoftwareUpdater.shared.debugUpdated(v == "none" ? nil : v); return true }
         // updatedCard=<label>: the "Cra updated!" card's rows ("updated card <label>: …"); press=<row>
         // (whatsNew, star, sponsor) presses one as a click does.
@@ -497,7 +498,7 @@ extension AppDelegate {
                 switch UpdatedCardRow(rawValue: press) {
                 case .whatsNew?: u.openReleaseNotes()
                 case .star?: u.openRepository()
-                case .sponsor?: u.openSponsors()
+                case .sponsor?: break
                 case nil: CraLog.note("updated card \(label): no row \(press)")
                 }
                 return true

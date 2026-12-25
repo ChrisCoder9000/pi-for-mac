@@ -23,10 +23,12 @@ run(){
         exit 1
     fi
 }
+run a send-stage 47
 run a send-interrupt 47
 run b inspect-fragment
 run a send-retry
 run b receive-cancel
+run b receive-stage 47
 run b receive-interrupt 47
 run b receive-retry
 run b replay

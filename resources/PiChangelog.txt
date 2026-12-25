@@ -1,0 +1,5 @@
+Pi checks every eight hours. Restart from the sidebar or update when you quit.
+Revisit this changelog offline in Help → Release Notes.
+Choose which Arc data Pi reads before import.
+Preview a sync merge and keep your own shortcuts.
+Press ⇧⌘I to open the importer from the welcome screen.

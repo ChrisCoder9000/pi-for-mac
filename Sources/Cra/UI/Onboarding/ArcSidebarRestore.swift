@@ -803,7 +803,7 @@ extension MainWindowController {
         let wide = firstRun && visible.width >= 1010 && visible.height >= 730
         let size = wide ? CGSize(width: min(1280, visible.width - 44), height: min(800, visible.height - 110))
                         : CGSize(width: 670, height: 534)
-        let sheet = NSPanel(contentRect: NSRect(origin: .zero, size: size),
+        let sheet = PiImportPanel(contentRect: NSRect(origin: .zero, size: size),
                             styleMask: [.titled], backing: .buffered, defer: false)
         sheet.title = firstRun ? "Welcome to Pi" : "Restore Arc Sidebar"
         sheet.contentView = NSHostingView(rootView: ArcRestoreSheet(firstRun: firstRun, size: size, destinations: store.profiles, defaultProfile: store.defaultProfileName ?? "Default", moreSources: { [weak self, weak sheet, weak window] in

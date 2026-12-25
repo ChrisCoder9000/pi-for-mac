@@ -39,12 +39,7 @@ struct SystemAboutPage: View {
             }
             .settingsSearchTarget("About")
 
-            SettingsHeader("Updates").padding(.top, 20)
-            SettingsFeatureCard {
-                SettingsPlainRow("Local build",
-                                 detail: "No automatic updates. Rebuild Pi for security fixes.",
-                                 trailing: { EmptyView() })
-            }
+            PiUpdateSettings()
 
             // Cra opening and quitting, past General's default browser, login and restored windows: Arc's General (Warn
             // before quitting) and Advanced (window dragging) rows with Dia's onboarding Dock question.
@@ -228,5 +223,37 @@ private struct ResetTranslatedSitesButton: View {
             Task { try? await Task.sleep(for: .seconds(2)); done = false }
         }
         .disabled(done)
+    }
+}
+
+/// Show the same per-Mac controls under General and Advanced → About.
+struct PiUpdateSettings: View {
+    private let updates = SoftwareUpdater.shared
+
+    var body: some View {
+        @Bindable var updates = updates
+        SettingsHeader("Updates").padding(.top, 20)
+        SettingsFeatureCard {
+            if updates.isAvailable {
+                SettingsToggleRow("Check for updates automatically",
+                                  detail: "Look for a new Pi release every eight hours.",
+                                  isOn: $updates.automaticallyChecks)
+                SettingsCardDivider()
+                SettingsToggleRow("Automatically update Pi",
+                                  detail: "Download updates in the background and install them when you quit.",
+                                  isOn: $updates.automaticallyUpdates,
+                                  enabled: updates.automaticallyChecks)
+                SettingsCardDivider()
+            }
+            SettingsPlainRow("Pi for Mac", detail: updates.lastCheckSummary, trailing: {
+                Button("Release Notes") { updates.openReleaseNotes() }
+                if updates.isAvailable {
+                    Button(updates.readyRelease == nil ? "Check for Updates…" : "Review Update…") {
+                        updates.checkForUpdates(nil)
+                    }
+                }
+            })
+        }
+        .settingsSearchTarget("Updates")
     }
 }

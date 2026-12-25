@@ -28,21 +28,21 @@ public enum UpdateNotice: Equatable, Sendable {
     public var title: String {
         switch self {
         case .ready: L10n.tr("An update is ready!")
-        case .available: L10n.tr("New Cra Version Available")
+        case .available: L10n.tr("A new Pi is available")
         }
     }
 
     public var subtitle: String {
         switch self {
-        case .ready: L10n.tr("Click to restart")
-        case .available(let version): L10n.tr("Cra \(version)")
+        case .ready: L10n.tr("See what’s new and restart")
+        case .available(let version): L10n.tr("Pi \(version)")
         }
     }
 
     /// The toast's button: what clicking the banner does.
     public var button: String {
         switch self {
-        case .ready: L10n.tr("Restart")
+        case .ready: L10n.tr("Review")
         case .available: L10n.tr("Update")
         }
     }

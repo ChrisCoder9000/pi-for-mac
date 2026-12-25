@@ -63,6 +63,7 @@ final class ImportFlowModel {
     var forward = true
 
     private(set) var source: ImportSource?
+    private(set) var arcPreview = PiArcPreview()
 
     private(set) var plan: ImportPlan?
 
@@ -111,17 +112,19 @@ final class ImportFlowModel {
     var searchReads: [String: PiImportReview.SearchRead] = [:]
     var didReadProviders = false
 
+    var canReviewProviders: Bool {
+        source?.kind.keepsChromiumHistory == true && (source?.kind != .arc || arcPreview.preferences)
+    }
+
     func reviewProviders() {
-        guard let source else { return }
+        guard let source, canReviewProviders else { return }
         searchSources = [:]
         searchReads = [:]
         review.searchSelections = [:]
-        if source.kind.keepsChromiumHistory {
-            for folder in profileNameMap.keys where review.allowed(folder) {
-                let read = PiImportReview.searchRead(root: source.dataDir, folder: folder)
-                searchReads[folder] = read
-                searchSources[folder] = read.engine
-            }
+        for folder in profileNameMap.keys where review.allowed(folder) {
+            let read = PiImportReview.searchRead(root: source.dataDir, folder: folder)
+            searchReads[folder] = read
+            searchSources[folder] = read.engine
         }
         didReadProviders = true
     }
@@ -148,7 +151,7 @@ final class ImportFlowModel {
         }
         var text = "\nLayout and behavior changes \(changed)\nAlready matching \(kept)\nExcluded settings \(omitted)\nDevice approvals not inherited \(blocked)"
         text += original.piPreferenceAudit.counts
-        guard source?.kind.keepsChromiumHistory == true else { return text }
+        guard canReviewProviders else { return text }
         guard didReadProviders else { return text + "\nProfile search choices not reviewed" }
         var missing = 0, unsupported = 0, unreadable = 0, substituted = 0
         for read in searchReads.values {
@@ -497,7 +500,7 @@ final class ImportFlowModel {
 
     private(set) var readingExport = false
 
-    private var exportTopSites: [TopSite] = []
+    private var reviewedTopSites: [TopSite] = []
 
     // Pinned tabs step.
     private(set) var pinCandidates: [PinCandidate] = []
@@ -634,6 +637,7 @@ extension ImportFlowModel {
 
     /// Skipping the import on first launch still shows the rest of the onboarding.
     func skipImport() {
+        reviewedTopSites = []
         if firstRun { goToOnboardingTail() } else { onClose() }
     }
 
@@ -648,15 +652,16 @@ extension ImportFlowModel {
 
     // MARK: Source
 
-    func select(_ s: ImportSource) {
+    func select(_ s: ImportSource, arc: PiArcPreview = PiArcPreview()) {
         // Only a browser with something to bring over; the others are listed dimmed (ImportSourceList).
-        guard s != source, sources.contains(s) else { return }
+        guard sources.contains(s), s != source || (s.kind == .arc && arc != arcPreview) else { return }
+        arcPreview = s.kind == .arc ? arc : PiArcPreview()
         load(s)
     }
 
     /// Back from System Settings: read the browser again once Full Disk Access is on.
     func recheckFullDiskAccess() {
-        guard needsFullDiskAccess, let source, !source.needsFullDiskAccess else { return }
+        guard needsFullDiskAccess, let source, !PiSourcePreview(source: source, arc: arcPreview).needsFullDiskAccess else { return }
         load(source)
     }
 
@@ -680,30 +685,29 @@ extension ImportFlowModel {
         choices = PiImportChoices()
         chooseHistory(false)
         loadError = nil
-        needsFullDiskAccess = s.needsFullDiskAccess
+        let preview = PiSourcePreview(source: s, arc: arcPreview)
+        needsFullDiskAccess = preview.needsFullDiskAccess
         credentials = ImportedCredentials()
         credentialError = nil
         unlockError = nil
         credentialsAttempted = false
         exportFileName = nil
         exportError = nil
-        exportTopSites = []
+        reviewedTopSites = []
+        faviconCache.removeAll()
         plan = nil
-        if s.needsExportedFile || needsFullDiskAccess {
-            planLoader.cancel()
-        } else {
-            planLoader.load({ try s.plan() }) { result in
-                switch result {
-                case .success(let p): self.setPlan(p)
-                case .failure(let error): self.loadError = error.localizedDescription
-                }
+        let discover = !s.needsExportedFile && !needsFullDiskAccess
+        credentialProfiles = discover ? preview.credentialProfiles : []
+        selectedProfiles = []
+        extensions = discover ? preview.extensions : []
+        selectedExtensions = []
+        guard discover else { return }
+        planLoader.load({ try preview.plan() }) { result in
+            switch result {
+            case .success(let p): self.setPlan(p)
+            case .failure(let error): self.loadError = error.localizedDescription
             }
         }
-        credentialProfiles = s.credentialProfiles
-        selectedProfiles = []
-        extensions = s.extensions()
-        selectedExtensions = []
-        if plan != nil { setupMapping() }
     }
 
     private func setPlan(_ p: ImportPlan) {
@@ -859,7 +863,7 @@ extension ImportFlowModel {
             case .success(let export):
                 exportFileName = url.lastPathComponent
                 if kind.takesExportedFile { setPlan(export.plan) }
-                exportTopSites = export.topSites
+                reviewedTopSites = export.topSites
                 credentials = ImportedCredentials(logins: export.logins)
                 credentialsAttempted = !export.logins.isEmpty
             case .failure(let e):
@@ -1125,6 +1129,7 @@ extension ImportFlowModel {
         if !localRows.isEmpty || !selection.commandBarPicks.isEmpty {
             do {
                 let counts = try PiLearningImport.apply(localRows, picks: selection.commandBarPicks, in: store)
+                if firstRun { reviewedTopSites = PiHistoryBatch.pinSuggestions(localRows.map(\.1)) }
                 canUndoLearning = PiLearningImport.available
                 undoLearningMessage = nil
                 if let i = categories.firstIndex(where: { $0.id == "history" }) {
@@ -1251,34 +1256,23 @@ extension ImportFlowModel {
         PinCandidate(host: "canva.com", name: "Canva", url: "https://www.canva.com/"),
     ]
 
-    /// Most visited sites from the browser imported from (Dia's rankedTopSitesTask),
-    /// then the presets, twelve in all; the first four visited sites start ticked. Without an
-    /// import, only the presets: no other browser's history is read unasked (#757).
+    /// Suggestions reuse the approved recent-page rows. Reopening the browser's
+    /// databases here would also inspect skipped profiles or a skipped import.
     func loadPinCandidates() {
         guard !pinsLoaded else { return }
         pinsLoaded = true
-        let source = self.source?.kind.takesExportedFile == true || needsFullDiskAccess ? nil : self.source
-        let fromExport = exportTopSites
         let existing = Set(store.tabs(under: store.focusedSpace.favoritesContainerID).compactMap { $0.tab.flatMap { FaviconKey.key(for: $0.url) } })
-        pinCandidates = Self.presetPins
-        Task { @MainActor in
-            let (sites, icons) = await Task.detached(priority: .userInitiated) { () -> ([TopSite], [String: NSImage]) in
-                let sites = fromExport.isEmpty ? (source?.topSites(limit: 16) ?? []) : fromExport
-                let hosts = sites.map(\.host) + Self.presetPins.map(\.host)
-                return (sites, source?.favicons(hosts: hosts) ?? [:])
-            }.value
-            var seen = Set<String>()
-            var out: [PinCandidate] = []
-            for s in sites where out.count < 6 && seen.insert(s.host).inserted && !existing.contains(s.host) {
-                let preset = Self.presetPins.first { $0.host == s.host }
-                out.append(preset ?? PinCandidate(host: s.host, name: Self.displayName(s), url: s.url))
-            }
-            let visited = out.prefix(4).map(\.host)
-            for p in Self.presetPins where out.count < 12 && seen.insert(p.host).inserted { out.append(p) }
-            pinIcons = icons
-            pinCandidates = out
-            selectedPins = Set(visited)
+        var seen = Set<String>()
+        var out: [PinCandidate] = []
+        for s in reviewedTopSites where out.count < 6 && seen.insert(s.host).inserted && !existing.contains(s.host) {
+            let preset = Self.presetPins.first { $0.host == s.host }
+            out.append(preset ?? PinCandidate(host: s.host, name: Self.displayName(s), url: s.url))
         }
+        selectedPins = Set(out.prefix(4).map(\.host))
+        for p in Self.presetPins where out.count < 12 && seen.insert(p.host).inserted { out.append(p) }
+        pinIcons = [:]
+        for pin in out { pinIcons[pin.host] = favicons.image(for: pin.url) }
+        pinCandidates = out
     }
 
     private static func displayName(_ s: TopSite) -> String {
@@ -1396,7 +1390,12 @@ final class ImportWindowController: NSWindowController, NSWindowDelegate {
         switch action {
         case "typedOnly", "visitsOnly", "picksOnly", "learningReady", "learningState", "learningUndo", "providerWork", "providerState", "preferenceOnly", "preferenceState":
             return debugLearningFixture(action)
-        case "pick": model.step = .source; model.select(.arc)
+        case "pick": model.step = .source; model.select(.arc, arc: .all)
+        case "pickSidebar":
+            let env = ProcessInfo.processInfo.environment
+            guard env["CRA_TEST_BACKGROUND"] == "1", env["CRA_ARC_DIR"]?.hasSuffix("/Tests/Fixtures/Arc") == true else { return "fixture only" }
+            model.step = .source
+            model.select(.arc)
         case "show": model.goToSpaces()
         case "pickDia":
             guard ProcessInfo.processInfo.environment["CRA_DIA_DIR"]?.hasSuffix("/Tests/Fixtures/Dia") == true else { return "fixture only" }

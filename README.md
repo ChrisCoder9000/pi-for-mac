@@ -6,7 +6,7 @@
 
 A native, open-source browser for people who miss the way Arc felt.
 
-[![Download Pi for Mac](https://img.shields.io/badge/Download-Pi%20for%20Mac-4939F4?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/ChrisCoder9000/pi-for-mac/releases/download/v0.1.0-pi.11/Pi-for-Mac-arm64.dmg)
+[![Download Pi for Mac](https://img.shields.io/badge/Download-Pi%20for%20Mac-4939F4?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/ChrisCoder9000/pi-for-mac/releases/download/v0.1.0-pi.13/Pi-for-Mac-arm64.dmg)
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-ffdd00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/christiannonis)
 
 [Releases](https://github.com/ChrisCoder9000/pi-for-mac/releases) · [Roadmap & feedback](https://github.com/ChrisCoder9000/pi-for-mac/issues) · [Build from source](LOCAL-BUILD.md)
@@ -42,15 +42,19 @@ These are features of the current preview, not a promise of complete Arc parity.
 
 ## Download
 
-[Download Pi for Mac (Apple silicon, DMG)](https://github.com/ChrisCoder9000/pi-for-mac/releases/download/v0.1.0-pi.11/Pi-for-Mac-arm64.dmg) or [download the ZIP](https://github.com/ChrisCoder9000/pi-for-mac/releases/download/v0.1.0-pi.11/Pi-for-Mac-arm64.zip).
+[Download Pi for Mac (Apple silicon, DMG)](https://github.com/ChrisCoder9000/pi-for-mac/releases/download/v0.1.0-pi.13/Pi-for-Mac-arm64.dmg) or [download the ZIP](https://github.com/ChrisCoder9000/pi-for-mac/releases/download/v0.1.0-pi.13/Pi-for-Mac-arm64.zip).
 
-1. Open the disk image and drag Pi to Applications (preferably in a disposable macOS test account).
-2. Open Pi and choose **Start Empty**, or review a synthetic sidebar import.
-3. Enjoy exploring Spaces.
+1. If you have an older preview, quit it first.
+2. Open the disk image and drag Pi to Applications in a disposable macOS test account.
+3. Open Pi and choose **Start Empty**, or review a synthetic sidebar import.
 
-**Early preview, not a daily driver.** Preview 11 is Apple silicon only and is ad hoc signed, not notarized. macOS Gatekeeper may block the app; do not disable security protections. The engine retains the upstream Cra Safe Storage Keychain identity, automatic security updates are not configured, and real credential imports, production sync, physical gestures and some online services remain unverified. Use a disposable macOS test account with synthetic data; do not import personal passwords or live sessions. See [release notes](docs/pi/PREVIEW-11.md).
+**Future updates arrive in Pi.** Pi checks every eight hours and downloads signed releases in the background. Click the sidebar card to read the changelog and restart, or let Pi install when you quit. Find the controls under **Settings → General → Updates** and the changelog under **Help → Release Notes**. See [Preview 13](docs/pi/PREVIEW-13.md).
+
+**Experimental preview.** Pi is ad hoc signed and has no Apple notarization. If Gatekeeper blocks it, keep your security protections enabled. The engine retains the upstream Cra Safe Storage Keychain identity. Chromium patches still depend on new engine releases. Real credential imports, production sync, physical gestures and some online services remain unverified. Use a disposable test account with synthetic data. Avoid personal passwords and live sessions.
 
 ## Build it yourself
+
+The [Preview 12 development build](docs/pi/PREVIEW-12.md) adds an Arc data picker and a review before the first full sync.
 
 Apple silicon, full Xcode and macOS 14+ are required; the reference build used macOS 26.5.1 and Xcode 26.5.
 
@@ -69,7 +73,7 @@ The first milestone is a reliable, independent browser:
 
 - Finish the remaining Arc-inspired interactions and accessibility checks.
 - Isolate the browser engine's Keychain identity and verify personal-data migration.
-- Set up independent signing, notarization and timely Chromium/security updates.
+- Add Developer ID signing, notarization and timely Chromium security updates.
 - Verify Intel Mac support, physical gestures and real-world compatibility.
 
 If you miss Arc, help shape Pi. Try the preview with test data, [file an issue](https://github.com/ChrisCoder9000/pi-for-mac/issues/new), or open a pull request. Specific repro steps and small fixes are particularly welcome. See [contributing](CONTRIBUTING.md).

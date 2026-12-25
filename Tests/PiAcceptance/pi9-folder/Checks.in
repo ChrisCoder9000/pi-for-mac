@@ -24,7 +24,7 @@ import CraCore
         let enc = JSONEncoder(), dec = JSONDecoder()
         enc.dateEncodingStrategy = .iso8601
         dec.dateDecodingStrategy = .iso8601
-        if stage == "send-interrupt" {
+        if stage == "send-stage" {
             let space = store.createSpace(title: "Shared source", emoji: "")
             _ = store.createTab(url: link, title: "Test page", in: space.id, pinned: true)
             store.settings.showToolbar = true
@@ -82,6 +82,23 @@ import CraCore
             }
         }
         sync.runPictures = { task, done in
+            if stage == "send-stage" || stage == "receive-stage" {
+                // Run the complete production batch. Kill the process after the
+                // first scratch write, before it prepares the second picture.
+                done(task.run { count in
+                    precondition(count == 1)
+                    if stage == "send-stage" {
+                        precondition(remotePictures.allSatisfy { !exists($0) } && !exists(manifestURL) && !exists(remoteBoard))
+                    } else {
+                        precondition(localPictures.allSatisfy { !exists($0) } && !exists(localBoard))
+                        precondition(copies() == 0 && hasLocal() && !store.settings.showToolbar)
+                    }
+                    print("PASS \(stage) stopped mid-batch with zero destination pictures or metadata")
+                    fflush(stdout)
+                    _exit(47)
+                })
+                return
+            }
             let interrupted = task.steps.filter { step in
                 switch step {
                 case .send: return stage == "send-interrupt"
@@ -108,7 +125,8 @@ import CraCore
             done(task.run())
         }
         switch stage {
-        case "send-interrupt":
+        case "send-stage", "send-interrupt":
+            precondition(remotePictures.allSatisfy { !exists($0) } && !exists(manifestURL) && !exists(remoteBoard))
             _ = sync.enable(folder: host)
             preconditionFailure("missing send task")
         case "inspect-fragment":
@@ -131,7 +149,7 @@ import CraCore
             try inventory()
             let hash = digest(manifestURL)
             guard case .bundleFound = sync.enable(folder: host) else { fatalError("no receiving preview") }
-            // The alert's Cancel action. Neither sidebar should be replaced.
+            // The review’s Cancel action. Neither sidebar should be replaced.
             sync.disable()
             clock.advance(by: SettingsSyncService.pollInterval * 2)
             precondition(sync.location == nil && sync.pendingChoice == nil && hash == digest(manifestURL))
@@ -140,7 +158,10 @@ import CraCore
             try inventory()
             store.flushSaves()
             print("PASS Cancel preserved the local Space and provider files, including all six hashes")
-        case "receive-interrupt", "receive-retry":
+        case "receive-stage", "receive-interrupt", "receive-retry":
+            if stage == "receive-interrupt" {
+                precondition(localPictures.allSatisfy { !exists($0) } && !exists(localBoard))
+            }
             if stage == "receive-retry" {
                 precondition(localPictures.filter(exists).count == 1 && !exists(localBoard))
             }
@@ -157,7 +178,8 @@ import CraCore
             precondition(stage == "receive-retry")
             try completed()
             precondition(hash == digest(manifestURL))
-            if !hasLocal() { print("GAP choosing the remote sidebar removes the unrelated local Space") }
+            precondition(!hasLocal(), "Explicit replacement should match the incoming sidebar")
+            print("PASS explicit replacement kept the incoming sidebar as requested")
             store.flushSaves()
             print("PASS after the interruption one tab and one board with two complete images arrived")
         case "replay":
