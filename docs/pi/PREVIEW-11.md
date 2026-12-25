@@ -2,6 +2,10 @@
 
 Version 0.1.0-pi.11 · Build 202612242307 · arm64 · December 24, 2026.
 
+**Installer update · December 25, 2026**
+
+The DMG now opens in a Pi-branded Finder window with larger icons and a clear drag-to-Applications guide. The Pi app and ZIP are unchanged. Use the updated `SHA256SUMS.txt` to verify the new disk image.
+
 The previously built development preview used the upstream Cra framework and a distinct Pi application bundle identifier. It is ad hoc signed, not notarized, not independently auto-updated, and retains the Cra Safe Storage identity. Use a disposable test account. Do not rely on it for confidential data or live credentials.
 
 ## Earlier local acceptance evidence

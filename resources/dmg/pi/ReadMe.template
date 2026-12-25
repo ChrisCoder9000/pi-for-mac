@@ -1,0 +1,11 @@
+Pi for Mac – Preview @PREVIEW@
+Apple silicon, macOS 14+
+
+Drag Pi.app to Applications in a disposable test account.
+This is an ad hoc signed development preview, not notarized.
+Gatekeeper may block it; do not disable security controls.
+Do not import passwords, real sessions, or sensitive browser data.
+
+Pi is MIT licensed, based on Cra and Chromium. See Licenses
+and https://github.com/ChrisCoder9000/pi-for-mac for source.
+Chromium component notices are available via the browser's credits page.

@@ -14,6 +14,19 @@ bash scripts/test-pi-isolation.sh build/Pi.app/Contents/Info.plist
 
 The wrapper produces an ad hoc signed **build/Pi.app**, with identifier **local.pi.desktop**. It does not install over another browser or make Pi the default. The release scheme optimizes the executable. It has no Developer ID, notarization, Pi release feed, or automated Chromium update service. A build date and local signature may vary.
 
+## Package the Pi installer
+
+After building the app, run the following commands on macOS with Python 3 and the Xcode command line tools.
+
+```sh
+scripts/package-pi.sh
+(cd build/dist/pi && shasum -a 256 -c Pi-for-Mac-arm64.dmg.sha256)
+```
+
+The script accepts an optional path to an existing signed `Pi.app` and an optional output directory. It installs dmgbuild in a local virtual environment on first use. It generates 1× and 2× backgrounds from `scripts/make-pi-installer.swift` and shares the icon coordinates in `resources/dmg/pi/layout.json` with Finder.
+
+The script mounts the finished image read-only to check the app signature and contents, the Applications link, Finder layout, background, disk icon and notices. Open the DMG in Finder to check the appearance. Drag Pi into Applications only in a disposable test account. The readme and licenses are also available beside the image and inside it with hidden files shown (⇧⌘.).
+
 ## Bundled dependencies
 
 The wrapper fetches two pinned Apple silicon dependencies from their upstream releases if no local archives are supplied. The fetch scripts check their SHA-256 values before a fresh unpack. A cached vendor folder is reused. For offline rebuilding, put the exact named archives in the ignored LocalDependencies directory.
