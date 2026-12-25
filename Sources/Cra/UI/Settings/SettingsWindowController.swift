@@ -88,6 +88,22 @@ final class SettingsNavigation {
         if let page = place.page, pages[place.tab] != page { pages[place.tab] = page }
         show(place.tab)
     }
+    /// Control-Tab moves through the toolbar that is actually on screen.
+    /// Keep a focused tab even when the previous pane owned a text field.
+    private(set) var toolbarFocus = 0
+    func moveSection(_ direction: Int) -> Bool {
+        guard !searching, direction == -1 || direction == 1 else { return false }
+        if classic {
+            show(PiSettingsSection.containing(place).moved(direction).places[0])
+        } else {
+            let tabs = SettingsTab.allCases
+            guard let index = tabs.firstIndex(of: tab) else { return false }
+            show(tabs[(index + direction + tabs.count) % tabs.count])
+        }
+        toolbarFocus += 1
+        return true
+    }
+
     /// Back to the first tab on its first page, as Settings opens.
     func reset() {
         endSearch()
@@ -233,6 +249,7 @@ final class SettingsWindowController: NSWindowController {
             SettingsGate.State(settings: store?.settings ?? AppSettings(), localAgents: MCPServer.shared.enabled)
         }
         window.openSearch = { [nav] in nav.startSearch() }
+        window.moveSection = { [nav] in nav.moveSection($0) }
         window.title = nav.title(name: store.memberFullName)
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
@@ -278,6 +295,19 @@ final class SettingsWindow: NSWindow {
     override var canBecomeMain: Bool { !CraWindow.stayBehindWhileComingForward && super.canBecomeMain }
 
     var openSearch: () -> Void = {}
+    var moveSection: (Int) -> Bool = { _ in false }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if event.type == .keyDown, event.keyCode == 48, attachedSheet == nil,
+           ShortcutRecorder.current?.recording == nil {
+            let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting(.capsLock)
+            if (flags == .control || flags == [.control, .shift]), moveSection(flags.contains(.shift) ? -1 : 1) {
+                return true
+            }
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+
     /// Only a key nothing in the window took gets here, so "/" in a text field is typed there.
     override func keyDown(with event: NSEvent) {
         if SettingsSearch.opens(typing: event.characters, modifiers: .init(rawValue: event.modifierFlags.rawValue)) {
@@ -325,7 +355,7 @@ struct SettingsRoot: View {
                 if nav.searching {
                     SettingsSearchField(nav: nav)
                 } else if nav.classic {
-                    PiClassicToolbar(place: nav.place, name: store.memberFullName) { nav.show($0) }
+                    PiClassicToolbar(place: nav.place, name: store.memberFullName, focusRequest: nav.toolbarFocus) { nav.show($0) }
                 } else {
                     SettingsTabBar(nav: nav)
                 }
@@ -398,7 +428,7 @@ struct SettingsRoot: View {
         case .sidebar: DesignSidebarPage()
         case .pages: DesignPagesPage()
         case .appIcon: IconPane()
-        case .commandBar: DesignCommandBarPage()
+        case .commandBar: DesignCommandBarPage(externalQuickActions: nav.quickActions)
         case .previews: PreviewsPage()
         case .behavior: BehaviorPage()
         case .newTabs: NewTabsPage()
@@ -453,13 +483,14 @@ private struct SettingsPageButton: View {
         Button(action: action) {
             HStack(spacing: 6) {
                 Text(page.title).font(.system(size: 13))
+                    .fixedSize(horizontal: false, vertical: true)
                     .foregroundStyle(selected ? Color.primary : Color.secondary)
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(.tertiary)
             }
             .padding(.horizontal, 10)
-            .frame(height: 30)
+            .frame(minHeight: 30)
             .background(RoundedRectangle(cornerRadius: SettingsMetrics.tabCorner, style: .continuous)
                 .fill(Color.primary.opacity(selected ? 0.08 : hovered ? 0.04 : 0)))
             .contentShape(Rectangle())
@@ -483,14 +514,25 @@ extension SettingsRoot {
 /// glyph and name in blue (dark: a navy pill with a hairline; light: a white one with a soft shadow).
 struct SettingsTabBar: View {
     let nav: SettingsNavigation
+    @FocusState private var focused: SettingsTab?
 
     var body: some View {
         HStack(spacing: 1) {
             ForEach(SettingsTab.allCases) { tab in
-                SettingsTabButton(tab: tab, selected: nav.tab == tab) { nav.show(tab) }
+                SettingsTabButton(tab: tab, selected: nav.tab == tab) {
+                    nav.show(tab)
+                    focused = tab
+                }
+                .focusable()
+                .focused($focused, equals: tab)
+                .onKeyPress(.leftArrow) { _ = nav.moveSection(-1); return .handled }
+                .onKeyPress(.rightArrow) { _ = nav.moveSection(1); return .handled }
             }
         }
         .frame(maxWidth: .infinity)
+        .onChange(of: nav.toolbarFocus) { _, _ in
+            DispatchQueue.main.async { focused = nav.tab }
+        }
     }
 }
 
@@ -508,6 +550,7 @@ private struct SettingsTabButton: View {
                     .font(.system(size: 19))
                     .frame(height: 24)
                 Text(tab.title(fullName: store.memberFullName)).font(.system(size: 12))
+                    .lineLimit(1).minimumScaleFactor(0.82)
             }
             .foregroundStyle(selected ? Color.settingsAccent : Color.secondary)
             .padding(.horizontal, 5.5)
@@ -517,6 +560,7 @@ private struct SettingsTabButton: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .help(tab.title(fullName: store.memberFullName))
         .accessibilityLabel(tab.title(fullName: store.memberFullName))
         .accessibilityAddTraits(selected ? .isSelected : [])
     }

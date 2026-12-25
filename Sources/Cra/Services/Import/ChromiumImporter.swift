@@ -5,7 +5,7 @@ import AppKit
 // browsers; each profile becomes a space with its bookmarks bar pinned and its
 // last session's tabs in Today.
 
-struct ChromiumProfile: Identifiable, Hashable {
+struct ChromiumProfile: Identifiable, Hashable, Sendable {
     let id: String      // folder name: "Default", "Profile 1"
     let name: String    // shown name from Local State
     let dir: URL
@@ -14,7 +14,7 @@ struct ChromiumProfile: Identifiable, Hashable {
 enum ChromiumImporter {
     /// Profile folders under a "User Data" root, named as the browser shows them.
     /// Opera keeps its single profile in the root itself.
-    static func profiles(userData: URL) -> [ChromiumProfile] {
+    static func profiles(userData: URL, metadataOnly: Bool = false) -> [ChromiumProfile] {
         let fm = FileManager.default
         let names = profileNames(userData: userData)
         // Local State's profile list names every folder the browser uses, as Ardia's
@@ -25,7 +25,12 @@ enum ChromiumImporter {
             .sorted { $0 == "Default" ? true : ($1 == "Default" ? false : $0.localizedStandardCompare($1) == .orderedAscending) }
         var out = dirs.compactMap { d -> ChromiumProfile? in
             let dir = userData.appendingPathComponent(d, isDirectory: true)
-            guard hasData(dir) else { return nil }
+            if metadataOnly {
+                // Include profiles with only a session or Dia sidebar. Don't
+                // probe their contents just to populate the source picker.
+                guard let info = try? dir.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]),
+                      info.isDirectory == true, info.isSymbolicLink != true else { return nil }
+            } else if !hasData(dir) { return nil }
             return ChromiumProfile(id: d, name: names[d] ?? (d == "Default" ? "Default" : d), dir: dir)
         }
         if out.isEmpty && hasData(userData) { out = [ChromiumProfile(id: "Default", name: "Default", dir: userData)] }
@@ -55,8 +60,8 @@ enum ChromiumImporter {
 
     // MARK: Plan
 
-    static func plan(browser: String, userData: URL) throws -> ImportPlan {
-        let profiles = profiles(userData: userData)
+    static func plan(browser: String, userData: URL, preview: PiChromiumPreview? = nil) throws -> ImportPlan {
+        let profiles = preview?.profiles ?? profiles(userData: userData)
         guard !profiles.isEmpty else { throw ImportError.notFound(browser) }
         var plan = ImportPlan(source: browser)
         for p in profiles {
@@ -64,13 +69,18 @@ enum ChromiumImporter {
             var space = ImportedSpace(title: title, emoji: "🌐", theme: nil)
             space.historyFolder = p.id
             var skipped: [ImportSkip] = []
-            let bm = bookmarks(profile: p.dir, skip: { skipped.append($0) })
-            space.pinned = bm.bar + (bm.other.isEmpty ? [] : [ImportedItem(customTitle: L10n.tr("Other Bookmarks"), pageTitle: L10n.tr("Other Bookmarks"), url: nil, isFolder: true, children: bm.other)])
-            space.today = openTabs(profile: p.dir, skip: { skipped.append($0) })
+            if preview?.bookmarks != false {
+                let bm = bookmarks(profile: p.dir, skip: { skipped.append($0) })
+                space.pinned = bm.bar + (bm.other.isEmpty ? [] : [ImportedItem(customTitle: L10n.tr("Other Bookmarks"), pageTitle: L10n.tr("Other Bookmarks"), url: nil, isFolder: true, children: bm.other)])
+            }
+            if preview?.tabs != false { space.today = openTabs(profile: p.dir, skip: { skipped.append($0) }) }
             space.skipped = skipped
             if !space.pinned.isEmpty || !space.today.isEmpty { plan.spaces.append(space) } else { plan.skipped += skipped }
         }
-        ImportFavicons.attach(to: &plan, folder: "cra-chromium-favicons", from: ImportSource.Kind.chromium.iconStores(dataDir: userData))
+        if preview?.icons != false {
+            ImportFavicons.attach(to: &plan, folder: "cra-chromium-favicons",
+                                  from: preview?.iconStores() ?? ImportSource.Kind.chromium.iconStores(dataDir: userData))
+        }
         return plan
     }
 
@@ -244,8 +254,12 @@ enum ChromiumImporter {
 
     /// The largest cached icon for each host, from the profiles' Favicons databases.
     static func favicons(userData: URL, hosts: [String]) -> [String: Data] {
+        favicons(profiles: profiles(userData: userData), hosts: hosts)
+    }
+
+    static func favicons(profiles: [ChromiumProfile], hosts: [String]) -> [String: Data] {
         var out: [String: Data] = [:]
-        for p in profiles(userData: userData) {
+        for p in profiles {
             guard let db = SQLiteSnapshot(copying: p.dir.appendingPathComponent("Favicons")) else { continue }
             for host in hosts where out[host] == nil {
                 let rows = db.rows("""

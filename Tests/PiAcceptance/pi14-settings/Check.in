@@ -1,0 +1,175 @@
+import AppKit
+import SwiftUI
+import CraCore
+
+@Observable final class SidebarStore { let memberFullName = "Mira Sample" }
+enum CraWindow { static let stayBehindWhileComingForward = false }
+enum CraLog { static func note(_ text: String) {} }
+final class BlockListsSheetState {
+    var isShown = false
+    func edit(_ store: SidebarStore) {}
+}
+final class ShortcutRecorder {
+    static var current: ShortcutRecorder?
+    var recording: String?
+}
+@MainActor @Observable final class Monitor {
+    var presented: String?
+    var clicks: [String] = []
+    var frames: [String: CGRect] = [:]
+}
+struct Sample: View {
+    let monitor: Monitor
+    let nav: SettingsNavigation
+    var body: some View {
+        VStack {
+            Group {
+                if nav.classic {
+                    PiClassicToolbar(place: nav.place, name: "Mira Sample", focusRequest: nav.toolbarFocus) { nav.show($0) }
+                } else {
+                    SettingsTabBar(nav: nav)
+                }
+            }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { monitor.frames["strip"] = $0 }
+            Rectangle().frame(height: 1)
+            HStack {
+                ForEach(["Alpha", "Beta"], id: \.self) { name in
+                    Button(name) { monitor.clicks.append(name) }
+                        .piSheetFocus(presented: monitor.presented == name)
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { monitor.frames[name] = $0 }
+                }
+            }
+        }
+    }
+}
+
+@main @MainActor enum Check {
+    static var passed = 0
+    static func verify(_ ok: Bool, _ why: String) {
+        if !ok { print("FAIL", why); exit(1) }
+        passed += 1
+    }
+    static func spin(_ seconds: TimeInterval = 0.06) {
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: seconds))
+    }
+    static func main() {
+        NSApplication.shared.setActivationPolicy(.prohibited)
+        let store = SidebarStore()
+        let nav = SettingsNavigation(store: store)
+        let state = Monitor()
+        let win = SettingsWindow(contentRect: NSRect(x: -5000, y: -5000, width: 864, height: 650),
+            styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
+        win.moveSection = { nav.moveSection($0) }
+        win.contentView = NSHostingView(rootView: Sample(monitor: state, nav: nav).environment(store)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .ignoresSafeArea(.container, edges: .top))
+        win.alphaValue = 0
+        win.ignoresMouseEvents = true
+        win.isReleasedWhenClosed = false
+        win.orderBack(nil)
+        defer { win.orderOut(nil) }
+        spin(0.25)
+
+        func key(_ flags: NSEvent.ModifierFlags = .control, code: UInt16 = 48, chars: String = "\t", type: NSEvent.EventType = .keyDown) -> NSEvent {
+            NSEvent.keyEvent(with: type, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
+                             windowNumber: win.windowNumber, context: nil, characters: chars, charactersIgnoringModifiers: chars,
+                             isARepeat: false, keyCode: code)!
+        }
+        let sections = PiSettingsSection.allCases
+        let tabs = SettingsTab.allCases
+        for classic in [true, false] {
+            nav.setClassic(classic)
+            nav.reset()
+            let size = classic ? PiSettingsFrame.classicSize : SettingsMetrics.windowSize
+            win.setContentSize(size)
+            spin(0.16)
+            verify(win.frame.size == size, "unexpected size \(win.frame)")
+            if classic {
+                verify(state.frames["strip"]?.height == 55 && SettingsMetrics.tabBarHeight == 56,
+                       "classic toolbar and hairline did not total 56 points")
+            }
+            let count = classic ? sections.count : tabs.count
+            for direction in [1, -1] {
+                for step in 1...count {
+                    let before = nav.toolbarFocus
+                    let event = key(direction == 1 ? .control : [.control, .shift])
+                    let handled = win.performKeyEquivalent(with: event)
+                    spin()
+                    let index = (count + step * direction) % count
+                    verify(handled && nav.toolbarFocus == before + 1, "did not handle keyboard navigation")
+                    verify(classic ? PiSettingsSection.containing(nav.place) == sections[index] : nav.tab == tabs[index],
+                           "unexpected section at step \(step), classic \(classic)")
+                }
+            }
+            for direction in [1, -1] {
+                for step in 1...count {
+                    let right = direction == 1
+                    win.sendEvent(key([.numericPad, .function], code: right ? 124 : 123, chars: right ? "\u{F703}" : "\u{F702}"))
+                    spin()
+                    let index = (count + step * direction) % count
+                    verify(classic ? PiSettingsSection.containing(nav.place) == sections[index] : nav.tab == tabs[index],
+                           "arrow lost focus at step \(step), classic \(classic)")
+                }
+            }
+            print("PASS", classic ? "Classic" : "Expanded", count, "sections in both directions")
+        }
+        let unchanged = nav.toolbarFocus
+        for modifiers: NSEvent.ModifierFlags in [[], .shift, .command, [.control, .option], [.control, .command]] {
+            _ = win.performKeyEquivalent(with: key(modifiers))
+            verify(nav.toolbarFocus == unchanged, "unrelated tab modifiers changed section")
+        }
+        nav.startSearch()
+        _ = win.performKeyEquivalent(with: key())
+        verify(nav.toolbarFocus == unchanged, "search field lost focus")
+        nav.endSearch()
+        let recorder = ShortcutRecorder()
+        recorder.recording = "test"
+        ShortcutRecorder.current = recorder
+        _ = win.performKeyEquivalent(with: key())
+        verify(nav.toolbarFocus == unchanged, "recording was interrupted")
+        ShortcutRecorder.current = nil
+
+        for name in ["Alpha", "Beta"] {
+            let sheet = NSPanel(contentRect: NSRect(x: -5000, y: -5000, width: 150, height: 70),
+                                styleMask: [.titled], backing: .buffered, defer: false)
+            sheet.alphaValue = 0
+            sheet.ignoresMouseEvents = true
+            sheet.isReleasedWhenClosed = false
+            state.presented = name
+            win.beginSheet(sheet)
+            spin(0.25)
+            verify(win.attachedSheet === sheet, "offscreen sheet was not attached")
+            _ = win.performKeyEquivalent(with: key())
+            verify(nav.toolbarFocus == unchanged, "parent changed section while a sheet was attached")
+            if name == "Alpha" { state.presented = nil; spin() }
+            win.endSheet(sheet)
+            spin(0.4)
+            if name == "Beta" { state.presented = nil; spin() }
+            guard let responder = win.firstResponder as? NSView, let root = win.contentView, let target = state.frames[name] else {
+                print("FAIL missing first responder or button frame")
+                exit(2)
+            }
+            let actual = root.convert(responder.bounds, from: responder)
+            verify(abs(target.midX - actual.midX) <= 1 && abs(target.midY - actual.midY) <= 1 &&
+                   abs(target.width - actual.width) <= 1 && abs(target.height - actual.height) <= 1,
+                   "focus \(actual) differs from target \(target)")
+            state.clicks = []
+            win.sendEvent(key([], code: 49, chars: " "))
+            win.sendEvent(key([], code: 49, chars: " ", type: .keyUp))
+            spin(0.15)
+            verify(state.clicks == [name], "Space activated \(state.clicks), expected \(name) once")
+            print("PASS", name, "sheet dismissal → button focus + single Space activation")
+        }
+
+        let short = NSHostingView(rootView: PiProfileLabel(name: "Work", spaces: "4 Spaces").frame(width: 161)).fittingSize
+        let long = NSHostingView(rootView: PiProfileLabel(name: "Research and Engineering Team on Advanced Imaging", spaces: "12 Spaces").frame(width: 161)).fittingSize
+        verify(short.width == 161 && long.width == 161 && short.height < 30 && long.height > 50,
+               "profile list label did not wrap \(short) / \(long)")
+        let row = NSHostingView(rootView: SettingsCardRow {
+            Text("Show the full text of every preference including long descriptions")
+        } trailing: { Button("Details…") {} }.frame(width: 245)).fittingSize
+        verify(row.width == 245 && row.height > 60, "narrow row did not expand \(row)")
+        print("PASS wrapped profile label", short, long, "row", row)
+        print("PASS native Settings \(passed) checks")
+    }
+}

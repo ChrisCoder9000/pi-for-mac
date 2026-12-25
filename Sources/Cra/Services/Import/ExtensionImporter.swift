@@ -33,12 +33,12 @@ enum ExtensionImporter {
 
     /// Every profile under a Chromium "User Data" folder (Chrome, Brave, Edge… keep it at the top level),
     /// one entry per extension with the profiles that have it.
-    static func extensions(inUserData userData: URL) -> [ImportableExtension] {
+    static func extensions(inUserData userData: URL, folders: Set<String>? = nil) -> [ImportableExtension] {
         let profiles = ((try? FileManager.default.contentsOfDirectory(atPath: userData.path)) ?? [])
             // Chrome's "Default" and "Profile <n>" (Ardia's "Profile <id>"), Yab's "space-<id>" and Crest's "Crest-<id>".
             .filter { $0 == "Default" || $0.hasPrefix("Profile ") || $0.hasPrefix("space-") || $0.hasPrefix("Crest-") }.sorted()
         var out: [ImportableExtension] = []
-        for profile in profiles {
+        for profile in profiles where folders?.contains(profile) != false {
             let dir = userData.appendingPathComponent(profile, isDirectory: true)
             for e in extensions(inProfile: dir) {
                 if let i = out.firstIndex(where: { $0.id == e.id }) {

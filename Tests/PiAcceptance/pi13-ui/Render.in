@@ -34,14 +34,15 @@ extension NSWindow {
     static func main() throws {
         NSApplication.shared.setActivationPolicy(.prohibited)
         NSApp.applicationIconImage = NSImage(contentsOf: Bundle.main.url(forResource: "AppIcon", withExtension: "icns")!)!
-        let release = SoftwareUpdater.Release(version: "0.1.0-pi.14", build: "202612271312", notes: """
+        let release = SoftwareUpdater.Release(version: "0.1.0-pi.15", build: "202612271312", notes: """
             Choose which Spaces and folders to bring over from another browser.
             Your keyboard shortcuts now take priority when two Macs sync for the first time.
             Pi keeps the release notes open while an update downloads.
             Fixed an issue where hiding the sidebar could interrupt a shortcut.
             """)
         let changelog = Bundle.main.url(forResource: "PiChangelog", withExtension: "txt")!
-        var installed = SoftwareUpdater.Release(version: "0.1.0-pi.13", build: "202612251312",
+        var installed = SoftwareUpdater.Release(version: Bundle.main.infoDictionary!["CFBundleShortVersionString"] as! String,
+                                               build: Bundle.main.infoDictionary!["CFBundleVersion"] as! String,
                                                notes: try String(contentsOf: changelog, encoding: .utf8))
         var long = release
         long.notes = String(repeating: "• A long note that wraps to the next line, including literal <i>tags</i> and [link](https://example.invalid/).\n", count: 40)

@@ -128,6 +128,7 @@ struct ExtensionsPane: View {
                     Button(ExtensionStore.canShareData ? L10n.tr("Share across Profiles…") : L10n.tr("Share…")) {
                         if ExtensionStore.canShareData { sharing = (e, folder) } else { confirmShare(e) }
                     }
+                    .piSheetFocus(presented: sharing?.entry.extensionID == e.extensionID && sharing?.home == folder)
                 }
                 Button(L10n.tr("Remove…")) { openRemovalPage(e, profile: folder) }
             case .craCopies:

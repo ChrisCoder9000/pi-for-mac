@@ -179,6 +179,66 @@ final class PiSharedDocuments: NSObject, NSWindowDelegate {
         }, status: "Revision saved on this Mac.")
     }
 
+    /// The editable fields are the entire public payload. This never updates
+    /// the source revision. Only a final confirmation touches the pasteboard.
+    func reviewSnapshot(_ original: PiSnapshot, importing: Bool = false) {
+        let prompt = NSAlert()
+        prompt.messageText = importing ? "Review this \(original.kind) excerpt" : "Review a public text link"
+        prompt.informativeText = importing
+            ? "Anyone can create or change a link. Check the text before saving an independent Note. Images and layout are omitted."
+            : "Anyone with the link can read it, including in browser history. It can’t be revoked. Edit or remove anything private, including link parameters. Only the title and plain text below are shared. Images, drawings and layout are omitted."
+        let form = NSView(frame: NSRect(x: 0, y: 0, width: 410, height: 236))
+        let name = NSTextField(frame: NSRect(x: 0, y: 208, width: 410, height: 26))
+        name.stringValue = original.title
+        name.setAccessibilityLabel("Snapshot title")
+        let scroll = NSTextView.scrollableTextView()
+        scroll.frame = NSRect(x: 0, y: 0, width: 410, height: 200)
+        guard let excerpt = scroll.documentView as? NSTextView else { return }
+        excerpt.isRichText = false
+        excerpt.isAutomaticLinkDetectionEnabled = false
+        excerpt.isAutomaticTextReplacementEnabled = false
+        excerpt.isAutomaticQuoteSubstitutionEnabled = false
+        excerpt.isAutomaticDashSubstitutionEnabled = false
+        excerpt.font = .systemFont(ofSize: 13)
+        excerpt.textContainerInset = NSSize(width: 4, height: 6)
+        excerpt.string = original.text
+        excerpt.setAccessibilityLabel("Snapshot text")
+        form.addSubview(name)
+        form.addSubview(scroll)
+        prompt.accessoryView = form
+        prompt.addButton(withTitle: "Cancel")
+        prompt.addButton(withTitle: importing ? "Save Local Note" : "Continue")
+        while prompt.runModal() == .alertSecondButtonReturn {
+            let item = PiSnapshot(kind: original.kind, title: name.stringValue, text: excerpt.string)
+            do {
+                let link = try item.link()
+                let note = PiShareContent.note(item.title, item.text)
+                if importing {
+                    try put(PiShareBook(note), "Saved a separate local Note.")
+                } else {
+                    let warning = item.hasSensitiveText ? "The excerpt may contain a private link, address or token. " : ""
+                    guard confirm("Copy a public link?", warning + "Anyone with this link can read the excerpt. You can’t revoke it.", "Copy Link") else { return }
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(link, forType: .string)
+                    message = "Text link copied. Anyone with the link can read it."
+                }
+                return
+            } catch PiSnapshot.Issue.large where !importing {
+                if confirm("Too long for a link", "Save the edited text as a read-only HTML file, or cancel to shorten it. Use Export on the original for the full document.", "Save Text File…") {
+                    export(.note(item.title, item.text), html: true)
+                    return
+                }
+            } catch {
+                prompt.informativeText = error.localizedDescription
+            }
+        }
+    }
+
+    func importSnapshot() {
+        guard let link = field("Open a Pi text link", "Paste a Pi snapshot link to review its contents on this Mac.", "Review") else { return }
+        perform { reviewSnapshot(try PiSnapshot.read(link), importing: true) }
+    }
+
     func export(_ content: PiShareContent, html: Bool) {
         perform {
             try content.validate()
@@ -333,6 +393,7 @@ final class PiSharedDocuments: NSObject, NSWindowDelegate {
             Menu("New Copy…") {
                 Button("From a Note…") { model.pick(easel: false) }
                 Button("From an Easel…") { model.pick(easel: true) }
+                Button("From a Pi Link…") { model.importSnapshot() }
                 Button("Blank Note") { model.perform { try model.put(PiShareBook(.note("Untitled Note", "")), "New local Note.") } }
             }.disabled(model.dirty)
             ScrollView {
@@ -382,6 +443,9 @@ final class PiSharedDocuments: NSObject, NSWindowDelegate {
                     }
                 }.fixedSize()
                 Menu("Export") {
+                    Button("Review Text Link…") {
+                        model.reviewSnapshot(PiSnapshot(kind: row.content.kind, title: row.content.title, text: row.content.summary))
+                    }
                     Button("Read-only HTML snapshot…") { model.export(row.content, html: true) }
                     Button(row.content.lines != nil ? "Markdown…" : "Editable Pi archive…") { model.export(row.content, html: false) }
                 }.fixedSize().disabled(model.dirty)

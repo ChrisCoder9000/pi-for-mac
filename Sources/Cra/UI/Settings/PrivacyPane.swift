@@ -76,7 +76,8 @@ struct PrivacyPane: View {
                     SettingsPlainRow("Block lists",
                                        detail: BlockLists.shared.inUse.map { BlockListCount.inUse(rules: $0.rules, lists: $0.lists) }
                                            ?? L10n.tr("Choose lists or write custom filters."),
-                                       trailing: { Button(L10n.tr("Advanced…")) { blockLists.isShown = true } })
+                                       trailing: { Button(L10n.tr("Advanced…")) { blockLists.isShown = true }
+                                                       .piSheetFocus(presented: blockLists.isShown) })
                 }
             }
 

@@ -321,7 +321,8 @@ struct DesignPagesPage: View {
                     SettingsCardDivider()
                     SettingsFeatureRow("Sites kept light", detail: keptLightDetail,
                                        picture: { SettingsArt.sitesKeptLight },
-                                       trailing: { Button(L10n.tr("Sites…")) { showsKeptLightSites = true } })
+                                       trailing: { Button(L10n.tr("Sites…")) { showsKeptLightSites = true }
+                                                       .piSheetFocus(presented: showsKeptLightSites) })
                 }
             }
             .sheet(isPresented: $showsKeptLightSites) {
@@ -349,6 +350,7 @@ struct DesignPagesPage: View {
 /// Design ▸ Command bar: its colour and how much it lists. The search engine and its suggestions are in Profiles,
 /// where Arc has them.
 struct DesignCommandBarPage: View {
+    var externalQuickActions = false
     @Environment(SidebarStore.self) private var store
     @State private var showsQuickActions = false
 
@@ -406,7 +408,8 @@ struct DesignCommandBarPage: View {
             SettingsFeatureCard {
                 SettingsPlainRow("Quick Actions",
                                  detail: "Aliases that open URLs or run JavaScript from the command bar.",
-                                 trailing: { Button(L10n.tr("Edit…")) { showsQuickActions = true } })
+                                 trailing: { Button(L10n.tr("Edit…")) { showsQuickActions = true }
+                                                 .piSheetFocus(presented: showsQuickActions || externalQuickActions) })
             }
             .padding(.top, 20)
         }

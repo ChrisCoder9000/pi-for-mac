@@ -103,7 +103,7 @@ struct SettingsCardRow<Leading: View, Trailing: View>: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            leading
+            leading.fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
             trailing
         }
@@ -208,6 +208,7 @@ struct SettingsFeatureRow<Picture: View, Trailing: View, Below: View>: View {
             VStack(alignment: .leading, spacing: hasPicture ? 4 : 2) {
                 VStack(alignment: .leading, spacing: hasPicture ? 4 : 2) {
                     Text(L10n.lookup(title)).font(.system(size: 13))
+                        .fixedSize(horizontal: false, vertical: true)
                     detail
                         .font(.system(size: 11)).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -766,5 +767,54 @@ struct SettingsScrollView<Content: View>: View {
         DispatchQueue.main.async {
             withAnimation(systemReduceMotion || reduceInPi ? nil : .easeInOut(duration: 0.25)) { proxy.scrollTo(settingsSearchAnchor(highlight), anchor: .center) }
         }
+    }
+}
+
+/// The binding can flip back while AppKit is still animating the sheet.
+/// Wait for *this* window, and cancel a pending return if its control goes away.
+private struct PiSheetFocus: PrimitiveButtonStyle {
+    let presented: Bool
+    @FocusState private var focused: Bool
+    @State private var returning = false
+    @State private var anchor = NSView()
+    @Environment(\.isEnabled) private var enabled
+
+    private struct Anchor: NSViewRepresentable {
+        let view: NSView
+        func makeNSView(context: Context) -> NSView { view }
+        func updateNSView(_ nsView: NSView, context: Context) {}
+    }
+
+    func makeBody(configuration: Configuration) -> some View {
+        Button(configuration)
+            .buttonStyle(.automatic)
+            .focusable()
+            .focused($focused)
+            .onKeyPress(.space) {
+                guard enabled, !presented else { return .ignored }
+                configuration.trigger()
+                return .handled
+            }
+            .background(Anchor(view: anchor).allowsHitTesting(false).accessibilityHidden(true))
+            .task(id: presented) { @MainActor in
+                if presented { returning = true; return }
+                guard returning, let window = anchor.window else { return }
+                returning = false
+                if window.attachedSheet != nil {
+                    for await _ in NotificationCenter.default.notifications(named: NSWindow.didEndSheetNotification, object: window) {
+                        break
+                    }
+                }
+                await Task.yield()
+                guard !Task.isCancelled, anchor.window === window, window.attachedSheet == nil,
+                      window.isVisible, enabled else { return }
+                focused = true
+            }
+    }
+}
+
+extension View {
+    func piSheetFocus(presented: Bool) -> some View {
+        buttonStyle(PiSheetFocus(presented: presented))
     }
 }

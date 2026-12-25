@@ -135,7 +135,8 @@ struct SystemEnvironmentPage: View {
                 // GitHub #1203, not in Arc: Chromium or Safari's engine for any site, set in its Site Control Center.
                 SettingsPlainRow("Sites with their own engine",
                                  detail: "Sites you moved to Safari’s engine or back.",
-                                 trailing: { Button(L10n.tr("Sites…")) { showsSiteEngines = true } })
+                                 trailing: { Button(L10n.tr("Sites…")) { showsSiteEngines = true }
+                                                   .piSheetFocus(presented: showsSiteEngines) })
             }
 
             SettingsHeader("Memory").padding(.top, 20)
@@ -160,6 +161,7 @@ struct SystemEnvironmentPage: View {
                 // #458: Arc's (and Chrome's) list at arc://settings/performance.
                 SettingsPlainRow("Always keep these sites active", detail: keepActiveDetail) {
                     Button(L10n.tr("Sites…")) { showsKeepActiveSites = true }
+                        .piSheetFocus(presented: showsKeepActiveSites)
                 }
             }
             SettingsFootnote(tabSleepNote)
@@ -230,11 +232,31 @@ private struct ResetTranslatedSitesButton: View {
 struct PiUpdateSettings: View {
     private let updates = SoftwareUpdater.shared
 
+    private var channelDetail: String {
+        if !updates.canChangeChannel { return "Finish the current update or dismiss the offer before switching." }
+        if updates.channelBusy { return "A check is in progress. Try again in a moment." }
+        return updates.includesExperimental
+            ? "Includes early builds that may be unstable. Returning to Preview won’t downgrade Pi."
+            : "Get regular previews. Experimental also offers earlier, less tested builds."
+    }
+
     var body: some View {
         @Bindable var updates = updates
         SettingsHeader("Updates").padding(.top, 20)
         SettingsFeatureCard {
             if updates.isAvailable {
+                SettingsPlainRow("Update channel", detail: channelDetail, trailing: {
+                    Picker("Update channel", selection: Binding(
+                        get: { updates.includesExperimental },
+                        set: { updates.chooseExperimental($0) }
+                    )) {
+                        Text("Preview").tag(false)
+                        Text("Experimental").tag(true)
+                    }
+                    .labelsHidden().fixedSize()
+                    .disabled(!updates.canChangeChannel)
+                })
+                SettingsCardDivider()
                 SettingsToggleRow("Check for updates automatically",
                                   detail: "Look for a new Pi release every eight hours.",
                                   isOn: $updates.automaticallyChecks)
@@ -248,8 +270,10 @@ struct PiUpdateSettings: View {
             SettingsPlainRow("Pi for Mac", detail: updates.lastCheckSummary, trailing: {
                 Button("Release Notes") { updates.openReleaseNotes() }
                 if updates.isAvailable {
-                    Button(updates.readyRelease == nil ? "Check for Updates…" : "Review Update…") {
-                        updates.checkForUpdates(nil)
+                    if updates.readyRelease == nil {
+                        Button("Check for Updates…") { updates.checkForUpdates(nil) }
+                    } else {
+                        Button("Review Update…") { updates.checkForUpdates(nil) }
                     }
                 }
             })

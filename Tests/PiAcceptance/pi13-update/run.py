@@ -18,15 +18,17 @@ import subprocess
 import tempfile
 import threading
 import time
+import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[3]
 SIGN = ROOT / 'vendor/sparkle/bin/sign_update'
 DOMAIN = 'local.pi.desktop.updatetest'
-OLD, NEW = '0.1.0-pi.13', '0.1.0-pi.14'
 CHANGE = 'Pi test changelog\nAn update from the loopback server.'
 PLIST = 'Contents/Info.plist'
 NOTES = 'Contents/Resources/PiChangelog.txt'
-CASES = ('auto', 'quit', 'notify', 'disabled', 'reject-feed', 'reject-archive')
+NETWORK_CASES = ('feed-unavailable', 'archive-interrupted')
+CASES = ('auto', 'quit', 'notify', 'disabled', 'reject-feed', 'reject-archive') + NETWORK_CASES
+CHANNEL_CASES = ('channel-default', 'channel-opt-in')
 
 
 def run(*args):
@@ -36,6 +38,22 @@ def run(*args):
 def require(condition, reason):
     if not condition:
         raise RuntimeError(reason)
+
+
+def preview_number(version):
+    match = re.fullmatch(r'0\.1\.0-pi\.([1-9][0-9]*)', version)
+    require(match and int(match[1]) >= 13, 'Expected a Pi preview with the updater (13 or newer)')
+    return int(match[1])
+
+
+def matches_release(app, version, build):
+    try:
+        info = plistlib.loads((app / PLIST).read_bytes())
+    except FileNotFoundError:
+        # Sparkle may be swapping the staged bundle into place.
+        return False
+    return (info.get('CFBundleIdentifier') == DOMAIN and info.get('CFBundleShortVersionString') == version
+            and info.get('CFBundleVersion') == str(build))
 
 
 def until(test, reason, timeout=25):
@@ -59,7 +77,7 @@ print(key.publicKey.rawRepresentation.base64EncodedString())
 ''', path)
 
 
-def build_fixture(base, app, env, version, build, url, public):
+def build_fixture(base, app, env, version, build, url, public, notes):
     app.parent.mkdir()
     run('/bin/cp', '-cR', base, app)
     info = plistlib.loads((app / PLIST).read_bytes())
@@ -74,7 +92,7 @@ def build_fixture(base, app, env, version, build, url, public):
                 SUAllowsKeyRotationBeforeExtraction=False, SUSendProfileInfo=False,
                 SUScheduledCheckInterval=28800)
     (app / PLIST).write_bytes(plistlib.dumps(info))
-    (app / NOTES).write_text(CHANGE if version == NEW else 'Previous release.')
+    (app / NOTES).write_text(notes)
     run('/usr/bin/codesign', '--force', '--sign', '-', '--entitlements', ROOT / 'resources/Cra.entitlements', app)
     run('/usr/bin/codesign', '--verify', '--deep', '--strict', app)
 
@@ -92,9 +110,15 @@ def make_feed(root, url, candidate, case, key):
     run(SIGN, '--verify', '--ed-key-file', archive_key, archive, signature)
     # Exercise the release generator's actual serialization, changing only
     # the delivery URL to our local server and using disposable keys.
-    xml_bytes = runpy.run_path(str(ROOT / 'scripts/pi-appcast.py'))['xml_bytes']
+    generator = runpy.run_path(str(ROOT / 'scripts/pi-appcast.py'))
     info = plistlib.loads((candidate / PLIST).read_bytes())
-    feed.write_bytes(xml_bytes(info, (candidate / NOTES).read_text(), url + '/Pi.zip', archive.stat().st_size, signature))
+    xml = generator['xml_bytes'](info, (candidate / NOTES).read_text(), url + '/Pi.zip',
+                                 archive.stat().st_size, signature, experimental=case in CHANNEL_CASES)
+    items = ET.fromstring(xml).findall('./channel/item')
+    expected = 'experimental' if case in CHANNEL_CASES else None
+    require(len(items) == 1 and items[0].findtext('{' + generator['SPARKLE'] + '}channel') == expected,
+            'Expected one release in the requested Sparkle channel')
+    feed.write_bytes(xml)
     run(SIGN, '--ed-key-file', feed_key, '--disable-signing-warning', feed)
     run(SIGN, '--verify', '--ed-key-file', feed_key, feed)
     return {'/arm64.xml': feed, '/Pi.zip': archive}
@@ -108,12 +132,24 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_error(404)
             return
         self.server.requests.append(path)
+        if self.server.case == 'feed-unavailable' and path == '/arm64.xml':
+            self.send_error(503, 'Temporary feed outage')
+            return
         self.send_response(200)
         self.send_header('Cache-Control', 'no-store')
         self.send_header('Content-Type', 'application/rss+xml' if path.endswith('.xml') else 'application/zip')
         self.send_header('Content-Length', str(file.stat().st_size))
         self.end_headers()
         with file.open('rb') as source:
+            if self.server.case == 'archive-interrupted' and path == '/Pi.zip':
+                # Preserve the signed size and advertised Content-Length. Closing
+                # early must fail even though all bytes sent were genuine.
+                chunk = source.read(min(1024 * 1024, file.stat().st_size // 2))
+                self.wfile.write(chunk)
+                self.wfile.flush()
+                self.log_message('Transfer interrupted after %d of %d bytes', len(chunk), file.stat().st_size)
+                self.close_connection = True
+                return
             shutil.copyfileobj(source, self.wfile, length=1024 * 1024)
 
 
@@ -144,8 +180,12 @@ def preferences(root, case):
     require(not current, f'Expected an unused {DOMAIN} test preferences domain')
     prefs = dict(SUHasLaunchedBefore=True, SULastCheckTime=datetime.datetime(2000, 1, 1),
                  PiUpdateTestRoot=root.name)
-    if case == 'notify':
+    if case == 'notify' or case in CHANNEL_CASES:
         prefs['SUAutomaticallyUpdate'] = False
+    if case in NETWORK_CASES:
+        prefs.update(SUEnableAutomaticChecks=True, SUAutomaticallyUpdate=False)
+    if case == 'channel-opt-in':
+        prefs['pi.update.experimental'] = True
     if case == 'disabled':
         prefs['SUEnableAutomaticChecks'] = False
     # Cover either macOS behavior with the same configuration.
@@ -157,6 +197,25 @@ def preferences(root, case):
         require(run(defaults, 'read', DOMAIN, 'PiUpdateTestRoot') == root.name,
                 'Test preference domain changed, refusing to delete')
         run(defaults, 'delete', DOMAIN)
+
+
+def check_recovery(root, app, old, build):
+    require(matches_release(app, old, build) and (app / NOTES).read_text() == 'Previous release.',
+            'Failed transfer changed the installed release')
+    run('/usr/bin/codesign', '--verify', '--deep', '--strict', app)
+    prefs = plistlib.loads(subprocess.check_output(['/usr/bin/defaults', 'export', DOMAIN, '-']))
+    require(prefs.get('SUEnableAutomaticChecks') is True and prefs.get('SUAutomaticallyUpdate') is False
+            and prefs.get('PiUpdateTestRoot') == root.name, 'Update preferences changed')
+    require('pi.update.pendingBuild' not in prefs and 'pi.update.seenBuild' not in prefs,
+            'Failed transfer recorded a staged or installed update')
+    settings = json.loads((root / 'data/settings.json').read_text())
+    require(settings.get('restoreWindows') is True and settings.get('searchSuggestions') is False
+            and settings.get('autoArchiveEnabled') is False, 'Browser preferences changed')
+    seed = json.loads((ROOT / 'Tests/Fixtures/TwoProfiles/sidebar.json').read_text())
+    actual = json.loads((root / 'data/sidebar.json').read_text())
+    for key in ('spaces', 'profiles'):
+        require({item['id'] for item in seed[key]} == {item['id'] for item in actual[key]},
+                f'Failed transfer changed {key}')
 
 
 def logged(file):
@@ -174,11 +233,12 @@ def running(pid, exe):
             and Path(os.fsdecode(buf.value)).resolve() == exe.resolve())
 
 
-def exercise(root, app, env, requests, case):
+def exercise(root, app, env, requests, case, old, new, build):
     command = root / 'commands'
     log = root / 'data/cra.log'
     exe = app / 'Contents/MacOS/Pi'
     tab = 'data:text/html,pi-updated-session'
+    updated_launch = f'Cra {new} ({build + 1}) starts,'
 
     def send(query):
         with command.open('a') as f:
@@ -208,7 +268,7 @@ def exercise(root, app, env, requests, case):
 
     def popup(phase):
         line = state(phase)
-        for field in ['visible=true', 'version=' + NEW, 'notes=true']:
+        for field in ['visible=true', f'version={new} ', 'notes=true']:
             require(field in line, f'Expected {field} in {line}')
 
     def relaunch():
@@ -234,7 +294,7 @@ def exercise(root, app, env, requests, case):
         start = len(logged(log))
         send('updateNotice=await')
         time.sleep(0.35)
-        return re.search(r'update notice await: .*\(' + re.escape(NEW) + r'\)', logged(log)[start:])
+        return re.search(r'update notice await: .*\(' + re.escape(new) + r'\)', logged(log)[start:])
 
     browser = launch()
     try:
@@ -250,20 +310,67 @@ def exercise(root, app, env, requests, case):
             print('PASS disabled scheduled checks stayed quiet and manual check worked')
             return
         until(lambda: '/arm64.xml' in requests, 'an automatic feed request')
+        if case in CHANNEL_CASES:
+            if case == 'channel-default':
+                time.sleep(1)
+                require('visible=false' in state('idle'), 'Unexpected experimental release popup')
+                send('cra://action/checkForUpdates')
+                require('visible=true' in state('upToDate'), 'Default channel offered an experimental release')
+                require(requests.count('/arm64.xml') >= 2, 'Expected both scheduled and manual feed requests')
+                send('piUpdate=close')
+                state('idle')
+                print('PASS default channel ignored the signed experimental release')
+            else:
+                until(notice, 'experimental update notification')
+                send('updateNotice=click')
+                popup('found')
+                later()
+                print('PASS explicit opt-in offered the signed experimental release with notes')
+            require('/Pi.zip' not in requests, 'Downloaded an experimental release without approval')
+            require(matches_release(app, old, build), 'Unexpected experimental installation')
+            return
         if case == 'reject-feed':
             time.sleep(1)
             send('cra://action/checkForUpdates')
             require('visible=true' in state('failed'), 'Rejected feed did not report failure')
             require(requests.count('/arm64.xml') >= 2, 'Expected explicit check after schedule')
             require('/Pi.zip' not in requests, 'Untrusted feed triggered an archive download')
-            require(plistlib.loads((app / PLIST).read_bytes())['CFBundleShortVersionString'] == OLD,
+            require(matches_release(app, old, build),
                     'An untrusted feed replaced the app')
             print('PASS rejected a feed signed with a different key before any archive request')
             return
-        if case in ('auto', 'notify', 'quit'):
+        if case in ('auto', 'notify', 'quit') + NETWORK_CASES:
             send('cra://open?url=' + tab)
             until(tab_visible, 'selected tab before the update')
             old_tab_id = until(saved_tab, 'selected tab persisted before updating')
+        if case in NETWORK_CASES:
+            if case == 'feed-unavailable':
+                require('visible=false' in state('idle'), 'Background outage interrupted browsing')
+                send('cra://action/checkForUpdates')
+                require('visible=true' in state('failed'), 'No error for HTTP 503')
+                require(requests.count('/arm64.xml') >= 2 and '/Pi.zip' not in requests,
+                        'Unexpected requests during feed outage')
+            else:
+                until(notice, 'notification before interrupted download')
+                send('updateNotice=click')
+                popup('found')
+                require('/Pi.zip' not in requests, 'Downloaded without approval')
+                send('piUpdate=install')
+                until(lambda: '/Pi.zip' in requests, 'interrupted archive request')
+                require('visible=true' in state('failed', 45), 'Partial download did not report failure')
+            send('piUpdate=close')
+            state('idle')
+            send('quit=1')
+            require(browser.wait(timeout=30) == 0, 'Could not quit after failed update')
+            check_recovery(root, app, old, build)
+            browser = launch()
+            until(lambda: relaunch() and int(relaunch().group(1)) == browser.pid, 'restart after failed update')
+            until(tab_visible, 'selected tab after failed update')
+            require(saved_tab() == old_tab_id, 'Tab ID changed after failed update')
+            require('visible=false' in state('idle'), 'Unexpected popup after failed update')
+            require(matches_release(app, old, build), 'Unexpected install after failed update')
+            print(f'PASS {case} left Pi signed and unchanged, retained profiles, settings and the open tab on restart')
+            return
         if case == 'notify':
             until(notice, 'notification-only banner')
             send('updateNotice=click')
@@ -284,7 +391,7 @@ def exercise(root, app, env, requests, case):
             state('found')
             send('piUpdate=install')
             state('failed', 45)
-            require(plistlib.loads((app / PLIST).read_bytes())['CFBundleShortVersionString'] == OLD,
+            require(matches_release(app, old, build),
                     'An untrusted archive replaced the app')
             print('PASS rejected an archive signed with a different key')
             return
@@ -301,18 +408,16 @@ def exercise(root, app, env, requests, case):
         send('quit=1' if case == 'quit' else 'piUpdate=install')
         require(browser.wait(timeout=45) == 0, 'Previous browser did not quit normally')
         if case == 'quit':
-            until(lambda: (app / PLIST).exists() and
-                  plistlib.loads((app / PLIST).read_bytes())['CFBundleShortVersionString'] == NEW,
+            until(lambda: matches_release(app, new, build + 1),
                   'installation on quit', 60)
             time.sleep(1)
-            require(f'Cra {NEW} (' not in logged(log), 'Pi restarted despite the user choosing quit')
+            require(updated_launch not in logged(log), 'Pi restarted despite the user choosing quit')
             browser = launch()
             print('PASS staged update installed when the user quit Pi')
-        until(lambda: relaunch() and f'Cra {NEW} (' in logged(log), 'updated launch', 60)
+        until(lambda: relaunch() and updated_launch in logged(log), 'updated launch', 60)
         pid = int(relaunch().group(1))
         require(pid != original and running(pid, exe), 'Unexpected relaunch executable')
-        require(plistlib.loads((app / PLIST).read_bytes())['CFBundleShortVersionString'] == NEW,
-                'Unexpected installed version')
+        require(matches_release(app, new, build + 1), 'Unexpected installed version, build or bundle ID')
         require((app / NOTES).read_text() == CHANGE, 'Missing bundled changelog after install')
         run('/usr/bin/codesign', '--verify', '--deep', '--strict', app)
         popup('updated')
@@ -358,7 +463,7 @@ def exercise(root, app, env, requests, case):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--case', choices=[*CASES, 'all'], default='auto')
+    parser.add_argument('--case', choices=[*CASES, *CHANNEL_CASES, 'all'], default='auto')
     parser.add_argument('--prepare-only', action='store_true', help='build and verify temporary bundles without launching')
     args = parser.parse_args()
     base = ROOT / 'build/Pi.app'
@@ -366,17 +471,21 @@ def main():
     base_info = plistlib.loads((base / PLIST).read_bytes())
     require(base_info['CFBundleIdentifier'] == 'local.pi.desktop' and base_info['CFBundleExecutable'] == 'Pi',
             'Expected the Pi build')
-    if not args.prepare_only:
-        require(base_info['CFBundleShortVersionString'] == OLD, 'Build Pi Preview 13 before running the browser')
+    old = base_info['CFBundleShortVersionString']
+    number = preview_number(old)
+    new = f'0.1.0-pi.{number + 1}'
+    cases = CASES + CHANNEL_CASES if number >= 14 else CASES
+    if args.case in CHANNEL_CASES and number < 14 and not args.prepare_only:
+        parser.error('Experimental channels require Pi Preview 14 or newer')
     os.umask(0o077)
     build = int(base_info['CFBundleVersion'])
-    print(f'Source Pi {base_info["CFBundleShortVersionString"]} ({build})', flush=True)
-    for case in (CASES if args.case == 'all' else [args.case]):
+    print(f'Source Pi {old} ({build}), synthetic update {new} ({build + 1})', flush=True)
+    for case in (cases if args.case == 'all' else [args.case]):
         print(f'Pi update test {case}', flush=True)
-        run_case(base, build, case, args.prepare_only)
+        run_case(base, old, new, build, case, args.prepare_only)
 
 
-def run_case(base, build, case, prepare_only):
+def run_case(base, old, new, build, case, prepare_only):
     with tempfile.TemporaryDirectory(prefix='pi13-update.', dir=os.environ['TMPDIR']) as path, \
             http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server:
         root = Path(path).resolve()
@@ -385,9 +494,12 @@ def run_case(base, build, case, prepare_only):
         public = disposable_key(key)
         env = fixture_env(root)
         url = f'http://127.0.0.1:{server.server_port}'
-        build_fixture(base, app, env, OLD, build, url, public)
-        build_fixture(base, candidate, env, NEW, build + 1, url, public)
+        build_fixture(base, app, env, old, build, url, public, 'Previous release.')
+        build_fixture(base, candidate, env, new, build + 1, url, public, CHANGE)
+        require(matches_release(app, old, build) and matches_release(candidate, new, build + 1),
+                'Unexpected test bundle metadata')
         server.files = make_feed(root, url, candidate, case, key)
+        server.case = case
         server.requests = []
         print('PASS isolated signed fixture preparation', flush=True)
         if prepare_only:
@@ -395,7 +507,7 @@ def run_case(base, build, case, prepare_only):
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
             with preferences(root, case):
-                exercise(root, app, env, server.requests, case)
+                exercise(root, app, env, server.requests, case, old, new, build)
         except Exception:
             for log in ('data/cra.previous.log', 'data/cra.log', 'browser.log'):
                 print(log, logged(root / log)[-3000:])

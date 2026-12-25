@@ -27,7 +27,7 @@ data = plistlib.loads(Path(src).read_bytes())
 data = {k:v for k,v in data.items() if k.startswith("SU") or k in ("CFBundleName", "CFBundleShortVersionString", "CFBundleVersion", "LSMinimumSystemVersion")}
 data.update(CFBundleIdentifier="local.pi.feedtest."+uuid.uuid4().hex, SUEnableAutomaticChecks=False, SUAutomaticallyUpdate=False)
 if mode=="older":
-    data.update(CFBundleVersion=str(int(data["CFBundleVersion"])-1), CFBundleShortVersionString="0.1.0-pi.12")
+    data.update(CFBundleVersion=str(int(data["CFBundleVersion"])-1), CFBundleShortVersionString="0.1.0-pi.13")
 Path(dst,"Contents","Info.plist").write_bytes(plistlib.dumps(data))
 PY
     actual=$(HOME="$tmp/home" CFFIXED_USER_HOME="$tmp/home" "$tmp/feedcheck" "$stub")

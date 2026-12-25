@@ -1092,30 +1092,42 @@ enum DiaImporter {
 
     /// Dia 1.55 and later: the sidebar is in encrypted tabs.db files, read with the Keychain secret.
     static var hasEncryptedSidebar: Bool { hasEncryptedSidebar(userData: userData) }
-    static func hasEncryptedSidebar(userData: URL) -> Bool { !DiaSidebar.databases(userData: userData).isEmpty }
+    static func hasEncryptedSidebar(userData: URL, preview: PiChromiumPreview? = nil) -> Bool {
+        preview?.tabs != false && !DiaSidebar.databases(userData: userData, folders: preview?.folders).isEmpty
+    }
 
     /// With the "Dia Safe Storage" secret the spaces come from Dia's sidebar database; without
     /// it (or from an older Dia) from the files Dia kept before 1.55, which no longer follow
     /// the sidebar: the open tabs as of then and the bookmarks bar. A secret that opens no
     /// sidebar database throws rather than fall back to those stale files. The sidebar database and
     /// favicons come from `userData`, the older files and the archive from `dir`.
-    static func plan(secret: String? = nil, supportDir dir: URL = DiaImporter.supportDir, userData: URL = DiaImporter.userData) throws -> ImportPlan {
-        guard isAvailable else { throw ImportError.notFound("Dia") }
+    static func plan(secret: String? = nil, supportDir dir: URL = DiaImporter.supportDir, userData: URL = DiaImporter.userData,
+                     preview: PiChromiumPreview? = nil) throws -> ImportPlan {
+        guard preview != nil || isAvailable else { throw ImportError.notFound("Dia") }
         var plan = ImportPlan(source: "Dia")
-        if let secret, hasEncryptedSidebar(userData: userData) {
-            plan.spaces = DiaSidebar.spaces(userData: userData, rootKey: ChromiumCrypto.key(fromSecret: secret))
+        let current = hasEncryptedSidebar(userData: userData, preview: preview)
+        if let secret, current {
+            plan.spaces = DiaSidebar.spaces(userData: userData, rootKey: ChromiumCrypto.key(fromSecret: secret), folders: preview?.folders)
             if plan.spaces.isEmpty { throw ImportError.unreadableSpacesAndTabs("Dia") }
-        } else {
-            addLegacySidebar(to: &plan, supportDir: dir, userData: userData)
         }
-        addArchive(to: &plan, supportDir: dir)
-        ImportFavicons.attach(to: &plan, folder: "cra-dia-favicons", from: ImportSource.Kind.dia.iconStores(dataDir: userData))
+        // A current sidebar waits for explicit unlock. Never open stale
+        // containers as a temporary substitute in the scoped preview.
+        if preview != nil || secret == nil || !current {
+            addLegacySidebar(to: &plan, supportDir: dir, userData: userData, preview: preview,
+                             readTabs: preview == nil || (!current && preview?.tabs == true))
+        }
+        if preview?.archive != false { addArchive(to: &plan, supportDir: dir) }
+        if preview?.icons != false {
+            ImportFavicons.attach(to: &plan, folder: "cra-dia-favicons",
+                                  from: preview?.iconStores() ?? ImportSource.Kind.dia.iconStores(dataDir: userData))
+        }
         return plan
     }
 
-    private static func addLegacySidebar(to plan: inout ImportPlan, supportDir: URL, userData: URL) {
+    private static func addLegacySidebar(to plan: inout ImportPlan, supportDir: URL, userData: URL,
+                                         preview: PiChromiumPreview?, readTabs: Bool) {
         // Open tabs and the favorites container.
-        if let data = try? Data(contentsOf: supportDir.appendingPathComponent("StorableProfileContainers.json")),
+        if readTabs, let data = try? Data(contentsOf: supportDir.appendingPathComponent("StorableProfileContainers.json")),
            let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
            let containers = root["containers"] as? [[String: Any]] {
             var openTabs: [ImportedItem] = [], openSkipped: [ImportSkip] = []
@@ -1143,8 +1155,10 @@ enum DiaImporter {
         }
 
         // Bookmarks: Dia keeps imported Arc spaces as folders on the bookmarks bar.
-        let profiles = (try? FileManager.default.contentsOfDirectory(atPath: userData.path)) ?? []
+        guard preview?.bookmarks != false else { return }
+        let profiles = preview?.profiles.map(\.id) ?? (try? FileManager.default.contentsOfDirectory(atPath: userData.path)) ?? []
         for prof in profiles where prof == "Default" || prof.hasPrefix("Profile ") {
+            let start = preview == nil ? 0 : plan.spaces.count
             let bm = supportDir.appendingPathComponent("User Data/\(prof)/Bookmarks")
             guard let data = try? Data(contentsOf: bm), let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let roots = root["roots"] as? [String: Any], let bar = roots["bookmark_bar"] as? [String: Any] else { continue }
@@ -1164,7 +1178,7 @@ enum DiaImporter {
             }
             // A row goes with the space its bookmark's folder becomes, else with the plan.
             func file(_ skips: [ImportSkip], in space: String?) {
-                if let i = space.flatMap({ t in plan.spaces.firstIndex { $0.title == t } }) { plan.spaces[i].skipped += skips } else { plan.skipped += skips }
+                if let i = space.flatMap({ t in plan.spaces[start...].firstIndex { $0.title == t } }) { plan.spaces[i].skipped += skips } else { plan.skipped += skips }
             }
             for child in bar["children"] as? [[String: Any]] ?? [] {
                 kind = child["type"] as? String == "url" || (child["name"] as? String)?.lowercased() == "favorites" ? .favorites : .tabs
@@ -1173,7 +1187,7 @@ enum DiaImporter {
                 if item.isFolder {
                     if item.pageTitle.lowercased() == "favorites" { plan.favorites.append(contentsOf: item.children.filter { !$0.isFolder }) }
                     else if !item.children.isEmpty {
-                        if let i = plan.spaces.firstIndex(where: { $0.title == item.pageTitle }) { plan.spaces[i].pinned.append(contentsOf: item.children) }
+                        if let i = plan.spaces[start...].firstIndex(where: { $0.title == item.pageTitle }) { plan.spaces[i].pinned.append(contentsOf: item.children) }
                         else { plan.spaces.append(ImportedSpace(title: item.pageTitle, emoji: "📁", theme: nil, pinned: item.children)) }
                     }
                     file(refused, in: kind == .favorites || item.children.isEmpty ? nil : item.pageTitle)
@@ -1189,6 +1203,12 @@ enum DiaImporter {
                 file(refused, in: L10n.tr("Other Bookmarks"))
             } else {
                 file(refused, in: nil)
+            }
+            if let profile = preview?.profiles.first(where: { $0.id == prof }) {
+                for i in start..<plan.spaces.count {
+                    plan.spaces[i].historyFolder = profile.id
+                    plan.spaces[i].profile = ImportedProfile(folder: profile.id, name: profile.name)
+                }
             }
         }
     }

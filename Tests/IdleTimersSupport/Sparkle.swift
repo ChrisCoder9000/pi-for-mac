@@ -72,6 +72,7 @@ public final class SPUUpdater: NSObject {
     public var automaticallyDownloadsUpdates = true
     public var lastUpdateCheckDate: Date?
     public var canCheckForUpdates = false
+    public var sessionInProgress = false
 
     public init(hostBundle: Bundle, applicationBundle: Bundle, userDriver: SPUUserDriver, delegate: SPUUpdaterDelegate?) {}
     public func start() throws {}

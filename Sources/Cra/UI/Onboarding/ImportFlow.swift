@@ -109,6 +109,7 @@ final class ImportFlowModel {
     private var profileKey: String { source?.rawValue ?? "File" }
 
     var searchSources: [String: SearchEngine] = [:]
+    private(set) var chromiumPreview: PiChromiumPreview?
     var searchReads: [String: PiImportReview.SearchRead] = [:]
     var didReadProviders = false
 
@@ -121,7 +122,8 @@ final class ImportFlowModel {
         searchSources = [:]
         searchReads = [:]
         review.searchSelections = [:]
-        for folder in profileNameMap.keys where review.allowed(folder) {
+        let folders = chromiumPreview?.folders
+        for folder in profileNameMap.keys where review.allowed(folder) && folders?.contains(folder) != false {
             let read = PiImportReview.searchRead(root: source.dataDir, folder: folder)
             searchReads[folder] = read
             searchSources[folder] = read.engine
@@ -377,6 +379,9 @@ final class ImportFlowModel {
 
     var historyProfiles: [ImportedProfile] {
         guard source?.kind.keepsTypedHistory == true else { return [] }
+        if let chromiumPreview {
+            return chromiumPreview.profiles.map { ImportedProfile(folder: $0.id, name: $0.name) }
+        }
         var entries: [ImportedProfile] = []
         var seen = Set<String>()
         for space in plan?.spaces ?? [] where seen.insert(space.historySource).inserted {
@@ -652,10 +657,12 @@ extension ImportFlowModel {
 
     // MARK: Source
 
-    func select(_ s: ImportSource, arc: PiArcPreview = PiArcPreview()) {
+    func select(_ s: ImportSource, arc: PiArcPreview = PiArcPreview(), chromium: PiChromiumPreview? = nil) {
         // Only a browser with something to bring over; the others are listed dimmed (ImportSourceList).
-        guard sources.contains(s), s != source || (s.kind == .arc && arc != arcPreview) else { return }
+        guard sources.contains(s), s != source || (s.kind == .arc && arc != arcPreview) ||
+              chromium != chromiumPreview || loadError != nil else { return }
         arcPreview = s.kind == .arc ? arc : PiArcPreview()
+        chromiumPreview = chromium
         load(s)
     }
 
@@ -685,7 +692,7 @@ extension ImportFlowModel {
         choices = PiImportChoices()
         chooseHistory(false)
         loadError = nil
-        let preview = PiSourcePreview(source: s, arc: arcPreview)
+        let preview = PiSourcePreview(source: s, arc: arcPreview, chromium: chromiumPreview)
         needsFullDiskAccess = preview.needsFullDiskAccess
         credentials = ImportedCredentials()
         credentialError = nil
@@ -717,7 +724,7 @@ extension ImportFlowModel {
         if source?.kind == .chromium {
             for i in p.spaces.indices {
                 let folder = p.spaces[i].historySource
-                if folder != "Default", let profile = credentialProfiles.first(where: { $0.id == folder }) {
+                if folder != "Default", let profile = (chromiumPreview?.profiles ?? credentialProfiles).first(where: { $0.id == folder }) {
                     p.spaces[i].profile = ImportedProfile(folder: folder, name: profile.name)
                 }
             }
@@ -738,7 +745,7 @@ extension ImportFlowModel {
         switch source.kind {
         case .safari, .bookmarksFile: go(.safariExport)
         case .firefox, .zen: go(.passwordsFile)
-        case .arc, .dia, .yab, .ardia, .phi, .crest, .chromium: credentialProfiles.isEmpty ? goToSpaces() : go(.unlock)
+        case .arc, .dia, .yab, .ardia, .phi, .crest, .chromium: credentialProfiles.isEmpty && !unlockReadsSidebar ? goToSpaces() : go(.unlock)
         }
     }
 
@@ -781,7 +788,9 @@ extension ImportFlowModel {
     }
 
     /// Dia 1.55 encrypts its sidebar with the same Keychain secret as passwords and cookies.
-    var unlockReadsSidebar: Bool { source?.kind == .dia && DiaImporter.hasEncryptedSidebar }
+    var unlockReadsSidebar: Bool {
+        source?.kind == .dia && DiaImporter.hasEncryptedSidebar(userData: DiaImporter.userData, preview: chromiumPreview)
+    }
 
     /// Reads the Keychain secret (macOS asks for the login password) and
     /// decrypts the picked profiles' passwords and cookies, then moves on.
@@ -790,6 +799,7 @@ extension ImportFlowModel {
     private func unlock(profiles: [ChromiumProfile]) {
         guard let source, let service = source.keychainService, let account = source.keychainAccount, !unlocking else { return }
         let readsSidebar = unlockReadsSidebar
+        let preview = chromiumPreview
         guard !profiles.isEmpty || readsSidebar else { goToSpaces(); return }
         let request = sourceRequest
         unlocking = true
@@ -806,7 +816,7 @@ extension ImportFlowModel {
                 let credentials = profiles.isEmpty ? .success(ImportedCredentials()) : Result {
                     try ChromiumImporter.credentials(browser: source.name, profiles: profiles, secret: secret, cookies: true, passwords: true)
                 }
-                return (credentials, readsSidebar ? Result { try DiaImporter.plan(secret: secret) } : nil)
+                return (credentials, readsSidebar ? Result { try DiaImporter.plan(secret: secret, preview: preview) } : nil)
             }.value
             guard request == sourceRequest else { return }
             unlocking = false

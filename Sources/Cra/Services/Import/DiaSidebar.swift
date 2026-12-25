@@ -14,9 +14,9 @@ enum DiaSidebar {
     private static let pageSize = 4096, reserve = 80
 
     /// The profiles' tabs.db files, in profile folder order.
-    static func databases(userData: URL) -> [(profile: String, url: URL)] {
+    static func databases(userData: URL, folders: Set<String>? = nil) -> [(profile: String, url: URL)] {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: userData.path)) ?? []
-        return names.filter { $0 == "Default" || $0.hasPrefix("Profile ") }.sorted().compactMap { name in
+        return names.filter { ($0 == "Default" || $0.hasPrefix("Profile ")) && folders?.contains($0) != false }.sorted().compactMap { name in
             let url = userData.appendingPathComponent(name).appendingPathComponent("tabs.db")
             return FileManager.default.fileExists(atPath: url.path) ? (name, url) : nil
         }
@@ -93,8 +93,8 @@ enum DiaSidebar {
     // MARK: Reading the sidebar
 
     /// Every profile's spaces; empty when no database opens with the key.
-    static func spaces(userData: URL, rootKey: Data) -> [ImportedSpace] {
-        let dbs = databases(userData: userData)
+    static func spaces(userData: URL, rootKey: Data, folders: Set<String>? = nil) -> [ImportedSpace] {
+        let dbs = databases(userData: userData, folders: folders)
         let main = mainProfile(userData: userData, among: dbs.map(\.profile))
         let names = ChromiumImporter.profileNames(userData: userData)
         return dbs.flatMap { db -> [ImportedSpace] in

@@ -88,9 +88,19 @@ struct SettingsGateTests {
         #expect(ublock.place == SettingsPlace(.privacy) && ublock.sheet == nil && ublock.highlight == "Ad blocker")
     }
 
+    @Test func piSearchFindsTheUpdatePaneAndOmitsRetiredCrashReporting() throws {
+        for title in ["Check for updates automatically", "Automatically update Pi", "Update channel",
+                      "Check for Updates…", "Release Notes"] {
+            let row = try #require(SettingsIndex.entries.first { $0.tab == .system && $0.title == title })
+            #expect(row.section == "Updates")
+            #expect(SettingsGate.target(for: row, in: state()).place == SettingsPlace(.about))
+        }
+        #expect(!SettingsIndex.entries.contains { $0.tab == .privacy && $0.title == "Crash reports" })
+    }
+
     /// Only that sheet's rows open it: everything else on Privacy, DNS over HTTPS below it in the file too, is on the page.
     @Test func rowsOnThePageOpenNoSheet() throws {
-        for title in ["Ad blocker", "Block lists", "DNS over HTTPS", "Crash reports"] {
+        for title in ["Ad blocker", "Block lists", "DNS over HTTPS", "Browser diagnostics"] {
             let row = try #require(SettingsIndex.entries.first { $0.tab == .privacy && $0.title == title }, "\(title)")
             #expect(row.sheet == nil, "\(title)")
             #expect(SettingsGate.target(for: row, in: state()).sheet == nil, "\(title)")

@@ -47,12 +47,14 @@ struct ProfilesPane: View {
                 .padding(.leading, 12)
                 .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
             Rectangle().fill(Color.settingsHairline).frame(height: 1)
-            VStack(spacing: 0) {
-                profileRow(store.profileName(nil), id: nil, current: current)
-                ForEach(store.profiles) { profileRow($0.name, id: $0.id, current: current) }
+            ScrollView {
+                VStack(spacing: 0) {
+                    profileRow(store.profileName(nil), id: nil, current: current)
+                    ForEach(store.profiles) { profileRow($0.name, id: $0.id, current: current) }
+                }
+                .padding(10)
             }
-            .padding(.horizontal, 10).padding(.top, 10)
-            Spacer(minLength: 0)
+            .scrollBounceBehavior(.basedOnSize)
             Rectangle().fill(Color.settingsHairline).frame(height: 1)
             HStack(spacing: 0) {
                 barButton("plus", help: L10n.tr("Create Profile…")) { actions.newProfile() }
@@ -77,18 +79,16 @@ struct ProfilesPane: View {
         let count = store.spaces(usingProfile: id).count
         let isCurrent = id == current
         return Button { selected = id } label: {
-            HStack {
-                Text(name).font(.system(size: 13)).lineLimit(1)
-                Spacer(minLength: 8)
-                Text(L10n.plural("%lld Spaces", count)).font(.system(size: 11)).foregroundStyle(.secondary)
-            }
-            .padding(.horizontal, 12)
-            .frame(height: 40)
+            PiProfileLabel(name: name, spaces: L10n.plural("%lld Spaces", count))
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
                 .fill(isCurrent ? Color(nsColor: SettingsPalette.selectedRow) : Color.clear))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(isCurrent ? .isSelected : [])
     }
 
     private func barButton(_ symbol: String, help: String, action: @escaping () -> Void) -> some View {
@@ -264,7 +264,7 @@ struct ProfilesPane: View {
             Text(L10n.tr("Ask Where to Save Each File")).tag(DownloadChoice.ask)
         }
         .labelsHidden()
-        .fixedSize()
+        .frame(maxWidth: 188, alignment: .trailing)
         .help(folder.path)
     }
 
@@ -288,7 +288,8 @@ struct ProfilesPane: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(L10n.tr("Website languages")).font(.system(size: 13))
                 Text(summary.isEmpty ? L10n.tr("Chromium’s default languages") : summary)
-                    .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                    .font(.system(size: 11)).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
                     .help(summary)
             }
         } trailing: {
@@ -352,5 +353,29 @@ struct ProfilesPane: View {
         dialog.present(over: window) { response in
             if response == .alertFirstButtonReturn { store.deleteProfile(profile.id) }
         }
+    }
+}
+
+/// Keep short names and counts on Arc’s single row. Long names wrap above
+/// their count so profiles with identical prefixes stay distinguishable.
+struct PiProfileLabel: View {
+    let name: String
+    let spaces: String
+
+    var body: some View {
+        let title = Text(verbatim: name).font(.system(size: 13))
+        let count = Text(verbatim: spaces).font(.system(size: 11)).foregroundStyle(.secondary)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                title.fixedSize()
+                Spacer(minLength: 0)
+                count.fixedSize()
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                title.fixedSize(horizontal: false, vertical: true)
+                count.fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .multilineTextAlignment(.leading)
     }
 }

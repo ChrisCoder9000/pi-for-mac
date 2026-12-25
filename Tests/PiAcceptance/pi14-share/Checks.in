@@ -1,0 +1,78 @@
+
+@MainActor private final class NSAlert {
+    var messageText = "", informativeText = ""
+    var accessoryView: NSView?
+    class Window { weak var initialFirstResponder: NSResponder? }
+    let window = Window()
+    var actions = [String]()
+    static var answer: (NSAlert) -> Bool = { _ in fatalError("unexpected question") }
+    func addButton(withTitle title: String) { actions.append(title) }
+    var body: NSTextView {
+        (accessoryView!.subviews.compactMap { $0 as? NSScrollView }.first!.documentView as! NSTextView)
+    }
+    func runModal() -> NSApplication.ModalResponse {
+        precondition(actions.first == "Cancel" && actions.count == 2)
+        return Self.answer(self) ? .alertSecondButtonReturn : .alertFirstButtonReturn
+    }
+}
+
+@main private struct ReviewCheck {
+    @MainActor static func main() throws {
+        NSApplication.shared.setActivationPolicy(.prohibited)
+        precondition(AppPaths.supportDir.path.contains("pi-review."))
+        let panel = PiDocumentPanel(profile: UUID())
+        let secret = "https://example.invalid/path?secret=hidden"
+        let item = PiSnapshot(kind: "Easel", title: "Test", text: secret)
+        let board = NSPasteboard.general
+        NSAlert.answer = { alert in
+            precondition(alert.body.string == secret && alert.informativeText.contains("omitted"))
+            return false
+        }
+        panel.reviewSnapshot(item)
+        precondition(board.writes == 0)
+        NSAlert.answer = { alert in
+            if alert.actions.last == "Continue" { return true }
+            precondition(alert.actions.last == "Copy Link" && alert.informativeText.contains("token"))
+            return false
+        }
+        panel.reviewSnapshot(item)
+        precondition(board.writes == 0 && panel.books.isEmpty)
+        print("PASS Cancel either review or sensitive-link confirmation with an untouched clipboard")
+        NSAlert.answer = { alert in
+            if alert.actions.last == "Continue" {
+                alert.body.string = "Selected plain text π"
+                (alert.accessoryView!.subviews.first as! NSTextField).stringValue = "Shared"
+            } else {
+                precondition(alert.actions.last == "Copy Link" && !alert.informativeText.contains("token"))
+            }
+            return true
+        }
+        panel.reviewSnapshot(item)
+        let decoded = try PiSnapshot.read(board.value)
+        precondition(decoded == PiSnapshot(kind: "Easel", title: "Shared", text: "Selected plain text π"))
+        precondition(board.writes == 2 && item.text == secret)
+        print("PASS Only edited text and title reached the link, leaving the original untouched")
+        var accept = false
+        NSAlert.answer = { alert in
+            if alert.actions.last == "Review" {
+                (alert.accessoryView as! NSTextField).stringValue = board.value
+                return true
+            }
+            precondition(alert.actions.last == "Save Local Note" && alert.body.string == decoded.text)
+            return accept
+        }
+        panel.importSnapshot()
+        precondition(panel.books.isEmpty)
+        accept = true
+        panel.importSnapshot()
+        let persisted = try panel.library.list()
+        precondition(persisted.count == 1 && persisted[0].current.content.body == decoded.text)
+        precondition(persisted[0].current.content.kind == "Note" && persisted[0].address == nil)
+        print("PASS Paste, cancel, then explicitly save an independent local Note")
+        NSAlert.answer = { _ in true }
+        panel.reviewSnapshot(PiSnapshot(kind: "Note", title: "Long", text: String(repeating: "π", count: 4200)))
+        precondition(NSSavePanel.prompts.count == 1 && NSSavePanel.prompts[0].contains("html") && board.writes == 2)
+        precondition(PiSharedCloud.server.writes == 0 && PiSharedCloud.server.reads == 0)
+        print("PASS Oversized link offered a file without clipboard writes or cloud access")
+    }
+}

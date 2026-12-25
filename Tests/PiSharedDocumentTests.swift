@@ -30,6 +30,36 @@ import CraCore
         count += 1
     }
     static func main() async throws {
+        let marker = "A page with π\n<img src=\"https://example.invalid/anything\">\n💬"
+        for kind in ["Note", "Easel"] {
+            let item = PiSnapshot(kind: kind, title: "An excerpt", text: marker)
+            let link = try item.link()
+            check(link.hasPrefix(PiSnapshot.prefix) && link.count <= 8192, "bounded HTTPS viewer")
+            check(!link.contains("?") && !link.contains("example.invalid"), "fragment only")
+            check(try PiSnapshot.read(link) == item, "Unicode round trip as inert text")
+            check(!item.hasSensitiveText, "no warning on ordinary text")
+            check((try? PiSnapshot.read(link.replacingOccurrences(of: "chrisss.me", with: "example.com"))) == nil, "wrong origin")
+            check((try? PiSnapshot.read(link + "&")) == nil, "wrong alphabet")
+            if let path = ProcessInfo.processInfo.environment["PI_SNAPSHOT_SAMPLE"] {
+                try link.write(toFile: path + "-" + kind, atomically: true, encoding: .utf8)
+            }
+        }
+        check(PiSnapshot(kind: "Note", title: "Hello", text: "https://example.org/?private=1").hasSensitiveText, "review query")
+        for value in ["file:///Users/example/note", "a /Users/user/private", "/Volumes/Backup",
+                      "https://name:secret@example.com", "https://name%40example.com", "http://localhost:3000",
+                      "http://192.168.0.5", "javascript:void()", "http://[::1]/"] {
+            check((try? PiSnapshot(kind: "Note", title: "Hi", text: value).link()) == nil, "reject \(value)")
+        }
+        for title in ["", "  ", "one\ntwo", "file:///tmp/title", String(repeating: "π", count: 513)] {
+            check((try? PiSnapshot(kind: "Note", title: title, text: "").link()) == nil, "reject unsafe title")
+        }
+        check((try? PiSnapshot(kind: "Space", title: "Title", text: "Hello").link()) == nil, "unknown kind")
+        do {
+            _ = try PiSnapshot(kind: "Note", title: "Title", text: String(repeating: "π", count: 3100)).link()
+            fatalError("accepted oversize link")
+        } catch PiSnapshot.Issue.large { check(true, "offer file fallback") }
+        let hidden = Data(#"{"kind":"Note","title":"A","text":"X","secret":"Y"}"#.utf8)
+        check((try? PiSnapshot.read(PiSnapshot.prefix + hidden.base64EncodedString().replacingOccurrences(of: "=", with: ""))) == nil, "no hidden properties")
         let home = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
         let library = PiShareLibrary(folder: home.appendingPathComponent("Shared"))
         let second = PiShareLibrary(folder: home.appendingPathComponent("Second"))

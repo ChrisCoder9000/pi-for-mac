@@ -23,7 +23,7 @@ struct SyncPane: View {
                         .frame(width: MemberCardFace.size.width)
                     VStack(alignment: .leading, spacing: 0) {
                         SyncSection()
-                        ShareCraCard { nav.sharing = true }.padding(.top, 20)
+                        ShareCraCard(presented: nav.sharing) { nav.sharing = true }.padding(.top, 20)
                         // Bringing your data in and taking it out, beside sync (Pacct's mockups, 11 Dec 2026; it was at the
                         // foot of Advanced).
                         YourDataSection(actions: actions).padding(.top, 20)
@@ -507,6 +507,7 @@ final class MemberCardHover {
 /// Arc's "Gift Arc to a Friend" card. Arc unlocks icons for gifts it counts on its server; Cra counts nothing, so the
 /// card only asks.
 private struct ShareCraCard: View {
+    let presented: Bool
     let share: () -> Void
 
     var body: some View {
@@ -515,6 +516,7 @@ private struct ShareCraCard: View {
                 Text("Share Pi Spaces").font(.system(size: 13))
             } trailing: {
                 Button(action: share) { Label("Open Reader", systemImage: "gift") }
+                    .piSheetFocus(presented: presented)
             }
             SettingsCardDivider()
             Text("Review an exported Spaces file and choose which links to include in a static copy.")

@@ -6,7 +6,7 @@
 
 A native, open-source browser for people who miss the way Arc felt.
 
-[![Download Pi for Mac](https://img.shields.io/badge/Download-Pi%20for%20Mac-4939F4?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/ChrisCoder9000/pi-for-mac/releases/download/v0.1.0-pi.13/Pi-for-Mac-arm64.dmg)
+[![Download Pi for Mac](https://img.shields.io/badge/Download-Pi%20for%20Mac-4939F4?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/ChrisCoder9000/pi-for-mac/releases/download/v0.1.0-pi.14/Pi-for-Mac-arm64.dmg)
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-ffdd00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/christiannonis)
 
 [Releases](https://github.com/ChrisCoder9000/pi-for-mac/releases) · [Roadmap & feedback](https://github.com/ChrisCoder9000/pi-for-mac/issues) · [Build from source](LOCAL-BUILD.md)
@@ -42,19 +42,23 @@ These are features of the current preview, not a promise of complete Arc parity.
 
 ## Download
 
-[Download Pi for Mac (Apple silicon, DMG)](https://github.com/ChrisCoder9000/pi-for-mac/releases/download/v0.1.0-pi.13/Pi-for-Mac-arm64.dmg) or [download the ZIP](https://github.com/ChrisCoder9000/pi-for-mac/releases/download/v0.1.0-pi.13/Pi-for-Mac-arm64.zip).
+[Download Pi for Mac (Apple silicon, DMG)](https://github.com/ChrisCoder9000/pi-for-mac/releases/download/v0.1.0-pi.14/Pi-for-Mac-arm64.dmg) or [download the ZIP](https://github.com/ChrisCoder9000/pi-for-mac/releases/download/v0.1.0-pi.14/Pi-for-Mac-arm64.zip).
 
-1. If you have an older preview, quit it first.
+**Already running Preview 13 in Applications?** Choose **Pi → Check for Updates…** to get Preview 14 now, or wait for the sidebar offer. No installer is needed.
+
+For a first installation or an upgrade from Preview 12 or earlier, follow these steps.
+
+1. Quit any earlier copy of Pi.
 2. Open the disk image and drag Pi to Applications in a disposable macOS test account.
 3. Open Pi and choose **Start Empty**, or review a synthetic sidebar import.
 
-**Future updates arrive in Pi.** Pi checks every eight hours and downloads signed releases in the background. Click the sidebar card to read the changelog and restart, or let Pi install when you quit. Find the controls under **Settings → General → Updates** and the changelog under **Help → Release Notes**. See [Preview 13](docs/pi/PREVIEW-13.md).
+**Future updates arrive in Pi.** Pi checks every eight hours and downloads signed releases in the background. Click the sidebar card to read the changelog and restart, or let Pi install when you quit. Find the controls under **Settings → General → Updates** and the changelog under **Help → Release Notes**. See [Preview 14](docs/pi/PREVIEW-14.md).
 
 **Experimental preview.** Pi is ad hoc signed and has no Apple notarization. If Gatekeeper blocks it, keep your security protections enabled. The engine retains the upstream Cra Safe Storage Keychain identity. Chromium patches still depend on new engine releases. Real credential imports, production sync, physical gestures and some online services remain unverified. Use a disposable test account with synthetic data. Avoid personal passwords and live sessions.
 
 ## Build it yourself
 
-The [Preview 12 development build](docs/pi/PREVIEW-12.md) adds an Arc data picker and a review before the first full sync.
+Preview 14 adds a profile picker for Dia and Chromium imports, keyboard navigation in Settings and reviewable text links for Notes and Easels.
 
 Apple silicon, full Xcode and macOS 14+ are required; the reference build used macOS 26.5.1 and Xcode 26.5.
 

@@ -180,18 +180,21 @@ struct BehaviorPage: View {
                         .help(routesDetail)
                 } trailing: {
                     Button(L10n.tr("Air Traffic Control…")) { showsAirTrafficControl = true }
+                        .piSheetFocus(presented: showsAirTrafficControl)
                 }
                 SettingsCardDivider()
                 // Not in Arc (GitHub #1103): the sites a profile let open email and other links.
                 SettingsPlainRow("Websites that open links",
                                  detail: "Sites like Gmail that open email links instead of an app.") {
                     Button(L10n.tr("Websites…")) { showsLinkHandlers = true }
+                        .piSheetFocus(presented: showsLinkHandlers)
                 }
                 SettingsCardDivider()
                 // Not in Arc (Discussion #470): sites installed with File ▸ Install Page as App….
                 SettingsPlainRow("Sites installed as apps",
                                  detail: "Each has its own window and Dock icon. Open or remove them here.") {
                     Button(L10n.tr("Apps…")) { showsApps = true }
+                        .piSheetFocus(presented: showsApps)
                 }
                 SettingsCardDivider()
                 SettingsCardRow {

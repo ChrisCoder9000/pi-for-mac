@@ -133,7 +133,7 @@ def verify_archive(archive, app):
             subprocess.run(["/usr/bin/hdiutil", "detach", "-quiet", volume], check=True)
 
 
-def xml_bytes(info, notes, url, size, signature):
+def xml_bytes(info, notes, url, size, signature, *, experimental=False, preview=None):
     ET.register_namespace("sparkle", SPARKLE)
     sparkle = "{" + SPARKLE + "}"
     rss = ET.Element("rss", version="2.0")
@@ -143,12 +143,16 @@ def xml_bytes(info, notes, url, size, signature):
     item = ET.SubElement(channel, "item")
     ET.SubElement(item, "title").text = "Pi " + info["CFBundleShortVersionString"]
     ET.SubElement(item, "pubDate").text = email.utils.formatdate(usegmt=True)
+    if experimental:
+        ET.SubElement(item, sparkle + "channel").text = "experimental"
     ET.SubElement(item, sparkle + "version").text = info["CFBundleVersion"]
     ET.SubElement(item, sparkle + "shortVersionString").text = info["CFBundleShortVersionString"]
     ET.SubElement(item, sparkle + "minimumSystemVersion").text = info["LSMinimumSystemVersion"]
     ET.SubElement(item, "description", {sparkle + "descriptionFormat": "plain-text"}).text = notes
     ET.SubElement(item, "enclosure", {sparkle + "edSignature": signature},
                   url=url, type="application/octet-stream", length=str(size))
+    if preview is not None:
+        channel.append(preview)
     ET.indent(rss)
     return ET.tostring(rss, encoding="utf-8", xml_declaration=True) + b"\n"
 
@@ -159,12 +163,40 @@ import Foundation
 import CryptoKit
 let args = CommandLine.arguments
 let key = try Curve25519.Signing.PublicKey(rawRepresentation: Data(base64Encoded: args[1])!)
-for i in [2, 4] {
+for i in stride(from: 2, to: args.count, by: 2) {
     let bytes = try Data(contentsOf: URL(fileURLWithPath: args[i]), options: .mappedIfSafe)
     guard let signature = Data(base64Encoded: args[i+1]), key.isValidSignature(signature, for: bytes)
         else { exit(1) }
 }
 """
+
+
+def preserved_preview(path, info):
+    """Retain the signed default release so a test release cannot hide it."""
+    require(path.is_file() and path.stat().st_size <= 256 * 1024, "Expected a small signed Preview feed")
+    data = path.read_bytes()
+    trailer = re.search(rb"<!-- sparkle-signatures:\nedSignature: (\S+)\nlength: (\d+)\n-->\n?\Z", data)
+    require(trailer and int(trailer[2]) == trailer.start(), "Missing Preview feed signature")
+    payload = data[:trailer.start()]
+    with tempfile.TemporaryDirectory() as tmp:
+        unsigned = Path(tmp) / "preview"
+        unsigned.write_bytes(payload)
+        result = subprocess.run(["/usr/bin/xcrun", "swift", "-e", VERIFY, info["SUPublicEDKey"],
+                                 unsigned, trailer[1].decode("ascii")])
+        require(result.returncode == 0, "Invalid Preview feed signature")
+    sparkle = "{" + SPARKLE + "}"
+    items = [item for item in ET.fromstring(payload).findall("./channel/item")
+             if item.find(sparkle + "channel") is None]
+    require(len(items) == 1, "Expected one default Preview release")
+    item = items[0]
+    build = item.findtext(sparkle + "version", "")
+    require(build.isdecimal() and int(build) < int(info["CFBundleVersion"]),
+            "Experimental build must be newer than Preview")
+    archive = item.find("enclosure")
+    require(archive is not None and archive.get(sparkle + "edSignature"), "Missing Preview archive signature")
+    url = archive.get("url", "")
+    check_url(url, Path(url), item.findtext(sparkle + "shortVersionString"))
+    return item
 
 
 def main():
@@ -174,6 +206,8 @@ def main():
     parser.add_argument("--url", required=True, help="HTTPS download URL ending with the archive name")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--key-file", type=Path, help="Explicit Sparkle private key file instead of Keychain")
+    parser.add_argument("--experimental-with-preview", type=Path, metavar="SIGNED_XML",
+                        help="Tag the new release experimental and retain the signed default Preview item")
     args = parser.parse_args()
     app, archive, output = (p.resolve() for p in (args.app, args.archive, args.output))
     require(output.suffix == ".xml" and not output.is_relative_to(app) and not args.output.is_symlink(),
@@ -186,11 +220,14 @@ def main():
     info, notes = app_metadata(app)
     version = info["CFBundleShortVersionString"]
     check_url(args.url, archive, version)
+    previous = args.experimental_with_preview
+    preview = preserved_preview(previous, info) if previous is not None else None
     with archive.open("rb") as stream:
         original = digest(stream)
     verify_archive(archive, app)
     signature = subprocess.check_output([*signer, "-p", archive], text=True).strip()
-    xml = xml_bytes(info, notes, args.url, archive.stat().st_size, signature)
+    xml = xml_bytes(info, notes, args.url, archive.stat().st_size, signature,
+                    experimental=preview is not None, preview=preview)
     ET.fromstring(xml)  # Reject invalid XML characters before signing.
     output.parent.mkdir(exist_ok=True, parents=True)
     with tempfile.TemporaryDirectory(dir=output.parent) as tmp:

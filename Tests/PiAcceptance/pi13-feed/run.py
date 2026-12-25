@@ -60,16 +60,17 @@ class PiFeed(unittest.TestCase):
         subprocess.run(["codesign", "--force", "--sign", "-", cls.app], check=True)
         subprocess.run(["ditto", "-c", "-k", "--keepParent", cls.app, cls.archive], check=True)
 
-    def publish(self, *, archive=None, url=None, key=None, app=None, error=None):
+    def publish(self, *, archive=None, url=None, key=None, app=None, error=None, previous=None):
         archive = archive or self.archive
-        previous = self.output.read_bytes() if self.output.exists() else None
+        before = self.output.read_bytes() if self.output.exists() else None
         result = subprocess.run([sys.executable, SCRIPT, "--app", app or self.app, "--archive", archive,
                                  "--output", self.output, "--url", url or f"{SITE}/{archive.name}",
-                                 "--key-file", key or self.key], capture_output=True, text=True)
+                                 "--key-file", key or self.key,
+                                 *(["--experimental-with-preview", previous] if previous else [])], capture_output=True, text=True)
         if error:
             self.assertNotEqual(result.returncode, 0)
             self.assertIn(error, result.stderr)
-            self.assertEqual(self.output.read_bytes() if self.output.exists() else None, previous)
+            self.assertEqual(self.output.read_bytes() if self.output.exists() else None, before)
             return
         self.assertEqual(result.returncode, 0, result.stderr)
         self.verify(self.output)
@@ -100,6 +101,24 @@ class PiFeed(unittest.TestCase):
         edited = self.work / "edited.xml"
         edited.write_bytes(self.output.read_bytes().replace(b"123456", b"123457"))
         self.verify(edited, valid=False)
+
+    def test_experimental_keeps_signed_default(self):
+        self.publish()
+        previous = self.work / "prior.xml"
+        payload = self.output.read_bytes().split(b"<!-- sparkle-signatures:")[0]
+        previous.write_bytes(self.output.read_bytes())
+        self.publish(previous=previous, error="newer than Preview")
+        previous.write_bytes(self.output.read_bytes().replace(b"123456", b"123455"))
+        self.publish(previous=previous, error="Invalid Preview feed signature")
+        previous.write_bytes(payload.replace(b"123456", b"123455"))
+        subprocess.run([SIGN, "--ed-key-file", self.key, "--disable-signing-warning", previous],
+                       stdout=subprocess.DEVNULL, check=True)
+        self.publish(previous=previous)
+        new, default = ET.parse(self.output).findall("channel/item")
+        self.assertEqual(new.findtext(SPARKLE + "channel"), "experimental")
+        self.assertIsNone(default.find(SPARKLE + "channel"))
+        self.assertEqual(default.findtext(SPARKLE + "version"), "123455")
+        self.assertEqual(default.find("enclosure").attrib, ET.parse(previous).find("channel/item/enclosure").attrib)
 
     def test_signed_dmg(self):
         dmg = self.work / "Pi.dmg"

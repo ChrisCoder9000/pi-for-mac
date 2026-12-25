@@ -47,6 +47,7 @@ struct SyncSection: View {
                 }
             } trailing: {
                 Button(selected.job == nil ? "Review…" : "Manage…") { showsSelection = true }
+                    .piSheetFocus(presented: showsSelection)
             }
         }
         SettingsFootnote("Selected copies are one-way and separate. Full sync below transfers all regular Spaces, settings, shortcuts and Easels in both directions. Exclusions above do not limit full sync.")
@@ -113,6 +114,7 @@ struct SyncSection: View {
                     // CloudKit: what the rounds did, Copy Report and Fetch Everything Again (#1670).
                     if sync.cloud != nil, sync.location == .iCloud {
                         Button(L10n.tr("Details…")) { showsDetails = true }
+                            .piSheetFocus(presented: showsDetails)
                     }
                 }
             }

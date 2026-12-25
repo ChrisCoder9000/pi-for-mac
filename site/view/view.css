@@ -1,0 +1,116 @@
+@font-face {
+  font-family: DM;
+  src: url(../assets/sans.woff2) format("woff2");
+  font-weight: 100 1000;
+  font-display: swap;
+}
+@font-face {
+  font-family: Instrument;
+  src: url(../assets/serif-i.woff2) format("woff2");
+  font-style: italic;
+  font-display: swap;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+:root { color: #13152b; background: #fffaf0; --blue: #314be6; }
+body {
+  margin: 0;
+  min-height: 100vh;
+  padding: clamp(18px, 4vw, 52px) max(16px, env(safe-area-inset-left)) 72px;
+  font: 480 17px/1.58 DM, -apple-system, BlinkMacSystemFont, sans-serif;
+  letter-spacing: -.019em;
+  isolation: isolate;
+}
+body::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: -1;
+  height: max(820px, 100vh);
+  background: linear-gradient(transparent 62%, #fffaf0), url(../assets/sky.webp) center top / cover;
+}
+header, main { width: min(100%, 790px); margin-inline: auto; }
+header, .brand, button, .label, #warning { display: flex; align-items: center; }
+header { justify-content: space-between; gap: 10px; }
+.brand { font-size: clamp(17px, 3.8vw, 25px); font-weight: 770; letter-spacing: -.065em; gap: .22em; line-height: 1.1; }
+.brand img { width: 2.2em; height: auto; margin-left: -.22em; }
+svg { flex: none; width: 1.22em; height: 1.22em; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+button {
+  background: #13152b;
+  color: #fff;
+  border: 0;
+  border-radius: 32px;
+  min-height: 46px;
+  padding: 11px 20px;
+  font: 640 15px/1.3 DM, sans-serif;
+  letter-spacing: -.018em;
+  gap: .56em;
+  cursor: pointer;
+  box-shadow: inset 0 2px 2px #ffffff20, 0 4px 10px #29234d20;
+}
+button:hover { background: #293ebc; }
+:focus-visible { outline: 3px solid var(--blue); outline-offset: 3px; }
+::selection { color: #13152b; background: #ffdf72; }
+p, h1, h2 { margin: 0; }
+#status, #warning { font-size: 15px; line-height: 1.42; }
+#status { min-height: 1.42em; text-align: right; margin: 9px 0; }
+#fallback { width: 100%; padding: 10px; margin-bottom: 12px; font-size: 16px; }
+#warning {
+  gap: 10px;
+  align-items: flex-start;
+  padding: 0 6px 16px;
+  color: #28334a;
+  font-weight: 550;
+}
+#warning svg { margin-top: .11em; }
+.frame {
+  padding: 9px;
+  border-radius: 30px;
+  background: linear-gradient(127deg, #fff5eb, #ffe2ed 22%, #d2e0ff 62%, #e8ddff);
+  border: 1px solid #ffffffdf;
+  box-shadow: 0 0 0 1px #23224324, 0 34px 72px -28px #23175355, 0 10px 24px -8px #2c224c24;
+}
+article, #error > div {
+  padding: clamp(24px, 5vw, 52px);
+  border-radius: 21px;
+  background: #fffefb;
+  box-shadow: 0 1px 5px #34275519;
+  overflow-wrap: anywhere;
+}
+article { min-height: 300px; }
+.label { gap: .44em; color: #384ab7; font-weight: 680; font-size: 15px; }
+h1, h2 { line-height: 1.12; font-weight: 650; letter-spacing: -.053em; }
+h1 { margin: 20px 0; font-size: clamp(32px, 4.8vw, 50px); }
+#text, #title { white-space: pre-wrap; unicode-bidi: plaintext; }
+#text { font-size: clamp(17px, 2vw, 19px); line-height: 1.65; }
+#empty { color: #5b6276; }
+.instructions {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 28px;
+  padding: 28px clamp(20px, 5vw, 52px) 20px;
+  align-items: start;
+  font-size: 15px;
+  line-height: 1.55;
+}
+h2 { font-size: 27px; }
+em { color: var(--blue); font: italic 400 1.16em/.9 Instrument, serif; letter-spacing: -.035em; }
+strong { font-weight: 680; }
+#error { text-align: center; margin-top: 40px; }
+#error p { max-width: 31em; margin: 0 auto 15px; }
+
+@media (max-width: 660px) {
+  body::before { background-image: linear-gradient(transparent 62%, #fffaf0), url(../assets/morning.webp); }
+  button { font-size: 13px; padding: 10px 14px; }
+  #warning, #status, .instructions { font-size: 14px; }
+  .instructions { grid-template-columns: 1fr; gap: 9px; padding: 22px 18px 16px; }
+  .frame { padding: 6px; border-radius: 24px; }
+  article, #error > div { border-radius: 18px; padding: 26px 19px; }
+  article { min-height: 220px; }
+  #error { margin-top: 0; }
+}
+@media (max-width: 360px) {
+  button svg { display: none; }
+  .brand { font-size: 16px; }
+}

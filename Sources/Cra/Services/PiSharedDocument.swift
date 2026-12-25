@@ -22,6 +22,70 @@ enum PiShareRole: String, Codable {
     var writes: Bool { self == .owner || self == .editor }
 }
 
+/// A text excerpt, deliberately separate from the archive and invitation
+/// formats. The URL fragment is the entire payload. No server lookup, profile
+/// identifiers, authors, file data, active embeds or revision IDs.
+struct PiSnapshot: Codable, Equatable {
+    static let prefix = "https://pi-browser.chrisss.me/view/#v1="
+    static let maxBytes = 8192
+    let kind: String
+    let title: String
+    let text: String
+
+    enum Issue: LocalizedError {
+        case invalid, unsafe, large
+        var errorDescription: String? {
+            switch self {
+            case .invalid: return "Check the snapshot link and title. Pi needs a complete, supported text snapshot."
+            case .unsafe: return "Remove local addresses, embedded credentials and private file paths from the excerpt."
+            case .large: return "This excerpt is too long for a link. Shorten it or save it as an HTML file."
+            }
+        }
+    }
+
+    var hasSensitiveText: Bool {
+        (title + "\n" + text).range(of: #"(?i)[?#]|@|\b(token|secret|password|invite|api[_-]?key)\b"#,
+                                   options: .regularExpression) != nil
+    }
+
+    private func validate() throws {
+        guard ["Note", "Easel"].contains(kind), title.utf8.count <= 1024,
+              !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              !title.contains(where: \.isNewline) else { throw Issue.invalid }
+        let string = title + "\n" + text
+        let blocked = #"(?i)\b(?:file|data|javascript|blob|smb|ftp):|(?:^|[\s("'<])(?:~/|/(?:Users|Volumes|private|var|etc|tmp)/)|(?://|\\\\)[^\s/?#]*@|\b(?:localhost|127\.\d+\.\d+\.\d+|0\.0\.0\.0|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(?:1[6-9]|2\d|3[01])\.\d+\.\d+)\b|\[::1\]"#
+        for candidate in [string, string.removingPercentEncoding ?? string] {
+            guard candidate.range(of: blocked, options: .regularExpression) == nil else { throw Issue.unsafe }
+        }
+    }
+
+    func link() throws -> String {
+        guard text.utf8.count <= Self.maxBytes else { throw Issue.large }
+        try validate()
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        let payload = try encoder.encode(self).base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+        let url = Self.prefix + payload
+        guard url.utf8.count <= Self.maxBytes else { throw Issue.large }
+        return url
+    }
+
+    static func read(_ link: String) throws -> Self {
+        guard link.utf8.count <= maxBytes, link.hasPrefix(prefix) else { throw Issue.invalid }
+        let payload = String(link.dropFirst(prefix.count))
+        guard payload.range(of: #"^[A-Za-z0-9_-]+$"#, options: .regularExpression) != nil else { throw Issue.invalid }
+        let padded = payload.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+            + String(repeating: "=", count: (4 - payload.count % 4) % 4)
+        guard let data = Data(base64Encoded: padded),
+              let fields = try? JSONDecoder().decode([String: String].self, from: data), fields.count == 3,
+              let value = try? JSONDecoder().decode(Self.self, from: data) else { throw Issue.invalid }
+        try value.validate()
+        return value
+    }
+}
+
 /// The only record content eligible for upload. No Space, profile, history,
 /// Apple Account information, source file path or other documents.
 struct PiShareContent: Codable, Equatable {

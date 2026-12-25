@@ -130,6 +130,7 @@ final class PiSettingsFrame {
 struct PiClassicToolbar: View {
     let place: SettingsPlace
     let name: String
+    var focusRequest = 0
     let select: (SettingsPlace) -> Void
     @FocusState private var focused: PiSettingsSection?
     @Environment(\.colorScheme) private var scheme
@@ -172,6 +173,7 @@ struct PiClassicToolbar: View {
         .onChange(of: current) { _, section in
             if focused != nil { focused = section }
         }
+        .onChange(of: focusRequest) { _, _ in focused = current }
     }
 
     private func tab(_ section: PiSettingsSection) -> some View {
@@ -182,6 +184,7 @@ struct PiClassicToolbar: View {
         let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
         return Button {
             select(section.places[0])
+            focused = section
         } label: {
             VStack(spacing: 2) {
                 Image(systemName: section.symbol())
@@ -205,7 +208,7 @@ struct PiClassicToolbar: View {
         .buttonStyle(.plain)
         .accessibilityLabel(text)
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .help(section == .account ? "Local Pi member card and sync" : text)
+        .help(section == .account ? "\(name) · Local Pi member card and sync" : text)
         .focusable()
         .focused($focused, equals: section)
         .onMoveCommand { direction in

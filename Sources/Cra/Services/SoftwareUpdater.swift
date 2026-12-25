@@ -38,6 +38,10 @@ final class SoftwareUpdater: NSObject {
         }
     }
 
+    // Sparkle always includes untagged releases. Opting in broadens the
+    // selection from the same signed feed. It never rewrites the feed URL.
+    private(set) var includesExperimental = UserDefaults.standard.bool(forKey: Keys.experimental)
+    private(set) var channelBusy = false
     private(set) var isAvailable = false
     private(set) var unavailableReason = "Move Pi to Applications to enable updates."
     private(set) var lastCheckDate: Date?
@@ -155,6 +159,23 @@ extension SoftwareUpdater {
     private enum Keys {
         static let pendingBuild = "pi.update.pendingBuild"
         static let seenBuild = "pi.update.seenBuild"
+        static let experimental = "pi.update.experimental"
+    }
+
+    var canChangeChannel: Bool {
+        isAvailable && phase == .idle && readyRelease == nil && foundRelease == nil && replacedBy == nil
+    }
+
+    func chooseExperimental(_ enabled: Bool) {
+        guard includesExperimental != enabled, let updater, canChangeChannel else { return }
+        guard !updater.sessionInProgress else {
+            channelBusy = true
+            return
+        }
+        channelBusy = false
+        includesExperimental = enabled
+        UserDefaults.standard.set(enabled, forKey: Keys.experimental)
+        if automaticallyChecks { updater.resetUpdateCycleAfterShortDelay() }
     }
 
     func prepareLaunchFlags() {
@@ -513,6 +534,10 @@ extension SoftwareUpdater {
 // MARK: - SPUUpdaterDelegate
 
 extension SoftwareUpdater: SPUUpdaterDelegate {
+    func allowedChannels(for updater: SPUUpdater) -> Set<String> {
+        includesExperimental ? ["experimental"] : []
+    }
+
     func feedURLString(for updater: SPUUpdater) -> String? { feedURL }
 
     /// The update is downloaded and extracted. Keeping the block lets the banner and the

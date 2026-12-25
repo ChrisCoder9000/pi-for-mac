@@ -171,12 +171,15 @@ private struct PiLearningUndoButton: View {
 private struct SourceStep: View {
     let model: ImportFlowModel
     let c: ImportColors
-    @State private var choosingArcData = false
+    @State private var choosing: ImportSource?
 
     private func pick(_ source: ImportSource) {
         guard model.sources.contains(source) else { return }
         if source.kind == .arc {
-            choosingArcData = true
+            choosing = source
+        } else if source.kind == .dia || source.kind == .chromium {
+            if source.needsFullDiskAccess { model.select(source, chromium: PiChromiumPreview()) }
+            else { choosing = source }
         } else {
             withAnimation(.easeOut(duration: 0.18)) { model.select(source) }
         }
@@ -228,8 +231,96 @@ private struct SourceStep: View {
                     .offset(x: -1, y: ImportMetrics.buttonTop)
             }
         }
-        .sheet(isPresented: $choosingArcData) {
-            ArcPreviewPicker(preview: model.arcPreview) { model.select(.arc, arc: $0) }
+        .sheet(item: $choosing) { source in
+            if source.kind == .arc {
+                ArcPreviewPicker(preview: model.arcPreview) { model.select(.arc, arc: $0) }
+            } else {
+                let previous = model.source == source ? model.chromiumPreview : nil
+                ChromiumPreviewPicker(source: source, preview: previous ?? PiChromiumPreview()) {
+                    model.select(source, chromium: $0)
+                }
+            }
+        }
+    }
+}
+
+private struct ChromiumPreviewPicker: View {
+    @Environment(\.dismiss) private var dismiss
+    let source: ImportSource
+    @State var preview: PiChromiumPreview
+    let apply: (PiChromiumPreview) -> Void
+    @State private var available: [ChromiumProfile] = []
+    @State private var loading = true
+
+    private var dia: Bool { source.kind == .dia }
+    private var canPreview: Bool {
+        !loading && (!preview.profiles.isEmpty || (dia && (preview.archive || (available.isEmpty && preview.tabs))))
+    }
+
+    private func selection(_ profile: ChromiumProfile) -> Binding<Bool> {
+        Binding(get: { preview.profiles.contains(profile) }, set: { on in
+            if on { preview.profiles.append(profile) }
+            else { preview.profiles.removeAll { $0.id == profile.id } }
+        })
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("What should Pi read from \(source.name)?").font(.title2.bold())
+            Text("Choose profiles and data to preview. You can review history, search engines and sign-ins separately before importing.")
+                .foregroundStyle(.primary.opacity(0.82)).fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Text("Profiles").font(.headline)
+                Spacer()
+                Button("Select All") { preview = .all(available) }
+                Button("Clear All") { preview = PiChromiumPreview() }
+            }.buttonStyle(.link).disabled(loading)
+            if loading {
+                ProgressView().controlSize(.small)
+            } else if available.isEmpty {
+                Text("No profile folders found.").font(.callout)
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(available) { profile in
+                            Toggle(profile.name == profile.id ? profile.name : "\(profile.name) · \(profile.id)",
+                                   isOn: selection(profile)).lineLimit(1)
+                        }
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                }.frame(height: min(112, CGFloat(available.count) * 28))
+            }
+            Divider()
+            VStack(alignment: .leading, spacing: 10) {
+                Toggle(dia ? "Spaces, tabs and Favorites" : "Open tabs", isOn: $preview.tabs)
+                Toggle(dia ? "Legacy bookmarks" : "Bookmarks and folders", isOn: $preview.bookmarks)
+                if dia {
+                    Toggle("Shared archive", isOn: $preview.archive)
+                    Text("Older Dia versions store tabs and Favorites in one shared file. Current Spaces require macOS approval.")
+                        .font(.callout).foregroundStyle(.primary.opacity(0.82)).fixedSize(horizontal: false, vertical: true)
+                }
+                Toggle("Website icons", isOn: $preview.icons)
+                Toggle("Extensions and toolbar pins", isOn: $preview.extensions)
+                Toggle("Offer password and sign-in import", isOn: $preview.signIns)
+            }
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Preview \(source.name)") {
+                    dismiss()
+                    apply(preview)
+                }.buttonStyle(.borderedProminent).tint(Color(red: 0.30, green: 0.24, blue: 0.82))
+                    .keyboardShortcut(.defaultAction).disabled(!canPreview)
+            }
+        }
+        .toggleStyle(.checkbox).padding(24).frame(width: 440)
+        .task {
+            let root = source.dataDir
+            let profiles = await Task.detached { ChromiumImporter.profiles(userData: root, metadataOnly: true) }.value
+            guard !Task.isCancelled else { return }
+            let selected = preview.folders
+            available = profiles
+            preview.profiles = profiles.filter { selected.contains($0.id) || (selected.isEmpty && profiles.count == 1) }
+            loading = false
         }
     }
 }
@@ -635,7 +726,7 @@ private struct BrowserCard: View {
                 } else if blocked {
                     Text(L10n.tr("Needs Full Disk Access")).font(.system(size: 11)).foregroundStyle(c.body)
                         .lineLimit(2).fixedSize(horizontal: false, vertical: true)
-                } else if selected && source.kind == .arc {
+                } else if selected && (source.kind == .arc || source.kind == .dia || source.kind == .chromium) {
                     Text("Edit preview…").font(.system(size: 11)).foregroundStyle(c.body).underline(hover)
                 } else if selected, let plan = model.plan, !plan.spaces.isEmpty {
                     Button { model.continueFromSource() } label: {
@@ -659,7 +750,7 @@ private struct BrowserCard: View {
         .onTapGesture(perform: pick)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(available ? source.rawValue : "\(source.rawValue), \(source.isInstalled ? "nothing to import" : "not on this Mac")")
-        .accessibilityHint(source.kind == .arc && available ? "Choose which Arc files to preview" : "")
+        .accessibilityHint(available && [.arc, .dia, .chromium].contains(source.kind) ? "Choose which \(source.name) files to preview" : "")
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction { pick() }
     }
@@ -965,9 +1056,9 @@ private struct PiImportDetailSheet: View {
         let preview = model.source?.kind == .arc ? model.arcPreview : .all
         var tabs = ["Profiles"]
         if preview.preferences { tabs.append("Preferences") }
-        if preview.routing { tabs.append("Routing") }
-        if preview.archive { tabs.append("Archive") }
-        if preview.extensions { tabs.append("Extensions") }
+        if preview.routing && model.chromiumPreview == nil { tabs.append("Routing") }
+        if preview.archive && model.chromiumPreview?.archive != false && model.source?.kind != .chromium { tabs.append("Archive") }
+        if preview.extensions && model.chromiumPreview?.extensions != false { tabs.append("Extensions") }
         return tabs + ["Summary"]
     }
 

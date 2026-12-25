@@ -16,11 +16,33 @@ struct PiArcPreview: Equatable, Sendable {
     var needsProfiles: Bool { icons || extensions || signIns }
 }
 
+/// A selection is a snapshot of named directories. A profile created while
+/// the picker is open must not become part of a preview by accident.
+struct PiChromiumPreview: Equatable, Sendable {
+    var profiles: [ChromiumProfile] = []
+    var bookmarks = false
+    var tabs = false
+    var archive = false
+    var icons = false
+    var extensions = false
+    var signIns = false
+
+    var folders: Set<String> { Set(profiles.map(\.id)) }
+    static func all(_ profiles: [ChromiumProfile]) -> Self {
+        Self(profiles: profiles, bookmarks: true, tabs: true, archive: true, icons: true, extensions: true, signIns: true)
+    }
+
+    func iconStores() -> ImportFavicons.Stores {
+        ImportFavicons.Stores(databases: { ChromiumImporter.favicons(profiles: profiles, hosts: $0) })
+    }
+}
+
 /// Keep all source discovery behind the same choices, including the synchronous
 /// probes made before the plan finishes loading.
 struct PiSourcePreview {
     let source: ImportSource
     let arc: PiArcPreview
+    var chromium: PiChromiumPreview?
 
     var needsFullDiskAccess: Bool {
         guard source.kind == .arc else { return source.needsFullDiskAccess }
@@ -28,15 +50,23 @@ struct PiSourcePreview {
     }
 
     var credentialProfiles: [ChromiumProfile] {
-        source.kind != .arc || arc.signIns ? source.credentialProfiles : []
+        if let chromium { return chromium.signIns ? chromium.profiles : [] }
+        return source.kind != .arc || arc.signIns ? source.credentialProfiles : []
     }
 
     var extensions: [ImportableExtension] {
-        source.kind != .arc || arc.extensions ? source.extensions() : []
+        if let chromium {
+            return chromium.extensions ? ExtensionImporter.extensions(inUserData: source.dataDir, folders: chromium.folders) : []
+        }
+        return source.kind != .arc || arc.extensions ? source.extensions() : []
     }
 
     func plan() throws -> ImportPlan {
         if source.kind == .arc { return try ArcImporter.plan(favicons: source.dataDir, preview: arc) }
+        if let chromium {
+            if source.kind == .dia { return try DiaImporter.plan(preview: chromium) }
+            if source.kind == .chromium { return try ChromiumImporter.plan(browser: source.name, userData: source.dataDir, preview: chromium) }
+        }
         return try source.plan()
     }
 }
