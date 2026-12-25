@@ -7,6 +7,7 @@
 A native, open-source browser for people who miss the way Arc felt.
 
 [![Download Pi for Mac](https://img.shields.io/badge/Download-Pi%20for%20Mac-4939F4?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/ChrisCoder9000/pi-for-mac/releases/download/v0.1.0-pi.11/Pi-for-Mac-arm64.dmg)
+[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-ffdd00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/christiannonis)
 
 [Releases](https://github.com/ChrisCoder9000/pi-for-mac/releases) · [Roadmap & feedback](https://github.com/ChrisCoder9000/pi-for-mac/issues) · [Build from source](LOCAL-BUILD.md)
 
@@ -72,6 +73,10 @@ The first milestone is a reliable, independent browser:
 - Verify Intel Mac support, physical gestures and real-world compatibility.
 
 If you miss Arc, help shape Pi. Try the preview with test data, [file an issue](https://github.com/ChrisCoder9000/pi-for-mac/issues/new), or open a pull request. Specific repro steps and small fixes are particularly welcome. See [contributing](CONTRIBUTING.md).
+
+## Support Pi
+
+Pi is free and stays that way. If you'd like to say thanks, you can [buy me a coffee](https://buymeacoffee.com/christiannonis). It helps keep the lights on while I work on the next preview.
 
 ## Credits & license
 
