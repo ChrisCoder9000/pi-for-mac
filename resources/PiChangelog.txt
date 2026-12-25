@@ -1,4 +1,3 @@
-Choose profiles and data before Pi reads Dia or Chromium imports.
-Use Control-Tab to move through Settings. Closing a sheet returns focus.
-Find update controls in Settings search and opt into Experimental builds.
-Review a Note or Easel text link before copying it. Anyone with the link can read it.
+Pi and its Mac installer now use Developer ID signing and Apple notarization.
+You can install this update from Pi. Save your work before restarting.
+Preview 15 keeps the browsing features and settings from Preview 14.

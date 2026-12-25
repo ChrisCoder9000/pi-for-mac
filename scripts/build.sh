@@ -44,6 +44,12 @@ EXE=Cra
 if [ "${CRA_BUNDLE_ID:-}" = local.pi.desktop ]; then
   EXE=Pi
   FINAL_APP="$ROOT/build/Pi.app"
+  # Isolate Developer ID candidates (including their dSYMs) from the ad hoc build.
+  if [ "${CRA_SIGN_IDENTITY:--}" != "-" ]; then
+    [[ "$BUILD_NUMBER" =~ ^[1-9][0-9]*$ ]] || { echo "Invalid Pi build number" >&2; exit 1; }
+    FINAL_APP="$ROOT/build/pi-developer-id/$BUILD_NUMBER/Pi.app"
+    [[ ! -e "$FINAL_APP" ]] || { echo "Pi candidate already exists. Use a new CRA_BUILD." >&2; exit 1; }
+  fi
 fi
 ENGINE_CPU=$([ "$ARCH" = x86_64 ] && echo x64 || echo arm64)
 if [ -n "${CRA_ENGINE_OUT:-}" ]; then

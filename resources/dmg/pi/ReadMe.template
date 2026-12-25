@@ -2,7 +2,7 @@ Pi for Mac – Preview @PREVIEW@
 Apple silicon, macOS 14+
 
 Drag Pi.app to Applications in a disposable test account.
-This is an ad hoc signed development preview, not notarized.
+@SIGNATURE@
 Gatekeeper may block it; do not disable security controls.
 Do not import passwords, real sessions, or sensitive browser data.
 

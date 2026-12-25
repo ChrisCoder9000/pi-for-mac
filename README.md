@@ -6,7 +6,7 @@
 
 A native, open-source browser for people who miss the way Arc felt.
 
-[![Download Pi for Mac](https://img.shields.io/badge/Download-Pi%20for%20Mac-4939F4?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/ChrisCoder9000/pi-for-mac/releases/download/v0.1.0-pi.14/Pi-for-Mac-arm64.dmg)
+[![Download Pi for Mac](https://img.shields.io/badge/Download-Pi%20for%20Mac-4939F4?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/ChrisCoder9000/pi-for-mac/releases/download/v0.1.0-pi.15/Pi-for-Mac-arm64.dmg)
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-ffdd00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/christiannonis)
 
 [Releases](https://github.com/ChrisCoder9000/pi-for-mac/releases) · [Roadmap & feedback](https://github.com/ChrisCoder9000/pi-for-mac/issues) · [Build from source](LOCAL-BUILD.md)
@@ -42,9 +42,9 @@ These are features of the current preview, not a promise of complete Arc parity.
 
 ## Download
 
-[Download Pi for Mac (Apple silicon, DMG)](https://github.com/ChrisCoder9000/pi-for-mac/releases/download/v0.1.0-pi.14/Pi-for-Mac-arm64.dmg) or [download the ZIP](https://github.com/ChrisCoder9000/pi-for-mac/releases/download/v0.1.0-pi.14/Pi-for-Mac-arm64.zip).
+[Download Pi for Mac (Apple silicon, DMG)](https://github.com/ChrisCoder9000/pi-for-mac/releases/download/v0.1.0-pi.15/Pi-for-Mac-arm64.dmg) or [download the ZIP](https://github.com/ChrisCoder9000/pi-for-mac/releases/download/v0.1.0-pi.15/Pi-for-Mac-arm64.zip).
 
-**Already running Preview 13 in Applications?** Choose **Pi → Check for Updates…** to get Preview 14 now, or wait for the sidebar offer. No installer is needed.
+**Already running Preview 13 or 14 in Applications?** Choose **Pi → Check for Updates…** to get Preview 15 now, or wait for the sidebar offer. No installer is needed.
 
 For a first installation or an upgrade from Preview 12 or earlier, follow these steps.
 
@@ -52,13 +52,13 @@ For a first installation or an upgrade from Preview 12 or earlier, follow these 
 2. Open the disk image and drag Pi to Applications in a disposable macOS test account.
 3. Open Pi and choose **Start Empty**, or review a synthetic sidebar import.
 
-**Future updates arrive in Pi.** Pi checks every eight hours and downloads signed releases in the background. Click the sidebar card to read the changelog and restart, or let Pi install when you quit. Find the controls under **Settings → General → Updates** and the changelog under **Help → Release Notes**. See [Preview 14](docs/pi/PREVIEW-14.md).
+**Future updates arrive in Pi.** Pi checks every eight hours and downloads signed releases in the background. Click the sidebar card to read the changelog and restart, or let Pi install when you quit. Find the controls under **Settings → General → Updates** and the changelog under **Help → Release Notes**. See [Preview 15](docs/pi/PREVIEW-15.md).
 
-**Experimental preview.** Pi is ad hoc signed and has no Apple notarization. If Gatekeeper blocks it, keep your security protections enabled. The engine retains the upstream Cra Safe Storage Keychain identity. Chromium patches still depend on new engine releases. Real credential imports, production sync, physical gestures and some online services remain unverified. Use a disposable test account with synthetic data. Avoid personal passwords and live sessions.
+**Experimental preview.** The Preview 15 app and disk image are signed with Developer ID and notarized by Apple. Keep Gatekeeper enabled. The engine retains the upstream Cra Safe Storage Keychain identity. Chromium patches still depend on new engine releases. Real credential imports, production sync, physical gestures and some online services remain unverified. Use a disposable test account with synthetic data. Avoid personal passwords and live sessions.
 
 ## Build it yourself
 
-Preview 14 adds a profile picker for Dia and Chromium imports, keyboard navigation in Settings and reviewable text links for Notes and Easels.
+Preview 15 keeps Preview 14’s browser features. The default local build uses an ad hoc signature.
 
 Apple silicon, full Xcode and macOS 14+ are required; the reference build used macOS 26.5.1 and Xcode 26.5.
 
@@ -71,13 +71,15 @@ codesign --verify --deep --strict --verbose=2 build/Pi.app
 
 The build pins and verifies the upstream Cra Chromium engine and Sparkle archives. The source of the Pi app, integration layer and engine patches is here; a full Chromium checkout/toolchain is not bundled. See [LOCAL-BUILD.md](LOCAL-BUILD.md) for the architecture, dependencies, tests and isolation details.
 
+Maintainers can build a separate [Developer ID candidate and submit it for Apple notarization](docs/pi/NOTARIZATION.md).
+
 ## The next chapter is open
 
 The first milestone is a reliable, independent browser:
 
 - Finish the remaining Arc-inspired interactions and accessibility checks.
 - Isolate the browser engine's Keychain identity and verify personal-data migration.
-- Add Developer ID signing, notarization and timely Chromium security updates.
+- Keep Chromium security updates current.
 - Verify Intel Mac support, physical gestures and real-world compatibility.
 
 If you miss Arc, help shape Pi. Try the preview with test data, [file an issue](https://github.com/ChrisCoder9000/pi-for-mac/issues/new), or open a pull request. Specific repro steps and small fixes are particularly welcome. See [contributing](CONTRIBUTING.md).

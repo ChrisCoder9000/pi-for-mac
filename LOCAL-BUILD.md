@@ -12,7 +12,7 @@ codesign --verify --deep --strict --verbose=2 build/Pi.app
 bash scripts/test-pi-isolation.sh build/Pi.app/Contents/Info.plist
 ```
 
-The wrapper produces an ad hoc signed **build/Pi.app**, with identifier **local.pi.desktop**. It does not install over another browser or make Pi the default. The release scheme optimizes the executable. Pi has a signed update feed for installed releases. Developer ID signing, notarization and automated Chromium engine releases remain pending. A build date and local signature may vary.
+The wrapper produces an ad hoc signed **build/Pi.app**, with identifier **local.pi.desktop**. It does not install over another browser or make Pi the default. The release scheme optimizes the executable. Pi has a signed update feed for installed releases. For a separate Developer ID build, follow the [Pi notarization guide](docs/pi/NOTARIZATION.md). Chromium engine releases still require manual work. A build date and local signature may vary.
 
 ## Package the Pi installer
 
@@ -213,9 +213,9 @@ The optional renderer recovery test uses a disposable home and a local loopback 
 
 The local browser harness now always provides a per-process named board, and it refuses to start any pi-copy scenario whose own named board is missing. Avoid running ad hoc clipboard scenarios outside the test harness.
 
-## Preview 14 and future Pi releases
+## Preview 15 and future Pi releases
 
-Read [Preview 14](docs/pi/PREVIEW-14.md) for user-facing behavior. Update resources/PiChangelog.txt with one plain-text change per line. Set the preview version in build-local.sh and use an increasing numeric build number. The default comes from the build time. Run the updater suites on a Mac with a graphical login.
+Read [Preview 15](docs/pi/PREVIEW-15.md) for the installation and update flow. Update resources/PiChangelog.txt with one plain-text change per line. Set the preview version in build-local.sh and use an increasing numeric build number. The default comes from the build time. Run the updater suites on a Mac with a graphical login.
 
 ```sh
 bash build-local.sh
@@ -233,17 +233,21 @@ python3 -I -S Tests/PiAcceptance/pi13-update/run.py --case all
 
 The [browser rehearsal](Tests/PiAcceptance/pi13-update/README.md) creates isolated app copies, loopback feeds and disposable keys. Use the same build and real version metadata for release packaging. Only the publisher needs the dedicated Sparkle signing key in the macOS Keychain account `local.pi.desktop.updates`. Keep the signing key private and backed up. Regenerating it would break the trust chain for installed copies. Forks must choose their own identity, feed and public key before distributing a build.
 
+For a published release, first follow [Developer ID signing and notarization](docs/pi/NOTARIZATION.md). Keep the same `CRA_BUILD` and `PI_DEVELOPER_ID_SHA1` from that step. Create the signed update in a fresh directory.
+
 ```sh
-bash scripts/package-pi-update.sh build/dist/preview-14
+out="build/dist/preview-$CRA_BUILD"
+app="build/pi-developer-id/$CRA_BUILD/notary/Pi.app"
+bash scripts/package-pi-update.sh --notarized "$CRA_BUILD" "$out"
 ```
 
-Choose a new directory for every build. The script generates a checked DMG, a ZIP, SHA256SUMS.txt and signed arm64.xml. It reads the version and notes from the actual bundle. It compares the ZIP with that bundle, then verifies both signatures against the embedded public key.
+This checks the notarization record, verifies the app and DMG tickets, and copies the original stapled DMG and final ZIP byte for byte. It signs the ZIP and XML and verifies both signatures against the embedded public key. Keep the one-argument packaging mode for local ad hoc builds only.
 
-1. Publish all four files as a GitHub prerelease at the corresponding source commit, tagged v followed by the version. Verify the public downloads against the local hashes.
+1. Publish the DMG, ZIP, SHA256SUMS.txt and arm64.xml as a GitHub prerelease at the corresponding source commit, tagged v followed by the version. Verify the public downloads against the local hashes.
 2. Serve the signed arm64.xml unchanged at https://pi-browser.chrisss.me/updates/arm64.xml. Publish the feed only after the referenced ZIP is accessible. Keep the ZIP available while its feed is in use.
-3. Run `bash Tests/PiAcceptance/pi13-published/run.sh build/dist/preview-14/arm64.xml`. This read-only check compares the remote feed byte for byte and uses Sparkle with disposable bundle IDs. An older build must find the expected release. The current build must receive no offer.
+3. Run `bash Tests/PiAcceptance/pi13-published/run.sh "$out/arm64.xml" "$app"`. This read-only check compares the remote feed byte for byte and uses Sparkle with disposable bundle IDs. Preview 13 and 14 must find Preview 15. The current build must receive no offer.
 
-Preview 14 is an untagged Sparkle item. This keeps it available to Preview 13 and both channels on 14. For a future Experimental release, supply the existing signed feed to scripts/pi-appcast.py via `--experimental-with-preview path/to/previous/arm64.xml`. Use a separate output directory. The generator verifies the existing signature, requires an older untagged item and includes that item alongside the new tagged build. Publish the new feed only after both URLs have been verified and the new checksums generated. Do not publish an experimental-only feed. Use a larger build number for the next Preview.
+Preview 15 is an untagged Sparkle item, available to both update channels. For a future Experimental release, supply the existing signed feed to scripts/pi-appcast.py via `--experimental-with-preview path/to/previous/arm64.xml`. Use a separate output directory. The generator verifies the existing signature, requires an older untagged item and includes that item alongside the new tagged build. Publish the new feed only after both URLs have been verified and the new checksums generated. Do not publish an experimental-only feed. Use a larger build number for the next Preview.
 
 The static text viewer in site/view is served at /view/ on the Pi site. It uses the website’s existing fonts and artwork. See [Preview 14](docs/pi/PREVIEW-14.md) for the link format and test limits.
 
