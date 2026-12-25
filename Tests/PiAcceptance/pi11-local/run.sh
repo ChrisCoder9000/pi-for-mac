@@ -1,5 +1,5 @@
 #!/bin/bash
-# Keep each unmodified upstream scenario. Only the displayed application name changes.
+# Keep the original assertions with Pi labels and a reproducible sidebar pointer.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd -P)"
 cd "$here/../../.."
@@ -22,6 +22,13 @@ for name,before,after,times in [
  lines=src.read_text().splitlines(True)
  modified=[s.replace(before,after) if s.startswith('expect-log ') else s for s in lines]
  assert sum(a!=b for a,b in zip(lines,modified))==times
+ if name == 'floating-sidebar-quit-sheet-hides':
+  # The edge timer polls the pointer independently of incoming hover events.
+  # Rest a synthetic pointer at the edge until the quit sheet arrives.
+  # Leave automatic hiding, both sidebar assertions and the 50 ms limit intact.
+  i = modified.index('cra://debug?floatingSidebar=1\n')
+  modified[i:i] = ['cra://debug?floatingSidebar=restPointerEdge\n',
+                   'expect-log floating sidebar rest pointer: at the edge\n']
  (Path(sys.argv[1])/'Tests/Scenarios'/('pi11-'+src.name)).write_text(prefix+''.join(modified))
 PY
 cd "$run"
