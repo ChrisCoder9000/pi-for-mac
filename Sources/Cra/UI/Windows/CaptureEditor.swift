@@ -10,6 +10,8 @@ final class CaptureEditorView: NSView, CaptureEditing {
     private let image: CGImage
     private let card = FlippedCardView()
     private let picture = CALayer()
+    /// Annotation frames and undo snapshots use the first card's coordinates.
+    private var canvasSize: CGSize?
     let sheet: EaselSheetView
     let toolbar = EaselToolbar()
     private let easelID: UUID
@@ -67,7 +69,11 @@ final class CaptureEditorView: NSView, CaptureEditing {
         CATransaction.setDisableActions(true)
         picture.frame = card.bounds
         CATransaction.commit()
+        // The card can refit when the window changes displays. Scale the sheet with the
+        // picture, keeping its drawing coordinates and hit testing stable across edits.
+        if canvasSize == nil, !bounds.isEmpty { canvasSize = c.size }
         sheet.frame = card.bounds
+        if let canvasSize { sheet.bounds = CGRect(origin: .zero, size: canvasSize) }
         toolbar.frame = CaptureEditorLayout.toolbar(in: c.size)
     }
 
