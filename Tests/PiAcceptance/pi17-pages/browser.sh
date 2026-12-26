@@ -12,12 +12,12 @@ cp -R scripts test-local.sh "$work/"
 cp -R Tests/Fixtures "$work/Tests/"
 cd "$work"
 python3 -IS "$suite/fixture.py"
-if [[ $# = 0 ]]; then set -- export cancel contexts; fi
+if [[ $# = 0 ]]; then set -- export cancel contexts drop; fi
 for operation in "$@"; do
-    case "$operation" in export|cancel|contexts) ;; *) exit 2 ;; esac
+    case "$operation" in export|cancel|contexts|drop) ;; *) exit 2 ;; esac
     name="pi17-page-$operation"
     bash test-local.sh "$name"
-    if [[ "$operation" = export ]]; then
+    if [[ "$operation" = export || "$operation" = drop ]]; then
         xcrun swift "$suite/PDF.swift" "build/scenarios/$name/cra.log"
     elif [[ "$operation" = contexts ]]; then
         python3 -IS - "build/scenarios/$name/stdout.log" <<'PY'

@@ -35,21 +35,28 @@ for title, count in [('Left', 2), ('Right', 3)]:
 """
     (pages / (title+'.html')).write_text(html)
 
-for operation in ['export', 'cancel', 'contexts']:
+for operation in ['export', 'cancel', 'contexts', 'drop']:
     plan = [seed]
-    if operation == 'export':
+    if operation in ('export', 'drop'):
         plan += ['env CRA_TEST_SAVE_PAGE_HTML=1']
     for title in ['Left','Right']:
         if title == 'Right':
             plan += ['cra://action/addSplitView']
-        command='open' if title=='Left' else 'navigate'
-        plan += ['cra://'+command+'?url=file://${FIXTURES}/Pages/'+title+'.html',
-                 'until-log '+cdp('document.readyState+document.title')+' "value":"complete'+title+'"']
+        if operation == 'drop' and title == 'Left':
+            plan += ['cra://open?url=${PAGE}?n=before-drop',
+                     r'expect-log loaded 127\.0\.0\.1 \(HTTP 200\)',
+                     'cra://debug?dropLink=file://${FIXTURES}/Pages/Left.html',
+                     r'expect-log dropLink: opened file://\S+/Left\.html in Today',
+                     'cra://action/nextTab']
+        else:
+            command = 'open' if title == 'Left' else 'navigate'
+            plan += ['cra://'+command+'?url=file://${FIXTURES}/Pages/'+title+'.html']
+        plan += ['until-log '+cdp('document.readyState+document.title')+' "value":"complete'+title+'"']
     for index,title in enumerate(['Left','Right']):
         plan += ['cra://debug?paneReloadMenu=on'+title+'&pane='+str(index),
                  'expect-log pane reload menu on'+title+': .*focused='+str(index)+' page='+str(index),
                  'until-log '+cdp('document.readyState+document.title')+' "value":"complete'+title+'"']
-        if operation=='export':
+        if operation in ('export', 'drop'):
             plan += ['cra://action/savePageAs',
                      'expect-file saved-page.html <h1>'+title+' sheet 1</h1>',
                      'expect-file saved-page.html <img alt="Picture '+title+'"',

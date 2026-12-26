@@ -2,7 +2,8 @@
 # Use the synthetic local PDFs produced by browser.sh export. No print jobs.
 set -euo pipefail
 suite="$(cd "$(dirname "$0")" && pwd -P)"
-log="$1/build/scenarios/pi17-page-export/cra.log"
+case "${2:-export}" in export|drop) ;; *) exit 2 ;; esac
+log="$1/build/scenarios/pi17-page-${2:-export}/cra.log"
 test -s "$log"
 work=$(mktemp -d "${TMPDIR:-/tmp}/pi-panel.XXXXXX")
 trap 'rm -rf "$work"' EXIT
