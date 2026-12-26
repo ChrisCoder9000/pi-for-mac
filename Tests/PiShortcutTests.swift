@@ -99,6 +99,11 @@ enum PiShortcutTests {
         check(try plan(#"{"newWindow":[]}"#).available.isEmpty, "unconfirmed Arc removal stays pending")
         let sample = PiShortcutPlan(file: try PiShortcutFile(data: PiShortcutFile.sample), registry: registry, gestures: settingsSnapshot())
         check(sample.entries.count == 5 && sample.available.count == 4 && sample.selected.isEmpty, "sample yields four supported choices")
+        let counts = sample.counts()
+        check(counts.total(.shortcuts) + counts.total(.gestures) == 5 &&
+              counts.count(.shortcuts, .exclude) + counts.count(.gestures, .exclude) == 4,
+              "counts preserve unselected shortcut and gesture candidates")
+        check(clear.counts().count(.shortcuts, .replace) == 1, "counts identify an explicit shortcut clear")
         check(!FileManager.default.fileExists(atPath: data.path), "preview does not write")
         let invalid = try plan(#"[{"action":{"identifier":"newTab"},"binding":{"keyEquivalent":"b","deviceIndependentModifierFlags":true}},{"action":{"identifier":"newWindow"},"binding":{"keyEquivalent":"n","deviceIndependentModifierFlags":1048576},"priority":"later"}]"#)
         check(invalid.available.isEmpty, "invalid flags and priority")

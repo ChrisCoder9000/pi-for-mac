@@ -165,8 +165,10 @@ struct UnlockStep: View {
                 .offset(y: ImportMetrics.listTop)
             }
             if let err = model.unlockError {
-                Text(err).font(.system(size: 12)).foregroundStyle(.red.opacity(0.85))
-                    .frame(width: ImportMetrics.columnWidth, alignment: .leading)
+                HStack {
+                    Text(err).font(.system(size: 12)).foregroundStyle(.red.opacity(0.85)).lineLimit(2)
+                    Button("Counts…") { model.saveReviewSummary() }.buttonStyle(.link)
+                }.frame(width: ImportMetrics.columnWidth, alignment: .leading)
                     .offset(y: ImportMetrics.buttonTop - 44)
             }
             HStack(spacing: 6) {
@@ -218,7 +220,10 @@ struct ExportedFileStep: View {
                     return true
                 }
                 if let err = model.exportError {
-                    Text(err).font(.system(size: 12)).foregroundStyle(.red.opacity(0.85))
+                    HStack {
+                        Text(err).font(.system(size: 12)).foregroundStyle(.red.opacity(0.85)).lineLimit(2)
+                        Button("Counts…") { model.saveReviewSummary() }.buttonStyle(.link)
+                    }
                 }
             }
             .frame(width: ImportMetrics.columnWidth, alignment: .topLeading)

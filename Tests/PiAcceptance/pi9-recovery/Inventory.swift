@@ -1,10 +1,9 @@
 import AppKit
 import CraCore
 
-/// Separate review surfaces receive the same two-profile fixture. Never
-/// count this hand-built comparison as a unified in-app selection.
+/// Compare independent selection outcomes to the combined count-only report.
 @MainActor enum Inventory {
-    static func check(root: URL, payload: PiScopePayload, plan: ImportPlan, manifest: PiScopePayload.Manifest,
+    static func check(store: SidebarStore, root: URL, payload: PiScopePayload, plan: ImportPlan, manifest: PiScopePayload.Manifest,
                       active: [Space], picture: Data) throws {
         let decoder = JSONDecoder()
         precondition(active.count == 2 && active.map(\.id) == manifest.spaces)
@@ -55,6 +54,7 @@ import CraCore
         var review = PiImportReview(targets:["Default":.create,"Other":.create])
         review.searchSelections = ["Default":.google,"Other":.duckduckgo]
         let extensions = ["Default":true,"Other":true,"Unavailable":true]
+        let allMappings = review
         let both = review.filtered(source, choices:choices, spaces:[0,1], existing:[])
         let pair = PiImportInventory(plan:both,knownArchive:known)
         let removed = review.filtered(source, choices:choices, spaces:[0], existing:[])
@@ -117,5 +117,8 @@ import CraCore
         let statuses = Set(media.states(history:[]).values.map(\.rawValue))
         precondition(media.skipped == 1 && media.rows.count == 4 && statuses.count == 4)
         print("PASS Two synthetic history databases, ordinary/private/blank window states, local, repeated, missing, remote and private media")
+        try ReportChecks.run(store:store, source:source, choices:choices, review:allMappings,
+            histories:histories, root:root, windows:preview.preview([destinations[0]]),
+            media:media, notes:rawNotes.notes, board:board.easels[0], shortcuts:keyboard.shortcuts.count)
     }
 }

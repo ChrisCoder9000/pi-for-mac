@@ -19,7 +19,7 @@ PYTHON
 xcrun swiftc -swift-version 5 -parse-as-library "${CRACORE[@]}" \
     Sources/Cra/Services/Persistence.swift Sources/Cra/Perf/Perf.swift Sources/Cra/Services/CraLog.swift \
     Sources/Cra/UI/Notes/PiNoteStore.swift Sources/Cra/Services/PiDocumentArchive.swift \
-    Sources/Cra/Services/PiDocumentReader.swift Sources/Cra/Services/BoostStore.swift \
+    Sources/Cra/Services/PiImportCounts.swift Sources/Cra/Services/PiDocumentReader.swift Sources/Cra/Services/BoostStore.swift \
     "$tmp/Panel.swift" Tests/PiAcceptance/pi6-boost/Checks.swift -o "$tmp/review"
 for stage in create check approve reload remove panel; do
     "$tmp/review" "$stage"

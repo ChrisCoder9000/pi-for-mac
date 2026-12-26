@@ -1,0 +1,144 @@
+// Only synthetic profile identities and counts. No system data or browser.
+@MainActor private final class CountModel {
+    struct Origin { var name = "Synthetic" }
+    struct Identity { let id: String }
+    struct Placeholder { let sourceProfile: String? }
+    struct Credentials { let logins: [Placeholder]; let cookies: [Placeholder] }
+    struct Metadata { let installed: String?; let manifest: Data?; let compatible: Bool }
+    let store: SidebarStore
+    var source: Origin? = Origin()
+    var plan: ImportPlan?
+    let choices: PiImportChoices
+    var review: PiImportReview
+    var loadError: String?, unlockError: String?, exportError: String?, credentialError: String?
+    var needsFullDiskAccess = false
+    var selectedSpaces: Set<Int> = [0,1]
+    let profileNameMap = ["Default":"Name-PRIVATE", "Other":"Prompt-PRIVATE"]
+    let historyProfiles = ["Default","Other"].map { ImportedProfile(folder:$0,name:$0) }
+    let chosenHistoryParts = Set(PiHistoryPart.allCases)
+    var omittedHistory: [PiHistoryPart:Set<String>] = [:]
+    var historyBatches: [String:PiHistoryBatch]
+    var searchReads: [String:PiImportReview.SearchRead] = ["Default":.builtIn(.google,substituted:false),"Other":.builtIn(.duckduckgo,substituted:true)]
+    let canReviewProviders = true, didReadProviders = true
+    let extensions = ["allowed","installed","incompatible","gone"].map {
+        ImportableExtension(id:$0,name:"Addon-PRIVATE",version:"Synthetic-v1",folder: URL(fileURLWithPath:"/nonexistent"),
+                            isEnabled:true,icon:nil,profiles:["Default":true,"Other":true])
+    }
+    let extensionInfo = [
+        "allowed": Metadata(installed:nil,manifest:Data(),compatible:true),
+        "installed": Metadata(installed:"Synthetic-v1",manifest:Data(),compatible:true),
+        "incompatible": Metadata(installed:nil,manifest:Data(),compatible:false),
+        "gone": Metadata(installed:nil,manifest:nil,compatible:false)
+    ]
+    var selectedExtensions = Set(["allowed","installed","incompatible","gone"])
+    let credentialProfiles = [Identity(id:"Default"),Identity(id:"Other")]
+    let credentialsAttempted = true
+    var keepPasswords = true, keepSignIns = false
+    let selectedProfiles: Set<String> = ["Default","Other"]
+    let credentials = Credentials(logins:[.init(sourceProfile:"Default"),.init(sourceProfile:"Other")], cookies:[.init(sourceProfile:"Other")])
+    init(store:SidebarStore, source:ImportPlan, choices:PiImportChoices, review:PiImportReview, histories:[PiHistoryBatch]) {
+        self.store = store
+        self.plan = source
+        self.choices = choices
+        self.review = review
+        self.historyBatches = Dictionary(uniqueKeysWithValues:zip(["Default","Other"],histories))
+    }
+    // MODEL
+}
+
+@MainActor enum ReportChecks {
+    static func run(store: SidebarStore, source:ImportPlan, choices:PiImportChoices, review:PiImportReview,
+                    histories:[PiHistoryBatch], root: URL, windows:[PiWorkspaceFile.Decision],
+                    media:PiMediaPlan, notes:[PiNote], board:PiDocumentArchive.Board, shortcuts:Int) throws {
+        let model = CountModel(store:store, source:source, choices:choices, review:review, histories:histories)
+        let both = model.previewCounts
+        precondition(both.total(.spaces) == 2 && both.count(.spaces,.add) == 2)
+        precondition(both.total(.links) == 10 && both.count(.links,.shared) == 1 && both.count(.links,.unsupported) == 2)
+        precondition(both.count(.links,.existing) == 2 && both.count(.links,.add) == 5)
+        precondition(both.count(.rules,.add) == 1 && both.count(.rules,.unresolved) == 1)
+        precondition(both.count(.sites,.add) == 2 && both.count(.profiles,.add) == 2)
+        precondition(both.count(.passwords,.approval) == 2 && both.count(.cookies,.exclude) == 1)
+        precondition(both.count(.typed,.add) == 2 && both.count(.recent,.add) == 4 && both.count(.history,.approval) == 4)
+        precondition(both.total(.packages) == 4 && both.count(.assignments,.approval) == 2)
+        for state: PiImportCounts.Outcome in [.existing,.approval,.unreadable,.unsupported] {
+            precondition(both.count(.packages,state) == 1)
+        }
+        precondition(both.total(.assignments) == 8 && both.count(.assignments,.exclude) == 6)
+        model.keepPasswords = false
+        model.keepSignIns = true
+        model.selectedExtensions.removeAll()
+        let alternate = model.previewCounts
+        precondition(alternate.count(.passwords,.exclude) == 2 && alternate.count(.cookies,.approval) == 1)
+        precondition(alternate.count(.assignments,.exclude) == 8 && alternate.count(.packages,.exclude) == 1)
+        model.keepPasswords = true
+        model.keepSignIns = false
+        model.selectedExtensions = ["allowed"]
+        model.selectedSpaces = [0]
+        let one = model.previewCounts
+        precondition(one.total(.links) == 10 && one.count(.links,.exclude) == 4 && one.count(.links,.shared) == 0)
+        precondition(one.count(.rules,.unresolved) == 2 && one.count(.sites,.add) == 2)
+        model.review.limitToSelectedProfiles(in:source,selected:[0])
+        let scoped = model.previewCounts
+        precondition(scoped.total(.links) == 10 && scoped.count(.links,.exclude) == 5)
+        precondition(scoped.count(.sites,.exclude) == 1 && scoped.count(.profiles,.exclude) == 1)
+        precondition(scoped.count(.passwords,.exclude) == 1 && scoped.count(.assignments,.approval) == 1)
+        precondition(scoped.count(.history,.approval) == 2 && scoped.count(.scope,.exclude) == 1)
+        print("PASS M34 · 10 link rows, 2 profiles, 4 extension outcomes and 8 profile assignments. Deselecting a Space removes 4 candidates. Narrowing profiles removes 5 and changes history, assignments, sign-ins and routing.")
+        model.credentialError = "Prompt-PRIVATE https://secret.invalid/?TOKEN"
+        model.loadError = "/private/Name-PRIVATE"
+        model.historyBatches["Default"] = PiHistoryBatch(readable:false)
+        let failed = model.previewCounts
+        precondition(failed.count(.source,.failed) == 1 && failed.count(.scope,.failed) == 1 && failed.count(.passwords,.failed) == 1)
+        precondition(failed.text.contains("record count unknown"))
+        let windowCounts = PiWorkspaceFile.counts(windows,selected:[0,1,2,3])
+        precondition(windowCounts.count(.windows,.add) == 1 && windowCounts.count(.windows,.exclude) == 2 && windowCounts.count(.windows,.unresolved) == 1)
+        let files = media.counts(selected:Set(media.rows.map(\.id)), status:media.states(history:[]))
+        precondition(files.count(.downloads,.add) == 1 && files.count(.downloads,.shared) == 1)
+        precondition(files.count(.files,.exclude) == 1 && files.count(.media,.unresolved) == 1 && files.count(.captures,.unresolved) == 1)
+        let missing = root.appendingPathComponent("Name-PRIVATE.json")
+        let fixture = root.appendingPathComponent("Multiline-PRIVATE.json")
+        let bytes = Data(#"{"notes":[{"title":"secret.invalid","body":"Prompt-PRIVATE","attachments":["lost.png"]},{"noteID":"ref"},{"html":"sensitive formatting"}],"easels":[{"easelID":"ref"}]}"#.utf8)
+        try bytes.write(to:fixture)
+        let batch = PiDocumentReader.read([fixture,missing])
+        let noteStore = PiNoteStore(root:root.appendingPathComponent("NeverCreated"),profile:nil)
+        let rows = (notes + notes).map { PiDocumentRow(.note($0)) } +
+            [PiDocumentRow(.note(batch.documents.notes.first!),needsPictures:true),PiDocumentRow(.board(board)),PiDocumentRow(.boost(Boost(host:"secret.invalid",name:"Prompt-PRIVATE")))]
+        let docs = ReportDocument.counts(rows:rows,selected:Set(rows.map(\.id)),restored:[],reconnect:[rows[rows.count-2].id],omissions:batch.omissions,store:noteStore)
+        precondition(docs.count(.source,.failed) == 1 && docs.count(.notes,.unsupported) == 1)
+        precondition(docs.count(.notes,.unresolved) == 2 && docs.count(.notes,.shared) == notes.count)
+        precondition(docs.count(.pictures,.unresolved) == 1 && docs.count(.easels,.replace) == 1 && docs.count(.easels,.unresolved) == 1)
+        precondition(docs.count(.boosts,.add) == 1 && !FileManager.default.fileExists(atPath:noteStore.folder.path))
+        print("PASS M12 · document duplicates, missing and unsupported content, selected references, repeated paths, unknown failures, private and blank windows. No destination created.")
+        var keys = PiImportCounts(.shortcuts)
+        keys.record(.shortcuts,.replace,shortcuts)
+        var sidebar = PiImportCounts(.sidebar)
+        sidebar.sidebar(source,picked:model.reviewedPlan,previous:[],overflow:0)
+        var session = PiImportCounts.Session()
+        session.keep(both)
+        session.keep(one)
+        let replaced = session.summary(current:docs,combined:true)
+        precondition(replaced.contains(one.text) && !replaced.contains(both.text))
+        for summary in [files,windowCounts,docs,keys,sidebar] { session.keep(summary) }
+        let combined = session.summary(current:failed,combined:true)
+        for tool in PiImportCounts.Tool.allCases { precondition(combined.components(separatedBy:tool.rawValue).count == 2) }
+        precondition(!session.summary(current:failed,combined:false).contains("Earlier preview"))
+        for marker in ["Prompt-PRIVATE","Name-PRIVATE","Multiline","TOKEN","https:","/private/","home.test","example.test","away.test","secret.invalid","Default","Other profile","Travel","Synthetic-v1","Addon-PRIVATE","lost.png","tile"] {
+            precondition(!combined.contains(marker))
+        }
+        var limits = PiImportCounts(.browser)
+        limits.links(available:12,selected:10,shared:1,existing:2,unsupported:2,overflow:3)
+        precondition(limits.total(.links) == 12 && limits.count(.links,.overflow) == 3 && limits.count(.links,.add) == 2)
+        let file = root.appendingPathComponent("Summary.txt")
+        try session.save(current:failed,combined:true) { nil }
+        precondition(!FileManager.default.fileExists(atPath:file.path))
+        try session.save(current:failed,combined:true) { file }
+        let saved = try String(contentsOf:file,encoding:.utf8)
+        precondition(saved == combined)
+        if let result = ProcessInfo.processInfo.environment["PI_COUNTS_OUTPUT"] {
+            try combined.write(toFile:result,atomically:true,encoding:.utf8)
+        }
+        session.clear()
+        precondition(session.isEmpty && session.others(than:.browser).isEmpty)
+        print("PASS M12 · six count-only sections, no source strings, cancellation, replacement and clear. Saved file is byte-identical to preview.")
+    }
+}

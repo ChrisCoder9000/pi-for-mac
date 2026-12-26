@@ -437,6 +437,18 @@ private struct ArcRestoreSheet: View {
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack {
                 Button(firstRun ? "Start Empty" : "Cancel") { finish(nil, nil) }.keyboardShortcut(.cancelAction)
+                if plan != nil || error != nil {
+                    Button("Counts…") {
+                        var counts = PiImportCounts(.sidebar)
+                        if let plan {
+                            var input = plan
+                            input.archive = []
+                            input.archiveSkipped = []
+                            counts.sidebar(input, picked: selection(input), previous: [], overflow: 0)
+                        } else { counts.record(.source, .failed) }
+                        PiImportCountReview.show(counts)
+                    }
+                }
                 if plan == nil {
                     Button("Import from Another Browser…", action: moreSources)
                 }

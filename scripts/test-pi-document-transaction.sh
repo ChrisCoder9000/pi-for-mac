@@ -17,7 +17,7 @@ unset CRA_SYNC_DEVICE CRA_SYNC_ICLOUD_DIR
 } >"$tmp/History.swift"
 TEST_DIR="$tmp"
 sed -n '/^xcrun swiftc /,/^  Tests\/Support\/ManualScheduler/p' scripts/test-store.sh |
-    sed 's@Tests/StoreTests.swift@Sources/Cra/UI/Notes/PiNoteStore.swift Sources/Cra/Services/{PiDocumentArchive,PiDocumentReader,PiDocumentTransaction,PiRecoverySpaces,BoostStore}.swift "$tmp/History.swift" Tests/PiDocumentTransactionTests.swift@' >"$tmp/compile.sh"
+    sed 's@Tests/StoreTests.swift@Sources/Cra/UI/Notes/PiNoteStore.swift Sources/Cra/Services/{PiDocumentArchive,PiImportCounts,PiDocumentReader,PiDocumentTransaction,PiRecoverySpaces,BoostStore}.swift "$tmp/History.swift" Tests/PiDocumentTransactionTests.swift@' >"$tmp/compile.sh"
 source "$tmp/compile.sh"
 mv "$tmp/store-tests" "$tmp/recover"
 interrupted() {

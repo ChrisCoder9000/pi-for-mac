@@ -145,6 +145,7 @@ private struct PiRecoveryView: View {
     @State private var inspected: UUID?
     @State private var restored = Set<UUID>()
     @State private var issues = [String]()
+    @State private var omissions = PiImportCounts(.documents)
     @State private var local = false
     @State private var busy = false
     @State private var status = ""
@@ -193,11 +194,12 @@ private struct PiRecoveryView: View {
         rows.append(contentsOf: data.easels.map { PiDocumentRow(.board($0)) })
         rows.append(contentsOf: data.boosts.map { PiDocumentRow(.boost($0)) })
         issues = batch.issues
+        omissions = batch.omissions
         for file in batch.portableSpaces {
             do {
                 let spaces = try sidebar.piPreviewRecoverySpaces(file)
                 rows.append(contentsOf: spaces.map { PiDocumentRow(.space($0)) })
-            } catch { issues.append("The Spaces file is invalid or too large.") }
+            } catch { omissions.record(.source, .failed); issues.append("The Spaces file is invalid or too large.") }
         }
         inspected = rows.first?.id
         selected.removeAll()
@@ -249,9 +251,10 @@ private struct PiRecoveryView: View {
                 do {
                     let index = try noteStore.index()
                     batch.documents.notes = index.entries
+                    batch.omissions.record(.notes, .unreadable, index.damaged)
                     if index.damaged > 0 { batch.issues.append("\(index.damaged) unreadable Notes skipped.") }
                     if index.recovered > 0 { batch.issues.append("\(index.recovered) Notes use their previous readable revision.") }
-                } catch { batch.issues.append(error.localizedDescription) }
+                } catch { batch.omissions.record(.notes, .failed); batch.issues.append(error.localizedDescription) }
                 batch.documents.boosts = boosts
                 var size = 0
                 for easel in boards {
@@ -260,12 +263,50 @@ private struct PiRecoveryView: View {
                         size += board.pictures.values.reduce(0) { $0 + $1.count }
                         guard size <= PiDocumentArchive.maxBytes else { throw PiDocumentArchive.Failure.size }
                         batch.documents.easels.append(board)
-                    } catch { batch.issues.append(easel.title + " — " + error.localizedDescription) }
+                    } catch { batch.omissions.record(.easels, .unreadable); batch.issues.append(easel.title + " — " + error.localizedDescription) }
                 }
                 return batch
             }.value
             show(batch, local: true)
         }
+    }
+
+    private func reviewCounts() {
+        let summary = Self.counts(rows: rows, selected: selected, restored: restored, reconnect: reconnect,
+                                  omissions: omissions, store: store)
+        PiImportCountReview.show(summary)
+    }
+
+    static func counts(rows: [PiDocumentRow], selected: Set<UUID>, restored: Set<UUID>, reconnect: Set<UUID>,
+                       omissions: PiImportCounts, store: PiNoteStore) -> PiImportCounts {
+        var summary = omissions, seen = Set<UUID>()
+        for row in rows {
+            var outcome: PiImportCounts.Outcome = restored.contains(row.id) ? .existing :
+                row.needsPictures ? .unresolved : selected.contains(row.id) ? .add : .exclude
+            let item: PiImportCounts.Item
+            var pictures = 0
+            switch row.content {
+            case .space: item = .spaces
+            case .note(let note):
+                item = .notes
+                pictures = note.pictures?.count ?? 0
+                if outcome == .add {
+                    do {
+                        if let id = try store.reviewedCopyID(note) {
+                            if !seen.insert(id).inserted { outcome = .shared }
+                        } else { outcome = .existing }
+                    } catch { outcome = .unreadable }
+                }
+            case .board(let board):
+                item = .easels
+                pictures = board.pictures.count
+                if outcome == .add && reconnect.contains(row.id) { outcome = .replace }
+            case .boost: item = .boosts
+            }
+            summary.record(item, outcome)
+            summary.record(.pictures, outcome == .unresolved ? .exclude : outcome, pictures)
+        }
+        return summary
     }
 
     private func export() {
@@ -365,6 +406,7 @@ private struct PiRecoveryView: View {
                 status = "Kept your copies and deleted the recovery file."
             }
             if action != .complete {
+                omissions = PiImportCounts(.documents)
                 rows.removeAll()
                 selected.removeAll()
                 restored.removeAll()
@@ -502,6 +544,9 @@ private struct PiRecoveryView: View {
             if !status.isEmpty { Text(verbatim: status).font(.caption).textSelection(.enabled) }
             HStack {
                 Button("Close", action: close).keyboardShortcut(.cancelAction)
+                if !local && (!rows.isEmpty || !omissions.rows.isEmpty) {
+                    Button("Counts…", action: reviewCounts).help("Review and combine counts without saving document content")
+                }
                 Spacer()
                 Text("\(selected.count) selected").foregroundStyle(.secondary)
                 if !chosen.contains(where: { if case .space = $0.content { return true }; return false }) {

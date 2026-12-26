@@ -64,6 +64,7 @@ private struct PiShortcutReview: View {
     @State private var reviewingArcBindings = false
     @State private var message = ""
     @State private var failure = ""
+    @State private var readFailed = false
     @State private var canUndo = FileManager.default.fileExists(atPath: PiShortcutChange.journal.path)
     @State private var confirmUndo = false
     @State private var confirmReplace = false
@@ -83,7 +84,7 @@ private struct PiShortcutReview: View {
                 Button("Choose JSON…", action: open)
                 Button("Arc Gestures…") {
                     do { load(try PiShortcutFile.arcGestures(), url: nil, arcGestures: true) }
-                    catch { failure = error.localizedDescription }
+                    catch { readFailed = true; failure = error.localizedDescription }
                 }
                 .help("Read only Arc’s saved Peek and Little Window preferences for review.")
                 Button("Try sample") { load(PiShortcutFile.sample, url: nil) }
@@ -107,6 +108,13 @@ private struct PiShortcutReview: View {
             Divider()
             HStack(spacing: 12) {
                 if canUndo { Button("Undo Last Import…") { confirmUndo = true } }
+                if plan != nil || readFailed {
+                    Button("Counts…") {
+                        var counts = plan?.counts() ?? PiImportCounts(.shortcuts)
+                        if readFailed { counts.record(.source, .failed) }
+                        PiImportCountReview.show(counts)
+                    }
+                }
                 Spacer()
                 Button(plan == nil ? "Done" : "Cancel", action: close).keyboardShortcut(.cancelAction)
                 if let plan {
@@ -232,11 +240,12 @@ private struct PiShortcutReview: View {
         panel.prompt = "Preview"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do { load(try PiShortcutFile.read(url), url: url) }
-        catch { failure = error.localizedDescription }
+        catch { readFailed = true; failure = error.localizedDescription }
     }
 
     private func load(_ data: Data, url: URL?, arcGestures: Bool = false) {
         do {
+            readFailed = false
             let file = try PiShortcutFile(data: data, isPiBackup: url?.lastPathComponent == "keybindings.json")
             guard !file.entries.isEmpty else {
                 finish("Arc has no saved shortcut overrides. Pi is unchanged.")
@@ -251,7 +260,7 @@ private struct PiShortcutReview: View {
             source = url
             original = data
             message = ""
-        } catch { failure = error.localizedDescription }
+        } catch { readFailed = true; failure = error.localizedDescription }
     }
 
     private func apply() {
@@ -316,5 +325,26 @@ private struct PiShortcutReview: View {
             let data = try encoder.encode(Export(shortcuts: registry.importSnapshot, gestures: PiShortcutImport.gestures()))
             try data.write(to: url, options: .atomic)
         } catch { failure = error.localizedDescription }
+    }
+}
+
+extension PiShortcutPlan {
+    func counts() -> PiImportCounts {
+        var counts = PiImportCounts(.shortcuts)
+        let changes = result()
+        for entry in entries {
+            let id = entry.target
+            let category: PiImportCounts.Item = PiShortcutFile.gestures[id] != nil ? .gestures : .shortcuts
+            if reason(entry) != nil {
+                counts.record(category, PinnedTabShortcut.tabID(for: id) != nil ? .unresolved : .unsupported)
+            } else if !selected.contains(entry.id) { counts.record(category, .exclude) }
+            else if !changes.conflicts.isEmpty { counts.record(category, .unresolved) }
+            else if before.gestures[id] == changes.state.gestures[id] &&
+                    before.keys.shortcuts[id] == changes.state.keys.shortcuts[id] &&
+                    before.keys.priorities[id] == changes.state.keys.priorities[id] {
+                counts.record(category, .existing)
+            } else { counts.record(category, .replace) }
+        }
+        return counts
     }
 }

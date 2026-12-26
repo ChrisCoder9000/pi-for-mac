@@ -15,29 +15,40 @@ enum PiDocumentReader {
         // does not need access to the original files.
         var revisions = [URL: Data]()
         var issues = [String]()
+        // Structured outcomes stay separate from local, potentially sensitive warnings.
+        var omissions = PiImportCounts(.documents)
         // Keep unavailable text visible in the preview. Index by row because two
         // conflicting snapshots can share an ID and differ in completeness.
         var notesAwaitingPictures = IndexSet()
+        var missingLinks = [Int: Set<String>]()
 
         mutating func add(_ archive: Archive) throws {
-            guard archive.piDocumentFormat == 1 else { throw Failure.unreadable }
+            guard archive.piDocumentFormat == 1 else {
+                omissions.record(.source, .unsupported)
+                issues.append("Unsupported Pi document version.")
+                return
+            }
             documents.notes += archive.notes
             for board in archive.easels {
                 do {
                     _ = try board.prepared()
                     let referenced = Set(board.easel.items.flatMap(Easel.files))
                     let images = board.pictures.filter { referenced.contains($0.key) }
+                    omissions.record(.pictures, .exclude, board.pictures.count - images.count)
                     if images.count < board.pictures.count { issues.append(board.easel.title + " — Unreferenced attachments omitted.") }
                     documents.easels.append(Archive.Board(easel: board.easel, pictures: images))
                 } catch {
                     let absent = Set(board.easel.items.flatMap(Easel.files)).subtracting(board.pictures.keys)
+                    omissions.record(.easels, absent.isEmpty ? .unsupported : .unresolved)
+                    omissions.record(.pictures, .unresolved, absent.count)
+                    omissions.record(.pictures, .exclude, board.pictures.count)
                     let missing = absent.isEmpty ? "" : " " + absent.sorted().prefix(12).joined(separator: ", ")
                     issues.append(board.easel.title + " — " + error.localizedDescription + missing)
                 }
             }
             for boost in archive.boosts {
                 do { _ = try Archive.disabledAppearance(boost); documents.boosts.append(boost) }
-                catch { issues.append(boost.name + " — " + error.localizedDescription) }
+                catch { omissions.record(.boosts, .unsupported); issues.append(boost.name + " — " + error.localizedDescription) }
             }
         }
     }
@@ -57,7 +68,7 @@ enum PiDocumentReader {
         var pictures = [String: Data](), documents = [(URL, Data)]()
         var ambiguous = Set<String>()
         let images = ["png","jpeg","jpg","heic","webp","gif","tiff","tif"]
-        guard files.count <= 2000 else { batch.issues.append("Choose at most 2,000 files."); return batch }
+        guard files.count <= 2000 else { batch.omissions.record(.source, .overflow, files.count); batch.issues.append("Choose at most 2,000 files."); return batch }
         for file in files {
             do {
                 let data = try Archive.bytes(file, limit: remaining)
@@ -65,16 +76,18 @@ enum PiDocumentReader {
                 batch.revisions[file] = Data(SHA256.hash(data: data))
                 if images.contains(file.pathExtension.lowercased()) {
                     let name = file.lastPathComponent
-                    guard !ambiguous.contains(name) else { continue }
+                    guard !ambiguous.contains(name) else { batch.omissions.record(.source, .unresolved); continue }
                     if let first = pictures[name], first != data {
                         pictures.removeValue(forKey: name)
                         ambiguous.insert(name)
+                        batch.omissions.record(.source, .unresolved, 2)
                         batch.issues.append(name + " — Different pictures have the same name. Choose one and preview again.")
                     } else {
+                        if pictures[name] != nil { batch.omissions.record(.source, .shared) }
                         pictures[name] = data
                     }
                 } else { documents.append((file, data)) }
-            } catch { batch.issues.append(file.lastPathComponent + " — " + error.localizedDescription) }
+            } catch { batch.omissions.record(.source, .failed); batch.issues.append(file.lastPathComponent + " — " + error.localizedDescription) }
         }
         for (file, data) in documents {
             do {
@@ -92,7 +105,7 @@ enum PiDocumentReader {
                 } else {
                     try parse(data, pictures: pictures, into: &batch)
                 }
-            } catch { batch.issues.append(file.lastPathComponent + " — " + error.localizedDescription) }
+            } catch { batch.omissions.record(.source, .failed); batch.issues.append(file.lastPathComponent + " — " + error.localizedDescription) }
         }
         collectNotePictures(in: &batch, selected: pictures)
         var used = Set(batch.documents.easels.flatMap { $0.pictures.keys })
@@ -100,6 +113,7 @@ enum PiDocumentReader {
             if let assets = item.pictures { used.formUnion(assets.keys) }
         }
         let unused = Set(pictures.keys).subtracting(used).count
+        batch.omissions.record(.source, .exclude, unused)
         if unused > 0 { batch.issues.append("\(unused) unreferenced pictures skipped.") }
         return batch
     }
@@ -134,6 +148,7 @@ enum PiDocumentReader {
             budget = remaining
             n.pictures = restored.isEmpty ? nil : restored
             batch.documents.notes[index] = n
+            batch.omissions.record(.pictures, .unresolved, missing.union(batch.missingLinks[index] ?? []).count)
             if !missing.isEmpty {
                 batch.issues.append(n.displayTitle + " — Missing or unsupported attachments (" + String(missing.count) + "): " + missing.sorted().prefix(12).joined(separator: ", "))
             }
@@ -198,7 +213,7 @@ enum PiDocumentReader {
                 record["folder"] = folders[id] ?? id
             }
             do { try readRecord(record, pictures: pictures, into: &batch) }
-            catch { batch.issues.append((record["title"] as? String ?? "Record") + " — " + error.localizedDescription) }
+            catch { batch.omissions.record(.documents, .unsupported); batch.issues.append((record["title"] as? String ?? "Record") + " — " + error.localizedDescription) }
         }
     }
 
@@ -215,7 +230,7 @@ enum PiDocumentReader {
                     batch.issues.append(easel.title + " — Flattened web capture. " + state)
                 }
                 if let item = legacyItem(object) { easel.items.append(item) }
-                else { batch.issues.append(easel.title + " — Unsupported Easel object skipped.") }
+                else { batch.omissions.record(.objects, .unsupported); batch.issues.append(easel.title + " — Unsupported Easel object skipped.") }
             }
             guard !easel.items.isEmpty else { throw Failure.unreadable }
             let used = Set(easel.items.flatMap(Easel.files))
@@ -260,6 +275,9 @@ enum PiDocumentReader {
                     if let name, PiNote.imageName(name) {
                         batch.notesAwaitingPictures.insert(batch.documents.notes.count)
                     }
+                    if let name {
+                        batch.missingLinks[batch.documents.notes.count, default: []].insert(String(name.prefix(180)))
+                    } else { batch.omissions.record(.pictures, .unsupported) }
                     batch.issues.append(recovered.displayTitle + " — Missing attachment: " + (name ?? "unnamed file"))
                     continue
                 }
@@ -270,10 +288,13 @@ enum PiDocumentReader {
         } else {
             let item = title.isEmpty ? "Untitled" : title
             if row["easelID"] != nil || row["easelId"] != nil || row["type"] as? String == "easel" {
+                batch.omissions.record(.easels, .unresolved)
                 batch.issues.append(item + " — Sidebar Easel reference only. No editable canvas was supplied.")
             } else if row["noteID"] != nil || row["noteId"] != nil || row["url"] != nil || row["serviceID"] != nil || row["type"] as? String == "note" {
+                batch.omissions.record(.notes, .unresolved)
                 batch.issues.append(item + " — Service reference only. No readable Note body was supplied.")
             } else if row["html"] != nil || row["richText"] != nil {
+                batch.omissions.record(.notes, .unsupported)
                 batch.issues.append(item + " — Unsupported formatting. Supply plain text or Markdown to recover a Note.")
             } else { throw Failure.unreadable }
         }

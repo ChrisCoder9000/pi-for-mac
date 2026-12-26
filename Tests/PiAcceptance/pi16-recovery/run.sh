@@ -11,6 +11,6 @@ mkdir -p "$tmp/home" "$output"
 export HOME="$tmp/home" CFFIXED_USER_HOME="$tmp/home" CRA_DATA_DIR="$tmp/home" PI_DATA_DIR="$tmp/home"
 cat Sources/Cra/UI/Recovery/PiDocumentRecovery.swift "$suite/Check.in" > "$tmp/Check.swift"
 xcrun swiftc -swift-version 5 -parse-as-library "${CRACORE[@]}" \
-   Sources/Cra/UI/Notes/PiNoteStore.swift Sources/Cra/Services/{PiDocumentArchive,PiDocumentReader,BoostStore,PiDocumentTransaction}.swift \
+   Sources/Cra/UI/Notes/PiNoteStore.swift Sources/Cra/Services/{PiDocumentArchive,PiImportCounts,PiDocumentReader,BoostStore,PiDocumentTransaction}.swift \
    Tests/Support/PiUnusedSpaces.swift Tests/PiDocumentRecoveryBridge.swift "$tmp/Check.swift" -o "$tmp/t"
 "$tmp/t" "$CRA_DATA_DIR" "$output" -AppleLanguages '(en)' -AppleLocale en_US

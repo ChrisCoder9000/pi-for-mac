@@ -8,7 +8,7 @@ trap 'rm -rf "$TEST_DIR"' EXIT
 source scripts/harness-cracore.sh
 xcrun swiftc -swift-version 5 -parse-as-library ${CRA_TEST_SWIFTC_FLAGS:-} \
   "${CRACORE[@]}" Sources/Cra/Perf/Perf.swift \
-  Sources/Cra/App/KeyBindings.swift Sources/Cra/App/PiShortcut*.swift \
+  Sources/Cra/App/KeyBindings.swift Sources/Cra/App/PiShortcut*.swift Sources/Cra/Services/PiImportCounts.swift \
   Sources/Cra/App/PiNewWindowChooser.swift \
   Sources/Cra/App/PiClassicControls.swift Sources/Cra/App/PiClassicEditing.swift Sources/Cra/App/PiClassicEmail.swift \
   Sources/Cra/UI/Sidebar/List/PiSidebarClick.swift \

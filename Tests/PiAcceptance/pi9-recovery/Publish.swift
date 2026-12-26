@@ -118,7 +118,7 @@ import CraCore
         let initial = try fs.contentsOfDirectory(atPath: target.path)
         precondition(initial.isEmpty)
         precondition(selected.counts["Notes"] == 1 && selected.counts["Archive entries"] == 1 && selected.counts["Web pages"] == 3)
-        try Inventory.check(root: root, payload: all, plan: plan, manifest: manifest,
+        try Inventory.check(store: store, root: root, payload: all, plan: plan, manifest: manifest,
                             active: store.orderedSpaces.filter { scope.spaces.contains($0.id) }, picture: picture)
         let localCopy = try await feed.payload(scope, offline: true)
         precondition(feed.job == nil && localCopy.fingerprint != all.fingerprint)

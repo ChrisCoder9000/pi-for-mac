@@ -152,8 +152,12 @@ struct PiNoteStore {
     /// The archive record, including its original ID and images, names one local
     /// copy per destination. A retry resolves to that copy even after local edits.
     /// No source-controlled path or extra receipt is needed.
-    func prepareCopy(_ source: PiNote) throws -> PiNote? {
-        try prepare()
+    func reviewedCopyID(_ source: PiNote) throws -> UUID? {
+        // A counts-only review must not create even an empty Notes folder.
+        for location in [folder.deletingLastPathComponent(), folder] {
+            guard location.isFileURL, (try? files.destinationOfSymbolicLink(atPath: location.path)) == nil
+            else { throw Failure.badLocation }
+        }
         guard source.pictures?.keys.allSatisfy(PiNote.imageName) != false else { throw Failure.badLocation }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
@@ -163,9 +167,15 @@ struct PiNoteStore {
         let id = UUID(uuid: (b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7],
                             b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]))
         if files.fileExists(atPath: url(id).path) || files.fileExists(atPath: url(id, backup: true).path) {
-            _ = try load(id)
+            if (try? decode(url(id), id: id)) == nil { _ = try decode(url(id, backup: true), id: id) }
             return nil
         }
+        return id
+    }
+
+    func prepareCopy(_ source: PiNote) throws -> PiNote? {
+        try prepare()
+        guard let id = try reviewedCopyID(source) else { return nil }
         return PiNote(id: id, title: source.title, body: source.body, changed: Date(), revision: 1,
                           originFolder: source.originFolder, pictures: source.pictures)
     }

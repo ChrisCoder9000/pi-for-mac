@@ -127,6 +127,21 @@ struct PiWorkspaceFile: Codable {
     }
 }
 
+extension PiWorkspaceFile {
+    static func counts(_ rows: [Decision], selected: Set<Int>) -> PiImportCounts {
+        var summary = PiImportCounts(.windows)
+        for (index, row) in rows.enumerated() {
+            switch row.status {
+            case .excludedBlank, .excludedPrivate: summary.record(.windows, .exclude)
+            case .unsupported: summary.record(.windows, .unsupported)
+            case .ready, .confirm: summary.record(.windows, selected.contains(index) ? .add : .exclude)
+            case .missingSpace, .ambiguousSpace, .missingTab, .ambiguousTab: summary.record(.windows, .unresolved)
+            }
+        }
+        return summary
+    }
+}
+
 @MainActor
 enum PiWindowRecovery {
     static func present() {
@@ -139,7 +154,20 @@ enum PiWindowRecovery {
         dialog.addButton(withTitle: "Cancel")
         do {
             switch dialog.runModal() {
-            case .alertFirstButtonReturn: try load(app)
+            case .alertFirstButtonReturn:
+                do { try load(app) }
+                catch {
+                    let failure = NSAlert()
+                    failure.messageText = "Workspace unavailable"
+                    failure.informativeText = error.localizedDescription
+                    failure.addButton(withTitle: "Cancel")
+                    failure.addButton(withTitle: "Counts…")
+                    if failure.runModal() == .alertSecondButtonReturn {
+                        var counts = PiImportCounts(.windows)
+                        counts.record(.source, .failed)
+                        PiImportCountReview.show(counts)
+                    }
+                }
             case .alertSecondButtonReturn: try save(app)
             default: break
             }
@@ -239,8 +267,19 @@ enum PiWindowRecovery {
         alert.accessoryView = scroll
         if available > 0 { alert.addButton(withTitle: "Open Selected") }
         alert.addButton(withTitle: available > 0 ? "Cancel" : "Done")
-        guard alert.runModal() == .alertFirstButtonReturn, available > 0 else { return }
-        let chosen = rows.indices.filter { rows[$0].canOpen && buttons[$0].state == .on }
+        alert.addButton(withTitle: "Counts…")
+        let countsButton = alert.buttons.count - 1
+        var chosen: [Int]
+        while true {
+            let response = alert.runModal()
+            chosen = rows.indices.filter { rows[$0].canOpen && buttons[$0].state == .on }
+            if response.rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue == countsButton {
+                PiImportCountReview.show(PiWorkspaceFile.counts(rows, selected: Set(chosen)))
+                continue
+            }
+            guard response == .alertFirstButtonReturn, available > 0 else { return }
+            break
+        }
         guard !chosen.isEmpty else { return }
         guard try read(url) == bytes, file.preview(inventory(app)) == rows else {
             throw PiWorkspaceFile.Problem("The file or destination changed. Preview the workspace again.")

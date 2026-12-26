@@ -133,7 +133,7 @@ final class ImportFlowModel {
 
     /// Counts only, with each recognized field classified once. A missing
     /// value in the source is distinct from a decision to leave it behind.
-    func preferenceCounts(_ original: ImportPlan, picked: ImportPlan) -> String {
+    func preferenceOutcomes(_ original: ImportPlan, picked: ImportPlan) -> (Int, Int, Int, Int) {
         var kept = 0, changed = 0, omitted = 0, blocked = 0
         let before = original.settings
         let after = picked.settings
@@ -151,6 +151,12 @@ final class ImportFlowModel {
             guard let habit = ArcHabitsImport.all.first(where: { $0.name == row.name }) else { omitted += 1; continue }
             field(row.isOn, after.habits.first { $0.name == row.name }?.isOn, store.settings[keyPath: habit.setting])
         }
+        return (kept, changed, omitted, blocked)
+    }
+
+    func preferenceCounts(_ original: ImportPlan, picked: ImportPlan) -> String {
+        let (kept, changed, omitted, blocked) = preferenceOutcomes(original, picked: picked)
+        let after = picked.settings
         var text = "\nLayout and behavior changes \(changed)\nAlready matching \(kept)\nExcluded settings \(omitted)\nDevice approvals not inherited \(blocked)"
         text += original.piPreferenceAudit.counts
         guard canReviewProviders else { return text }
@@ -966,55 +972,81 @@ extension ImportFlowModel {
             selectedExtensions.isEmpty && passwordCount + signInCount == 0 && !historySelected && picked.commandBarPicks.isEmpty
     }
 
-    /// Compute the panel and exported receipt from exactly the same selection.
-    /// Keep all labels fixed. User names, titles, hosts, paths and source strings stay in the local preview.
-    var reviewReceipt: String {
-        let picked = selection
-        var text = PiSidebarHistory.summary(picked, overflow: archiveReview.overflow.count,
-            excluded: max(0, (plan?.spaces.count ?? 0) - picked.spaces.count), reversible: supportsSidebarUndo)
-        if let plan { text += preferenceCounts(plan, picked: picked) }
-        let requested = selectedHistory.map(\.folder)
-        let resolved = requested.compactMap { historyBatches[$0] }
-        let batches = resolved.filter(\.readable)
-        let typed = batches.reduce(0) { $0 + ImportedTypedHistory.merging($1.typed, into: [:], profile: nil).count }
-        let visits = batches.reduce(0) { $0 + ImportedVisitHistory.merging($1.visits, into: [:], profile: nil).count }
-        let browser = batches.compactMap(\.browserCount).reduce(0, +)
-        text += "\nTyped addresses \(typed)\nRecent pages \(visits)\nBrowser URL totals \(browser)"
-        text += "\nHistory profiles still awaiting review \(requested.count - resolved.count)"
-        text += "\nUnreadable history profiles · record counts unknown · \(resolved.count - batches.count)"
-        text += "\nUnattributed shared choices \(picked.commandBarPicks.count)\n"
-        if let plan {
-            let raw = reviewedPlan
-            let inventory = PiImportInventory(plan: raw, archive: archiveReview, previous: store.archive)
-            let unresolved = plan.settings.linkRoutes.enumerated().filter { i, rule in
-                review.route("route\(i)", rule.destination, originalSpaces: plan.spaces, chosen: picked.spaces) == nil
-            }.count
-            let blocked = review.targets.values.filter { $0 == .skip }.count
-            let created = picked.piDestinations.values.filter { $0 == .create }.count
-            let packageCount = selectedPackages.count
-            let extensionLinks = selectedPackages.reduce(0) { $0 + review.extensionSources($1.id, $1.profiles).count }
-            text += inventory.receipt(archiveOverflow: archiveReview.overflow.count)
-            text += "\nNew profile mappings \(created)\nExisting profile mappings \(picked.piDestinations.count - created)\nSkipped source profiles \(blocked)"
-            text += "\nArchive items outside selection \(max(0,plan.archive.count - raw.archive.count))"
-            text += "\nUnresolved route destinations \(choices.routing ? unresolved : 0)"
-            text += "\nSite profile mappings \(picked.settings.siteProfiles.count)"
-            text += "\nExtension packages selected \(packageCount)\nOther packages \(max(0,extensions.count - packageCount))"
-            text += "\nExtension profile assignments \(extensionLinks) · activation unverified"
-            text += "\nHistory totals describe URL records, not individual visits."
-            text += "\nShortcut recovery and local document restore have separate previews."
+    /// Recompute for each review. Summaries can never retain a credential,
+    /// source-specific error message, extension title or URL from an earlier view.
+    var previewCounts: PiImportCounts {
+        var summary = PiImportCounts(.browser)
+        if loadError != nil || needsFullDiskAccess || unlockError != nil || exportError != nil {
+            summary.record(.source, .failed)
         }
-        return text + "\n"
+        if credentialError != nil {
+            summary.record(.passwords, .failed)
+            summary.record(.cookies, .failed)
+        }
+        guard let plan else { return summary }
+        let picked = selection, raw = reviewedPlan
+        summary.sidebar(plan, picked: raw, previous: store.archive, overflow: archiveReview.overflow.count)
+        let linked = Set(plan.settings.siteProfiles.compactMap { row in
+            store.prefs.siteProfiles.profile(for: "https://" + row.site) != nil ? row.site : nil
+        })
+        summary.mappings(plan, picked: picked, choices: choices, review: review,
+                         existing: store.settings.linkRoutes, linkedSites: linked)
+        let (kept, changed, omitted, blocked) = preferenceOutcomes(plan, picked: picked)
+        let audit = plan.piPreferenceAudit
+        summary.record(.preferences, .replace, changed)
+        summary.record(.preferences, .existing, kept)
+        summary.record(.preferences, .exclude, omitted + blocked)
+        summary.record(.preferences, .unsupported, audit.unknown + audit.invalid)
+        summary.record(.preferences, .unresolved, audit.conflicts)
+        summary.record(.preferences, .failed, audit.unreadable)
+        if canReviewProviders && !didReadProviders {
+            summary.record(.search, choices.preferences ? .pending : .exclude, profileNameMap.count)
+        }
+        for (key, read) in searchReads {
+            switch read {
+            case .unknown: summary.record(.search, .unsupported)
+            case .unreadable: summary.record(.search, .failed)
+            case .missing: summary.record(.search, .unresolved)
+            case .builtIn(_, let substituted):
+                summary.record(.search, picked.settings.piSearch[key] == nil ? .exclude : .replace)
+                if substituted { summary.record(.templates, .exclude) }
+            }
+        }
+        let selected = selectedHistory
+        summary.record(.scope, .exclude, historyProfiles.count - selected.count)
+        for profile in selected {
+            guard let batch = historyBatches[profile.folder] else { summary.record(.scope, .pending); continue }
+            guard batch.readable else { summary.record(.scope, .failed); continue }
+            summary.record(.scope, .approval)
+            summary.record(.typed, .add, ImportedTypedHistory.merging(batch.typed, into: [:], profile: nil).count)
+            summary.record(.recent, .add, ImportedVisitHistory.merging(batch.visits, into: [:], profile: nil).count)
+            if let count = batch.browserCount { summary.record(.history, .approval, count) }
+        }
+        let packages = Set(selectedPackages.map(\.id))
+        for ext in extensions {
+            let info = extensionInfo[ext.id]
+            summary.package(installed: info?.installed != nil, readable: info?.manifest != nil,
+                            compatible: info?.compatible == true, selected: packages.contains(ext.id),
+                            eligibleProfiles: review.extensionSources(ext.id, ext.profiles).count,
+                            availableProfiles: ext.profiles.count)
+        }
+        for source in credentialProfiles {
+            let include = credentialsAttempted && selectedProfiles.contains(source.id) &&
+                review.allowed(source.id) && (keepPasswords || keepSignIns)
+            summary.record(.access, include ? (credentialError == nil ? .approval : .unreadable) : .exclude)
+        }
+        summary.selection(.passwords, passwordCount, of: credentials.logins.count, action: .approval)
+        summary.selection(.cookies, signInCount, of: credentials.cookies.count, action: .approval)
+        return summary
+    }
+
+    var reviewReceipt: String {
+        previewCounts.text + "\n" + (supportsSidebarUndo ? "Local sidebar and archive undo available." : "No single undo for this selection.")
     }
 
     func saveReviewSummary() {
         guard !reviewingHistory else { return }
-        let text = reviewReceipt
-        let panel = NSSavePanel()
-        panel.nameFieldStringValue = "Pi Import Preview.txt"
-        panel.message = "Counts only. No page addresses, titles, profile names or source paths."
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        do { try text.write(to: url, atomically: true, encoding: .utf8) }
-        catch { NSAlert(error: error).runModal() }
+        PiImportCountReview.show(previewCounts)
     }
 
     func confirmImport() {

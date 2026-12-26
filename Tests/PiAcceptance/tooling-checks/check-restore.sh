@@ -24,7 +24,7 @@ unset CRA_SYNC_DEVICE CRA_SYNC_ICLOUD_DIR
   cat "$d/Restore.in"
 } > "$home/Recovery.swift"
 (
-  sed -e '/^cd /d' -e '/^# The slowest tests/,$d' -e 's@Tests/StoreTests.swift@Sources/Cra/Services/PiDocumentArchive.swift Sources/Cra/UI/Notes/PiNoteStore.swift Sources/Cra/Services/PiSelectiveSync.swift Sources/Cra/Services/PiDocumentReader.swift "$home/Recovery.swift"@' scripts/test-store.sh >"$home/compile.sh"
+  sed -e '/^cd /d' -e '/^# The slowest tests/,$d' -e 's@Tests/StoreTests.swift@Sources/Cra/Services/PiDocumentArchive.swift Sources/Cra/UI/Notes/PiNoteStore.swift Sources/Cra/Services/PiSelectiveSync.swift Sources/Cra/Services/PiImportCounts.swift Sources/Cra/Services/PiDocumentReader.swift "$home/Recovery.swift"@' scripts/test-store.sh >"$home/compile.sh"
   source "$home/compile.sh"
   for stage in original clean reopen; do
       profile="$stage"

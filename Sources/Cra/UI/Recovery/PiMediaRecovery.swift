@@ -33,6 +33,8 @@ struct PiMediaPlan {
     }
     var rows = [Row]()
     var skipped = 0
+    var excluded = 0
+    var readFailures = 0
 
     static func local(_ file: URL) -> Bool {
         guard file.isFileURL,
@@ -60,7 +62,7 @@ struct PiMediaPlan {
         let dates = ISO8601DateFormatter()
         for (kind, list) in groups {
             for row in list {
-                if row["incognito"] as? Bool == true || row["private"] as? Bool == true { skipped += 1; continue }
+                if row["incognito"] as? Bool == true || row["private"] as? Bool == true { skipped += 1; excluded += 1; continue }
                 let location = ["path","localPath","target_path","targetPath","filePath","fileName","filename","name"]
                     .compactMap { row[$0] as? String }.first(where: { !$0.isEmpty })
                 let address = row["url"] as? String ?? row["sourceURL"] as? String
@@ -118,6 +120,34 @@ struct PiMediaPlan {
         }
         guard entries.count <= 200 else { return nil }
         return Change(before: history, after: entries)
+    }
+}
+
+extension PiMediaPlan {
+    func counts(selected: Set<UUID>, status: [UUID: Status]) -> PiImportCounts {
+        var summary = PiImportCounts(.files)
+        summary.record(.source, .failed, readFailures)
+        summary.record(.files, .unsupported, skipped - excluded)
+        summary.record(.files, .exclude, excluded)
+        for row in rows {
+            let item: PiImportCounts.Item
+            switch row.kind {
+            case .download: item = .downloads
+            case .capture: item = .captures
+            case .screenshot: item = .screenshots
+            case .media: item = .media
+            }
+            switch status[row.id] ?? .pending {
+            case .missing, .remote: summary.record(item, .unresolved)
+            case .unavailable: summary.record(item, .unreadable)
+            case .pending: summary.record(item, .pending)
+            case .duplicate: summary.record(item, .shared)
+            case .existing: summary.record(item, .existing)
+            case .local, .moved, .renamed:
+                summary.record(item, selected.contains(row.id) ? (row.historyID == nil ? .add : .replace) : .exclude)
+            }
+        }
+        return summary
     }
 }
 
@@ -182,11 +212,16 @@ private struct PiMediaRecoveryView: View {
                     for url in panel.urls { plan.rows.append(.init(kind: kind, original: url.path, chosen: url)) }
                 } else {
                     for url in panel.urls {
-                        guard PiMediaPlan.local(url) else { throw PiDocumentArchive.Failure.unsafe }
-                        try plan.addRecords(PiDocumentArchive.bytes(url, limit: 8 * 1024 * 1024))
+                        do {
+                            guard PiMediaPlan.local(url) else { throw PiDocumentArchive.Failure.unsafe }
+                            try plan.addRecords(PiDocumentArchive.bytes(url, limit: 8 * 1024 * 1024))
+                        } catch {
+                            plan.readFailures += 1
+                            message = "Could not read one or more files. Review Counts for unknown totals."
+                        }
                     }
                 }
-            } catch { message = error.localizedDescription }
+            } catch { plan.readFailures += 1; message = error.localizedDescription }
             refresh()
         }
     }
@@ -273,6 +308,9 @@ private struct PiMediaRecoveryView: View {
             HStack {
                 Button("Close", action: close).keyboardShortcut(.cancelAction)
                 Button("Undo last change", action: reverse).disabled(undo == nil)
+                Button("Counts…") {
+                    PiImportCountReview.show(plan.counts(selected: selected, status: plan.states(history: history.entries)))
+                }.disabled(plan.rows.isEmpty && plan.readFailures + plan.skipped == 0)
                 Spacer()
                 Button("Select available") { selected = Set(status.compactMap { $0.value.canAdd ? $0.key : nil }) }
                 Button("Connect \(selected.count)…") { confirm = true }.disabled(selected.isEmpty).buttonStyle(.borderedProminent)

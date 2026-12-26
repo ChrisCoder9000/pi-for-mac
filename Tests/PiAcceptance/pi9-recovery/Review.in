@@ -1,0 +1,65 @@
+// Build actual AppKit alerts offscreen. Intercept modal responses and the
+// destination chooser so no user event, clipboard access or system dialog is needed.
+@main @MainActor enum ReviewProbe {
+    static let target = URL(fileURLWithPath:CommandLine.arguments[1])
+    static var actions = [String]()
+    static var lastText = ""
+    static var confirm = false
+    static var saves = 0
+
+    @MainActor final class Destination {
+        var nameFieldStringValue = ""
+        var message = ""
+        var url: URL? { target }
+        func runModal() -> NSApplication.ModalResponse {
+            precondition(nameFieldStringValue == "Pi Import Preview.txt")
+            saves += 1
+            return confirm ? .OK : .cancel
+        }
+    }
+
+    static func answer(_ alert:NSAlert) -> NSApplication.ModalResponse {
+        alert.layout()
+        let buttons = alert.buttons
+        let titles = buttons.map(\.title)
+        precondition(Set(titles).count == titles.count && titles.first == "Cancel")
+        precondition(buttons.allSatisfy { !$0.isHidden && !$0.frame.isEmpty })
+        let text = (alert.accessoryView as! NSScrollView).documentView as! NSTextView
+        precondition(!text.isEditable && text.isSelectable && text.string.hasPrefix("Pi import preview"))
+        lastText = text.string
+        if actions.isEmpty { preconditionFailure("Unexpected extra modal step") }
+        let choice = actions.removeFirst()
+        guard let index = titles.firstIndex(of:choice) else { preconditionFailure("Missing " + choice) }
+        return .init(rawValue:NSApplication.ModalResponse.alertFirstButtonReturn.rawValue + index)
+    }
+
+    static func main() throws {
+        NSApplication.shared.setActivationPolicy(.prohibited)
+        var browser = PiImportCounts(.browser)
+        browser.record(.spaces,.add,2)
+        var documents = PiImportCounts(.documents)
+        documents.record(.source,.failed)
+        let keep = "Keep this preview", include = "Include earlier preview", clear = "Clear kept counts"
+        func choose(_ counts: PiImportCounts, _ sequence:String...) {
+            actions = sequence
+            PiImportCountReview.show(counts)
+            precondition(actions.isEmpty)
+        }
+        choose(browser,"Cancel")
+        precondition(saves == 0)
+        choose(browser,keep)
+        choose(documents,include,"Current preview only","Cancel")
+        precondition(!lastText.contains("Earlier preview"))
+        choose(documents,include,"Save counts…")
+        precondition(saves == 1 && !FileManager.default.fileExists(atPath:target.path))
+        choose(documents,keep)
+        confirm = true
+        choose(PiImportCounts(.windows),"Include 2 earlier previews","Save counts…")
+        let saved = try String(contentsOf:target,encoding:.utf8)
+        precondition(saves == 2 && saved == lastText && saved.contains(browser.text) && saved.contains(documents.text))
+        choose(documents,clear,"Cancel")
+        choose(browser,keep)
+        choose(browser,clear,"Cancel")
+        print("PASS M12 · AppKit controls for keeping, toggling one or two previews, clearing both button layouts and cancelling. The saved text matches the visible preview.")
+    }
+}

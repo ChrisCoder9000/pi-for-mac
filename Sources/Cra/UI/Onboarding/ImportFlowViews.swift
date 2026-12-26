@@ -204,15 +204,19 @@ private struct SourceStep: View {
                 }
             }
             if model.needsFullDiskAccess, let name = model.source?.rawValue {
-                Text(L10n.tr("macOS keeps \(name)'s data from other apps. Turn on Cra in Full Disk Access, then come back here. If Cra is already on, quit and reopen Cra."))
-                    .font(.system(size: 12)).foregroundStyle(c.body)
-                    .frame(width: ImportMetrics.columnWidth, alignment: .leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(width: ImportMetrics.columnWidth, height: 44, alignment: .bottomLeading)
-                    .offset(y: ImportMetrics.buttonTop - 52)
+                HStack {
+                    Text("Pi can’t read \(name). Check Full Disk Access for Pi, then reopen Pi.")
+                        .font(.system(size: 12)).foregroundStyle(c.body)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    Button("Counts…") { model.saveReviewSummary() }.buttonStyle(.link)
+                }.frame(width: ImportMetrics.columnWidth, height: 44, alignment: .bottomLeading)
+                 .offset(y: ImportMetrics.buttonTop - 52)
             } else if let err = model.loadError {
-                Text(err).font(.system(size: 12)).foregroundStyle(.red.opacity(0.8))
-                    .offset(y: ImportMetrics.buttonTop - 28)
+                HStack {
+                    Text(err).font(.system(size: 12)).foregroundStyle(.red.opacity(0.8)).lineLimit(2)
+                    Button("Counts…") { model.saveReviewSummary() }.buttonStyle(.link)
+                }.frame(width: ImportMetrics.columnWidth).offset(y: ImportMetrics.buttonTop - 34)
             }
             // A browser macOS keeps from Cra turns Continue into the way to Full Disk Access.
             let title = model.needsFullDiskAccess ? L10n.tr("Open Full Disk Access") : L10n.tr("Continue")
@@ -527,7 +531,7 @@ private struct PiReviewStep: View {
                     row(plan.source, "\(total(plan.spaces.count, "Space"))  ·  \(total(counts[.tabs].copied, "tab"))  ·  \(total(plan.folderCount, "folder"))  ·  \(total(counts[.favorites].copied, "Favorite"))", "square.stack")
                     PiImportDetailButton(model: model)
                     HStack(spacing: 16) {
-                        Button("Save counts only…") { model.saveReviewSummary() }.buttonStyle(.link).disabled(model.reviewingHistory)
+                        Button("Review counts…") { model.saveReviewSummary() }.buttonStyle(.link).disabled(model.reviewingHistory)
                         PiRecoveryOptions()
                     }
                     let unsupported = ImportKind.allCases.reduce(0) { $0 + counts[$1].skipped.count }
@@ -1085,7 +1089,7 @@ private struct PiImportDetailSheet: View {
                                     .foregroundStyle(.secondary)
                                 Text(verbatim: model.reviewReceipt).monospacedDigit().textSelection(.enabled)
                                     .frame(maxWidth: .infinity, alignment: .leading)
-                                Button("Save counts only…") { model.saveReviewSummary() }
+                                Button("Review counts…") { model.saveReviewSummary() }
                             }
                         default: packages
                         }

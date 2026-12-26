@@ -18,7 +18,7 @@ with TemporaryDirectory(dir="build",prefix="pi-recovery-tests-") as folder:
     sources = [
         "Sources/Cra/UI/Notes/PiNoteStore.swift",
         "Sources/Cra/Services/PiDocumentArchive.swift",
-        "Sources/Cra/Services/PiDocumentReader.swift",
+        "Sources/Cra/Services/PiImportCounts.swift", "Sources/Cra/Services/PiDocumentReader.swift",
         "Sources/Cra/Services/BoostStore.swift",
         "Sources/Cra/Services/PiDocumentTransaction.swift", "Tests/Support/PiUnusedSpaces.swift",
         "Sources/Cra/UI/Recovery/PiDocumentRecovery.swift",

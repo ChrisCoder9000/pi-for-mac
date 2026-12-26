@@ -29,7 +29,7 @@ FIXTURE
 
 xcrun swiftc -swift-version 5 -parse-as-library ${CRA_TEST_SWIFTC_FLAGS:-} \
   "${CRACORE[@]}" Sources/Cra/Perf/Perf.swift \
-  Sources/Cra/Services/Import/*.swift \
+  Sources/Cra/Services/Import/*.swift Sources/Cra/Services/PiImportCounts.swift Sources/Cra/UI/Onboarding/{PiBrowserCounts,PiImportInventory}.swift \
   Sources/Cra/Services/SidebarStore.swift Sources/Cra/Services/SidebarIntegrity.swift Sources/Cra/Services/Persistence.swift \
   Sources/Cra/Services/SettingsSyncService.swift Sources/Cra/Services/CloudSyncMirror.swift Sources/Cra/Services/CloudSyncTransport.swift Sources/Cra/Services/EaselFolder.swift Sources/Cra/Services/BundleDirectory.swift \
   Tests/Support/LegacyLiveFolderResults.swift Sources/Cra/Services/FaviconCache.swift Sources/Cra/Services/SafeStorage.swift Sources/Cra/App/EngineFramework.swift \

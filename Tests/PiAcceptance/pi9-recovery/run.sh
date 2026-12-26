@@ -11,6 +11,13 @@ unset CRA_SYNC_DEVICE CRA_SYNC_ICLOUD_DIR
 export CRA_DATA_DIR="$work/source" PI_DATA_DIR="$work/source"
 mkdir -p "$work/source" "$work/destination"
 source scripts/harness-cracore.sh
+sed 's/let action = alert.runModal()/let action = ReviewProbe.answer(alert)/; s/let panel = NSSavePanel()/let panel = ReviewProbe.Destination()/' Sources/Cra/Services/PiImportCounts.swift >"$work/Review.swift"
+grep -q 'let action = ReviewProbe.answer' "$work/Review.swift"
+grep -q 'let panel = ReviewProbe.Destination' "$work/Review.swift"
+cat "$suite/Review.in" >>"$work/Review.swift"
+xcrun swiftc -swift-version 5 -parse-as-library "$work/Review.swift" -o "$work/review"
+"$work/review" "$work/review.txt"
+
 # Use the same command adapter and portable record as the selective sync harness.
 sed -n '/^{$/,/^} >/p' scripts/test-pi-selected-sync.sh >"$work/SelectionBridge.sh"
 home="$work"
@@ -23,7 +30,32 @@ source "$work/SelectionBridge.sh"
     sed -n '/^enum PiSidebarHistory {/,/^}/p' Sources/Cra/UI/Onboarding/ArcSidebarRestore.swift
     sed -n '/^struct PiWorkspaceFile: Codable {/,/^}/p' Sources/Cra/App/PiWindowRecovery.swift
     sed -n '/^struct PiMediaPlan {/,/^}/p' Sources/Cra/UI/Recovery/PiMediaRecovery.swift
+    sed -n '/^extension PiWorkspaceFile {/,/^}/p' Sources/Cra/App/PiWindowRecovery.swift
+    sed -n '/^extension PiMediaPlan {/,/^}/p' Sources/Cra/UI/Recovery/PiMediaRecovery.swift
+    sed -n '/^private struct PiDocumentRow:/,/^    var title: String {/ { /^    var title: String {/!p; }' Sources/Cra/UI/Recovery/PiDocumentRecovery.swift
+    echo '}'
+    echo '@MainActor private enum ReportDocument {'
+    sed -n '/^    static func counts(rows:/,/^    }$/p' Sources/Cra/UI/Recovery/PiDocumentRecovery.swift
+    echo '}'
 } >"$work/OtherPlans.swift"
+# Exercise the exact review calculations against the disposable store.
+python3 -IS - "$work/OtherPlans.swift" "$suite/Counts.in" <<'PY'
+import sys
+from pathlib import Path
+src=Path('Sources/Cra/UI/Onboarding/ImportFlow.swift').read_text()
+def section(a,b):
+    i=src.index(a)
+    return src[i:src.index(b,i)]
+parts = [section('    func preferenceOutcomes(', '    func preferenceCounts('),
+         section('    var proposedNames:', '    func reconcileExtensions()'),
+         section('    var reviewedPlan:', '    func exportOverflow('),
+         section('    func historyParts(for', '    func chooseHistoryPart('),
+         section('    var selectedHistory:', '    var historySelected:'),
+         section('    var passwordCount:', '    func destinationsChanged()'),
+         section('    var previewCounts:', '    var reviewReceipt:')]
+with Path(sys.argv[1]).open('a') as f:
+    f.write(Path(sys.argv[2]).read_text().replace('    // MODEL','\n'.join(parts)))
+PY
 python3 -IS - "$work" <<'END'
 import sqlite3,sys
 from pathlib import Path
@@ -38,12 +70,12 @@ for profile in ("Default","Other"):
             ("https://example.test/"+profile+"/hidden","Hidden",5,3,13420000000900000,1)])
 END
 TEST_DIR="$work"
-sed -n '/^xcrun swiftc /,/^  Tests\/Support\/ManualScheduler/p' scripts/test-store.sh | sed 's@Tests/StoreTests.swift@Sources/Cra/Services/PiDocumentArchive.swift Sources/Cra/UI/Notes/PiNoteStore.swift Sources/Cra/Services/PiSelectiveSync.swift Sources/Cra/UI/Onboarding/PiImportInventory.swift "$work/SelectionBridge.swift" "$work/OtherPlans.swift" "$suite/Inventory.swift" "$suite/Publish.swift"@' >"$work/compile.sh"
+sed -n '/^xcrun swiftc /,/^  Tests\/Support\/ManualScheduler/p' scripts/test-store.sh | sed 's@Tests/StoreTests.swift@Sources/Cra/Services/PiDocumentArchive.swift Sources/Cra/UI/Notes/PiNoteStore.swift Sources/Cra/Services/PiSelectiveSync.swift Sources/Cra/UI/Onboarding/PiImportInventory.swift Sources/Cra/UI/Onboarding/PiBrowserCounts.swift Sources/Cra/Services/{PiDocumentReader,PiImportCounts}.swift "$work/SelectionBridge.swift" "$work/OtherPlans.swift" "$suite/Inventory.swift" "$suite/Publish.swift"@' >"$work/compile.sh"
 source "$work/compile.sh"
 NSUnbufferedIO=YES "$work/store-tests" "$work"
 cat Sources/Cra/UI/Recovery/PiDocumentRecovery.swift "$suite/Restore.in" >"$work/Restore.swift"
 xcrun swiftc -swift-version 5 -parse-as-library "${CRACORE[@]}" \
-   Sources/Cra/UI/Notes/PiNoteStore.swift Sources/Cra/Services/{PiDocumentArchive,PiDocumentReader,BoostStore,PiDocumentTransaction}.swift \
+   Sources/Cra/UI/Notes/PiNoteStore.swift Sources/Cra/Services/{PiDocumentArchive,PiImportCounts,PiDocumentReader,BoostStore,PiDocumentTransaction}.swift \
    Tests/Support/PiUnusedSpaces.swift Tests/PiDocumentRecoveryBridge.swift "$work/Restore.swift" -o "$work/check"
 mkdir "$work/clean" "$work/fresh" "$work/damaged"
 snapshot_report(){
