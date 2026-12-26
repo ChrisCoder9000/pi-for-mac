@@ -105,6 +105,7 @@ enum MCPTransportTests {
         bridgeWithoutStderr()
         try doctorPreflightChecks()
         try MainActor.assumeIsolated {
+            channelSlowReaderTests()
             try channelTimeoutResilienceTests()
             try channelTimeoutCancelRaceTests()
             try channelOverloadAndCancelExemptionTests()
@@ -400,6 +401,28 @@ enum MCPTransportTests {
 
     private static func jsonOK(id: Any, value: Any) -> Data {
         try! JSONSerialization.data(withJSONObject: MCPProtocol.result(id: id, value: value), options: [.sortedKeys])
+    }
+
+    @MainActor
+    static func channelSlowReaderTests() {
+        for stall in [false, true] {
+            let harness = SocketHarness()
+            var disconnected = 0, dispatched = 0
+            let size = MCPProtocol.messageLimit
+            let channel = MCPClientChannel(fd: harness.serverFD, writeBudget: size + 1,
+                                           stallTimeout: stall ? 0.05 : 30) { channel, _, _ in
+                dispatched += 1
+                channel.completeRequest(Data(repeating: 65, count: size))
+                precondition(channel.queuedBytes <= size + 1)
+            } onDisconnected: { disconnected += 1 }
+            channel.start()
+            harness.sendRaw(stall ? "{}" : "{}\n{}\n{}")
+            harness.closeWrite()
+            // Do not drain the client. Exercise overflow and a stalled final frame after EOF.
+            for _ in 0..<500 where disconnected == 0 { CFRunLoopRunInMode(.defaultMode, 0.001, true) }
+            precondition(disconnected == 1 && channel.queuedBytes == 0 && channel.inFlight == 0)
+            precondition(dispatched == (stall ? 1 : 2))
+        }
     }
 
     @MainActor
