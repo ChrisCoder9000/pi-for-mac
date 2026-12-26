@@ -7,16 +7,23 @@ import AppKit
 @MainActor
 enum PageFileDrop {
     static func drop(_ path: String, on container: NSView) {
+        simulate(on: container) { board in
+            board.writeObjects([URL(fileURLWithPath: path) as NSURL])
+        }
+    }
+
+    /// Keep a private board for each simulated drop. The renderer can still be
+    /// deciding whether to accept the first one when another window receives a drop.
+    static func simulate(on container: NSView, write: (NSPasteboard) -> Bool) {
         guard let page = EmbeddedPages.webContentsView(in: container), let window = page.window else {
             CraLog.note("dropFile: no page view"); return
         }
-        let pb = NSPasteboard(name: .init("dk.kildahl.cra.test-drop-file"))
-        pb.clearContents()
-        pb.writeObjects([URL(fileURLWithPath: path) as NSURL])
+        let pb = NSPasteboard.withUniqueName()
+        guard write(pb) else { pb.releaseGlobally(); return }
         let centre = page.convert(NSPoint(x: page.bounds.midX, y: page.bounds.midY), to: nil)
         let info = Info(pasteboard: pb, location: centre, window: window)
         let entered = page.draggingEntered(info)
-        let updated = page.draggingUpdated(info)
+        _ = page.draggingUpdated(info)
         // The renderer answers the drag over in its own time: let it decide before the drop, as a hand would.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
             let again = page.draggingUpdated(info)
@@ -36,7 +43,7 @@ enum PageFileDrop {
         let draggingDestinationWindow: NSWindow?
         let draggingSourceOperationMask: NSDragOperation
         let items: [NSDraggingItem]
-        init(pasteboard: NSPasteboard, location: NSPoint, window: NSWindow, mask: NSDragOperation = [.copy, .link, .generic],
+        @MainActor init(pasteboard: NSPasteboard, location: NSPoint, window: NSWindow, mask: NSDragOperation = [.copy, .link, .generic],
              items: [NSDraggingItem] = []) {
             draggingPasteboard = pasteboard
             draggingLocation = location

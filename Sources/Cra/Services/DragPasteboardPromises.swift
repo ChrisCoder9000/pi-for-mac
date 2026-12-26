@@ -8,12 +8,19 @@ import AppKit
 /// (crash-quit-file-promise). AppKit's observer runs before any Cra could add, so Cra drops them as it decides to
 /// quit. No drag is under way then, and nothing reads a finished drag's pasteboard.
 enum DragPasteboardPromises {
+    /// Isolated scenarios must never clear another app's drag when their test browser quits.
+    private static let board: NSPasteboard = {
+        let env = ProcessInfo.processInfo.environment
+        if env["CRA_COMMAND_FILE"] != nil || env["CRA_TEST_PASTEBOARD"] != nil { return .withUniqueName() }
+        return NSPasteboard(name: .drag)
+    }()
+
     /// Written by every NSFilePromiseProvider.
     static let promiseID = NSPasteboard.PasteboardType("com.apple.pasteboard.NSFilePromiseID")
 
     /// Empties the drag pasteboard when it holds a file promise; true when it did.
     @discardableResult
-    static func dropBeforeQuit(_ pasteboard: NSPasteboard = NSPasteboard(name: .drag)) -> Bool {
+    static func dropBeforeQuit(_ pasteboard: NSPasteboard = board) -> Bool {
         guard pasteboard.types?.contains(promiseID) == true else { return false }
         pasteboard.clearContents()
         CraLog.note("quit: dropped a file promise left on the drag pasteboard")
@@ -22,7 +29,7 @@ enum DragPasteboardPromises {
 
     /// For the staleFilePromise hook: the promise a finished drag leaves, its delegate already gone. True when the
     /// delegate is gone, as it is in the crash reports.
-    static func leaveStalePromise(_ pasteboard: NSPasteboard = NSPasteboard(name: .drag)) -> Bool {
+    static func leaveStalePromise(_ pasteboard: NSPasteboard = board) -> Bool {
         let provider = { () -> NSFilePromiseProvider in
             let delegate = Delegate()
             return NSFilePromiseProvider(fileType: "public.png", delegate: delegate)
