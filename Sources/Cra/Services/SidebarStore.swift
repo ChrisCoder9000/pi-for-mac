@@ -513,16 +513,7 @@ extension SidebarStore {
         if !history.isEmpty {
             for (url, live) in history {
                 if var existing = baseHistory[url] {
-                    existing.visitCount += live.visitCount
-                    let typed = (existing.typedCount ?? 0) + (live.typedCount ?? 0)
-                    if typed > 0 { existing.typedCount = typed }
-                    if live.lastVisit > existing.lastVisit { existing.lastVisit = live.lastVisit }
-                    if !live.title.isEmpty { existing.title = live.title }
-                    if let liveProfiles = live.profiles {
-                        var mergedProfiles = existing.profiles ?? []
-                        for p in liveProfiles where !mergedProfiles.contains(p) { mergedProfiles.append(p) }
-                        existing.profiles = mergedProfiles
-                    }
+                    existing.mergeLiveVisits(live)
                     baseHistory[url] = existing
                 } else {
                     baseHistory[url] = live
@@ -5095,10 +5086,11 @@ extension SidebarStore {
     /// A page loaded in `profile` (nil = Default): the command bar suggests it in that profile's spaces (#609).
     func recordVisit(url: String, title: String, profile: UUID?) {
         guard url.hasPrefix("http") else { return }
-        var e = history[url] ?? HistoryEntry(url: url, title: title, lastVisit: clock.now, visitCount: 0)
-        e.visited(in: profile)
-        e.visitCount += 1
-        e.lastVisit = clock.now
+        let now = clock.now
+        var e = history[url] ?? HistoryEntry(url: url, title: title, lastVisit: now, visitCount: 0)
+        e.recordProfileVisit(in: profile, title: title, at: now)
+        if e.visitCount < Int.max { e.visitCount += 1 }
+        e.lastVisit = now
         if !title.isEmpty { e.title = title }
         history[url] = e
         trimHistory()
@@ -5141,9 +5133,14 @@ extension SidebarStore {
     }
 
     /// The page set a title history takes (HistoryTitle): its visit's entry gets it, if it has one.
-    func retitleVisit(url: String, title: String) {
-        guard let e = HistoryTitle.retitled(history[url], title: title) else { return }
-        history[url] = e
+    func retitleVisit(url: String, title: String, profile: UUID? = nil) {
+        // A delayed callback from an owner whose history was cleared must not
+        // recreate its visit or rename another owner's page at the same URL.
+        guard var entry = history[url], let visit = entry.suggestion(on: profile),
+              let updated = HistoryTitle.retitled(visit, title: title) else { return }
+        entry.recordProfileVisit(in: profile, title: updated.title, at: visit.lastVisit, count: 0)
+        if visit.lastVisit.timeIntervalSince1970 >= entry.lastVisit.timeIntervalSince1970 { entry.title = updated.title }
+        history[url] = entry
         scheduleHistorySave()
     }
 
@@ -5189,8 +5186,10 @@ extension SidebarStore {
     func recordTyped(url: String, profile: UUID?) {
         guard url.hasPrefix("http"), !window().isIncognito else { return }
         let key = TypedCompletion.key(url)
-        var e = history[key] ?? HistoryEntry(url: key, title: "", lastVisit: clock.now, visitCount: 0)
-        e.visited(in: profile)
+        let now = clock.now
+        var e = history[key] ?? HistoryEntry(url: key, title: "", lastVisit: now, visitCount: 0)
+        e.recordProfileVisit(in: profile, title: "", at: now, count: 0)
+        e.lastVisit = now
         let n = e.typedCount(in: profile)
         e.setTypedCount(n == Int.max ? n : n + 1, in: profile)
         history[key] = e
@@ -5232,6 +5231,28 @@ extension SidebarStore {
         ranking = merged
         scheduleRankingSave()
         return added
+    }
+
+    /// Chrome's profile dialog has no authority over a different profile's history.
+    /// Resolve ownership after loading the saved archive, including Little Window entries.
+    func clearHistory(_ range: BrowsingDataClear.Range, profile: UUID?) {
+        waitForSecondaryLoad()
+        if profiles.isEmpty && profile == nil { clearHistory(range); return }
+        PiLearningImport.discard()
+        let owned = Set(archive.lazy.filter {
+            CommandBarProfileScope.suggests($0, spaceProfile: { self.profileID(space: $0) }, on: profile)
+        }.map(\.id))
+        (history, ranking) = BrowsingDataClear.clearing(range, profile: profile, history: history, ranking: ranking) { id in
+            owned.contains(id) || (item(id) != nil && profileID(item: id) == profile)
+        }
+        archive = archive.filter { !owned.contains($0.id) || !range.contains($0.archivedAt) }
+        archiveChanged = false
+        historyFile.saveNow(Array(history.values))
+        rankingFile.saveNow(ranking)
+        archiveFile.saveNow(archive)
+        archiveGrowth = ArchiveGrowth(added: 0)
+        touch()
+        CraLog.note("history cleared (one profile)")
     }
 
     /// Chrome's Delete browsing data deleted history: the command bar forgets it too, and the

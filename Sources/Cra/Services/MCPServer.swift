@@ -3,6 +3,29 @@ import CraEngine
 import Darwin
 import Observation
 
+/// Project shared pages before query matching, date filtering, sorting or limiting.
+/// A title or a recent visit from a denied profile must not influence any of those.
+private enum AgentHistoryScope {
+    static func visible(_ entry: HistoryEntry, to access: MCPProfileAccess) -> HistoryEntry? {
+        guard let allowed = access.allowed else { return entry }
+        guard let owners = entry.profiles, !owners.isEmpty else { return nil }
+
+        // A mixed-owner legacy aggregate cannot safely be split. Real attributed
+        // visits contribute only their own counts and the latest permitted title.
+        var latest: HistoryEntry?
+        var count = 0
+        for key in owners where allowed.contains(key) {
+            let profile = UUID(uuidString: key)
+            guard MCPProfileAccess.key(profile) == key,
+                  let visit = entry.attributedSuggestion(on: profile) else { continue }
+            if latest.map({ visit.lastVisit > $0.lastVisit }) ?? true { latest = visit }
+            count += min(Int.max - count, max(0, visit.visitCount))
+        }
+        guard let latest else { return nil }
+        return HistoryEntry(url: entry.url, title: latest.title, lastVisit: latest.lastVisit, visitCount: count)
+    }
+}
+
 struct AgentTabEntry {
     let owner: UUID
     let browser: CraBrowser
@@ -2531,7 +2554,9 @@ extension MCPServer {
         guard let app else { return }
         let days = arguments["days"] as? Int ?? 7
         // Only pages visited in profiles open to agents (Discussion #1183).
-        let found = MCPHistory.search(app.store.history.values.filter { profileAccess.allowsVisit(in: $0.profiles) }, query: arguments["query"] as? String,
+        let access = profileAccess
+        let visible = app.store.history.values.compactMap { AgentHistoryScope.visible($0, to: access) }
+        let found = MCPHistory.search(visible, query: arguments["query"] as? String,
                                       since: Date().addingTimeInterval(-Double(days) * 86400), limit: arguments["limit"] as? Int ?? 50)
         let formatter = ISO8601DateFormatter()
         let rows: [[String: Any]] = found.map { ["title": String($0.title.prefix(300)), "url": String($0.url.prefix(2000)),

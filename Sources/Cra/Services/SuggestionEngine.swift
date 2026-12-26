@@ -549,7 +549,7 @@ final class SuggestionEngine {
             work.archive = (stamps.archive, archive, archive.map { ($0.item.displayTitle, $0.item.tab!.url) })
         }
         if historySlice?.stamp != stamps.history {
-            let history = store.history.values.filter { CommandBarProfileScope.suggests($0, on: profile) }
+            let history = store.history.values.compactMap { $0.suggestion(on: profile) }
             work.history = (stamps.history, history, history.map { ($0.title, $0.url) })
         }
         return work

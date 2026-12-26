@@ -85,3 +85,123 @@ public extension CommandBarProfileScope {
         }
     }
 }
+
+extension HistoryEntry {
+    struct ProfileVisit: Codable, Equatable {
+        var title: String
+        var count: Int
+        /// A numeric timestamp survives both the ISO-date history file and import undo receipts.
+        var time: TimeInterval
+    }
+
+    /// Legacy files and imported counts may already be at the integer limit.
+    private static func addingCounts(_ first: Int, _ second: Int) -> Int {
+        let a = max(first, 0), b = max(second, 0)
+        return a + min(Int.max - a, b)
+    }
+
+    private var aggregateVisit: ProfileVisit {
+        ProfileVisit(title: title, count: visitCount, time: lastVisit.timeIntervalSince1970)
+    }
+
+    /// The caller still maintains the aggregate for older versions and global history trimming.
+    /// Split the original row before a second profile changes its title or last visit.
+    public mutating func recordProfileVisit(in profile: UUID?, title: String, at date: Date,
+                                            count: Int = 1, importing: Bool = false) {
+        let key = CommandBarProfileScope.key(profile)
+        let old = profiles ?? []
+        visited(in: profile)
+        guard profileVisits != nil || (profiles?.count ?? 0) > 1 else { return }
+        var visits = profileVisits ?? [:]
+        // An older shared aggregate cannot identify which owner contributed its title.
+        if profileVisits == nil, old.count == 1 { visits[old[0]] = aggregateVisit }
+        let time = date.timeIntervalSince1970
+        var current = visits[key] ?? ProfileVisit(title: "", count: 0, time: time)
+        if !title.isEmpty && (current.title.isEmpty || (!importing && time >= current.time)) { current.title = title }
+        current.count = importing ? max(current.count, count) : Self.addingCounts(current.count, count)
+        current.time = max(current.time, time)
+        visits[key] = current
+        profileVisits = visits
+    }
+
+    public func suggestion(on profile: UUID?) -> HistoryEntry? {
+        guard CommandBarProfileScope.suggests(self, on: profile) else { return nil }
+        var row = self
+        guard let visit = profileVisits?[CommandBarProfileScope.key(profile)] else {
+            // A legacy shared row proves the URL belonged to this profile, but
+            // the aggregate title could be the other owner's latest edit.
+            if (profiles?.count ?? 0) > 1 || profileVisits != nil {
+                row.title = ""
+                row.visitCount = 0
+            }
+            return row
+        }
+        row.title = visit.title
+        row.visitCount = visit.count
+        row.lastVisit = Date(timeIntervalSince1970: visit.time)
+        return row
+    }
+
+    /// For a caller allowed to see only one profile. Never expose the aggregate title
+    /// of an older shared row, sibling identifiers or other profiles' typed counts.
+    public func attributedSuggestion(on profile: UUID?) -> HistoryEntry? {
+        let key = CommandBarProfileScope.key(profile)
+        guard let owners = profiles, owners.contains(key),
+              (owners.count == 1 && profileVisits == nil) || profileVisits?[key] != nil,
+              var row = suggestion(on: profile) else { return nil }
+        row.profiles = [key]
+        if let counts = typedCountsByProfile { row.typedCount = counts[key] }
+        else if owners.count > 1 { row.typedCount = nil }
+        row.typedCountsByProfile = nil
+        row.profileVisits = nil
+        return row
+    }
+
+    func removingVisits(in profile: UUID?) -> HistoryEntry? {
+        let key = CommandBarProfileScope.key(profile)
+        guard let owners = profiles else { return nil }
+        guard owners.contains(key) else { return self }
+        let remaining = owners.filter { $0 != key }
+        guard !remaining.isEmpty else { return nil }
+        var row = self
+        if row.typedCountsByProfile != nil { row.setTypedCount(0, in: profile) }
+        row.profiles = remaining
+        row.profileVisits?[key] = nil
+        if let latest = row.profileVisits?.values.max(by: { $0.time < $1.time }) {
+            row.title = latest.title
+            row.lastVisit = Date(timeIntervalSince1970: latest.time)
+            row.visitCount = row.profileVisits?.values.reduce(0) { Self.addingCounts($0, $1.count) } ?? latest.count
+        } else {
+            // Keep surviving URLs without assigning an unowned old title to them.
+            row.profileVisits = [:]
+            row.title = ""
+            row.visitCount = 0
+        }
+        if remaining.count == 1 && row.profileVisits?[remaining[0]] != nil { row.profileVisits = nil }
+        return row
+    }
+
+    /// Navigation may start while history.json is still loading. Preserve each side's
+    /// profile ownership when merging that live row with its persisted predecessor.
+    public mutating func mergeLiveVisits(_ live: HistoryEntry) {
+        if let owners = live.profiles {
+            // The first live owner might be the only saved owner. Start recording
+            // before a second owner arrives so the first live edit survives too.
+            if owners.count > 1 && profileVisits == nil {
+                if let saved = profiles, saved.count == 1 { profileVisits = [saved[0]: aggregateVisit] }
+                else { profileVisits = [:] }
+            }
+            for owner in owners {
+                let profile = UUID(uuidString: owner)
+                guard CommandBarProfileScope.key(profile) == owner else { continue }
+                let visit = live.profileVisits?[owner] ?? live.aggregateVisit
+                let typed = live.typedCount(in: profile)
+                recordProfileVisit(in: profile, title: visit.title, at: Date(timeIntervalSince1970: visit.time), count: visit.count)
+                if typed > 0 { setTypedCount(Self.addingCounts(typedCount(in: profile), typed), in: profile) }
+            }
+        }
+        visitCount = Self.addingCounts(visitCount, live.visitCount)
+        if live.lastVisit > lastVisit { lastVisit = live.lastVisit }
+        if !live.title.isEmpty { title = live.title }
+    }
+}

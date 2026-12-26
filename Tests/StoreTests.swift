@@ -3817,6 +3817,19 @@ enum StoreTests {
         expect(store.history["https://linear.app/cra/issue/CRA-13/other"] == nil, "an address the page moved to is no visit")
         store.retitleVisit(url: url, title: "")
         expect(store.history[url]?.title == "CRA-12 Command bar jumps", "an empty title leaves it")
+
+        let work = store.createProfile(name: "Work")
+        clock.advance(by: 1)
+        store.recordVisit(url: url, title: "Initial work title", profile: work.id)
+        store.retitleVisit(url: url, title: "Updated work title", profile: work.id)
+        expect(store.history[url]?.suggestion(on: work.id)?.title == "Updated work title", "a late title updates its own visit")
+        store.retitleVisit(url: url, title: "Updated home title", profile: nil)
+        expect(store.history[url]?.suggestion(on: nil)?.title == "Updated home title", "even an earlier owner's title updates")
+        expect(store.history[url]?.suggestion(on: work.id)?.title == "Updated work title", "Home leaves Work's title unchanged")
+        store.clearHistory(.allTime, profile: work.id)
+        store.retitleVisit(url: url, title: "Late callback after deletion", profile: work.id)
+        expect(store.history[url]?.title == "Updated home title" && store.history[url]?.profiles == ["default"],
+               "an erased owner cannot retitle the surviving row or restore its own visit")
     }
 
     // promise: #609

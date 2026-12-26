@@ -1496,6 +1496,8 @@ public struct HistoryEntry: Codable, Equatable {
     public var typedCount: Int? = nil
     /// Per-profile counts for shared URLs. Older rows still use their aggregate until attributed.
     public var typedCountsByProfile: [String: Int]? = nil
+    /// Only shared URLs need separate titles, counts and dates. Older files have one aggregate.
+    var profileVisits: [String: ProfileVisit]? = nil
 
     public init(url: String, title: String, lastVisit: Date, visitCount: Int) {
         self.url = url

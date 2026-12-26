@@ -83,7 +83,7 @@ public enum ImportedTypedHistory {
             guard let r = imported[key] else { continue }
             let before = history[key]
             var e = before ?? HistoryEntry(url: key, title: r.title, lastVisit: r.lastVisit, visitCount: 0)
-            e.visited(in: profile)
+            e.recordProfileVisit(in: profile, title: r.title, at: r.lastVisit, count: r.visitCount, importing: true)
             let count = max(e.typedCount(in: profile), r.typedCount)
             if (e.profiles?.count ?? 0) > 1 || e.typedCountsByProfile != nil {
                 e.setTypedCount(count, in: profile)

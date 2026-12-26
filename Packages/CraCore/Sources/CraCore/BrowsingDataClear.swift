@@ -126,6 +126,25 @@ public enum BrowsingDataClear {
         return (kept, r)
     }
 
+    /// Chromium clears a single profile. A URL may still belong to another profile with
+    /// its own last visit. Keep shared query picks while that URL is still in history.
+    public static func clearing(_ range: Range, profile: UUID?, history: [String: HistoryEntry],
+                                ranking: RankingData, ownsTab: (UUID) -> Bool)
+        -> (history: [String: HistoryEntry], ranking: RankingData) {
+        var kept = history
+        for (url, entry) in history {
+            guard let visit = entry.suggestion(on: profile), range.contains(visit.lastVisit) else { continue }
+            kept[url] = entry.removingVisits(in: profile)
+        }
+        var r = ranking
+        r.queriesToSelected = r.queriesToSelected.filter { history[$0.value] == nil || kept[$0.value] != nil }
+        for (id, times) in ranking.recentlySwitchedToTabs where ownsTab(id) {
+            let left = times.filter { !range.contains($0) }
+            r.recentlySwitchedToTabs[id] = left.isEmpty ? nil : left
+        }
+        return (kept, r)
+    }
+
     /// The archive without the tabs closed inside `range`. The command bar lists archived tabs
     /// ("Archived 7 days ago"), so they go with the history, as Chrome's recently closed tabs do.
     /// Reported on X, 2 Nov 2026: results from 7 or 8 days ago stayed after the history was cleared.

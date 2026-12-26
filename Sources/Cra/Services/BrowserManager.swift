@@ -1695,8 +1695,12 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
         browser.sendDevToolsMethod("Runtime.evaluate", params: json, completion: Self.replyOnMain { [weak self, weak browser] result, _ in
             guard let self, let browser, let message = Self.stringResult(result) else { return }
             // In a container's tab (Settings ▸ Containers ▸ Clear Data…, #1535) it deletes the container's own history only.
-            if let range = BrowsingDataClear.historyRange(messageJSON: message, now: self.clock.now),
-               TabContainerRule.clearsCommandBarHistory(inContainer: self.store.container(ofItem: id)) { self.store.clearHistory(range) }
+            if !browser.isIncognito, self.tabID(of: browser) == id,
+               browser.profilePath == self.store.profilePath(item: id),
+               let range = BrowsingDataClear.historyRange(messageJSON: message, now: self.clock.now),
+               TabContainerRule.clearsCommandBarHistory(inContainer: self.store.container(ofItem: id)) {
+                self.store.clearHistory(range, profile: self.store.profileID(item: id))
+            }
             // And from the same folder's WebKit store, where the sites that open in Safari's engine keep theirs (#1753).
             if !browser.isIncognito, let clear = BrowsingDataClear.webKitClear(messageJSON: message, now: self.clock.now) {
                 WebKitStores.clear(clear, profilePath: browser.profilePath)
@@ -2164,8 +2168,9 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
         // as in Arc.
         store.updateTab(id, title: title, errorPage: runtimes[id]?.errorPageTitle.namesTab == false)
         // A title set while the page loads or just after (Linear's issue, put in by its script) goes in its visit.
-        if !browser.isIncognito, let rt = runtimes[id], rt.historyTitle.takes(at: clock.now) {
-            store.retitleVisit(url: rt.historyTitle.visit ?? browser.currentURL, title: title)
+        if !browser.isIncognito, browser.profilePath == store.profilePath(item: id),
+           let rt = runtimes[id], rt.historyTitle.takes(at: clock.now) {
+            store.retitleVisit(url: rt.historyTitle.visit ?? browser.currentURL, title: title, profile: store.profileID(item: id))
         }
         delegate?.browserManagerDidUpdate(id)
     }

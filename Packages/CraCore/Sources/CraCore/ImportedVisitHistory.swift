@@ -53,7 +53,7 @@ public enum ImportedVisitHistory {
             guard let r = imported[key] else { continue }
             let before = history[key]
             var e = before ?? HistoryEntry(url: key, title: r.title, lastVisit: r.lastVisit, visitCount: 0)
-            e.visited(in: profile)
+            e.recordProfileVisit(in: profile, title: r.title, at: r.lastVisit, count: r.visitCount, importing: true)
             e.visitCount = max(e.visitCount, r.visitCount)
             e.lastVisit = max(e.lastVisit, r.lastVisit)
             if e.title.isEmpty { e.title = r.title }

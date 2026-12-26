@@ -50,18 +50,7 @@ public enum SuggestionDeletion {
     public static func deleting(_ url: String, profile: UUID?, history: [String: HistoryEntry],
                                 ranking: RankingData) -> (history: [String: HistoryEntry], ranking: RankingData) {
         var h = history
-        if var e = h[url], let profiles = e.profiles {
-            let left = profiles.filter { $0 != CommandBarProfileScope.key(profile) }
-            if left.isEmpty {
-                h[url] = nil
-            } else {
-                if e.typedCountsByProfile != nil { e.setTypedCount(0, in: profile) }
-                e.profiles = left
-                h[url] = e
-            }
-        } else {
-            h[url] = nil
-        }
+        h[url] = h[url]?.removingVisits(in: profile)
         var r = ranking
         r.queriesToSelected = r.queriesToSelected.filter { $0.value != url }
         return (h, r)

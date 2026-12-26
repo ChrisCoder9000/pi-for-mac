@@ -1,0 +1,96 @@
+
+private struct Session {
+    struct App {
+        struct Store { let history: [String: HistoryEntry] }
+        let store: Store
+    }
+
+    var profileAccess: MCPProfileAccess
+    var app: App?
+
+    init(_ rows: [HistoryEntry], allowed: Set<String>?) {
+        profileAccess = MCPProfileAccess(allowed: allowed)
+        app = App(store: .init(history: Dictionary(uniqueKeysWithValues: rows.map { ($0.url, $0) })))
+    }
+
+    func find(_ query: String = "", days: Int = 7, limit: Int = 50) -> [[String: Any]] {
+        var reply: [String: Any]?
+        historySearch(["query": query, "days": days, "limit": limit]) { reply = $0 }
+        guard let content = reply?["content"] as? [[String: Any]], let text = content.first?["text"] as? String,
+              let payload = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any],
+              let rows = payload["entries"] as? [[String: Any]], payload["count"] as? Int == rows.count,
+              payload["contentTrust"] as? String == "untrusted" else { print("FAIL malformed response"); exit(1) }
+        return rows
+    }
+}
+
+private func require(_ value: @autoclosure () -> Bool, _ why: String) {
+    if !value() { print("FAIL", why); exit(1) }
+}
+
+@main struct Checks {
+    static func main() throws {
+        let home = MCPProfileAccess.key(nil)
+        let work = UUID(), guest = UUID()
+        let now = Date(timeIntervalSince1970: Date().timeIntervalSince1970.rounded(.down))
+        let homeDate = now.addingTimeInterval(-3 * 86400)
+        let workDate = now.addingTimeInterval(-2 * 86400)
+        func page(_ path: String, _ title: String, at date: Date, count: Int, profile: UUID?) -> HistoryEntry {
+            var entry = HistoryEntry(url: "https://fixture.example/" + path, title: title, lastVisit: date, visitCount: count)
+            entry.visited(in: profile)
+            return entry
+        }
+        let single = page("single", "Single allowed", at: now.addingTimeInterval(-2000), count: 6, profile: nil)
+        let denied = page("private", "Confidential", at: now, count: 5, profile: guest)
+        var shared = page("shared", "Home title", at: homeDate, count: 7, profile: nil)
+        shared.recordProfileVisit(in: work, title: "Work title", at: workDate, count: 4)
+        shared.recordProfileVisit(in: guest, title: "Secret title", at: now, count: 10)
+        shared.title = "Secret title"
+        shared.visitCount = 21
+        shared.lastVisit = now
+        let stored = try JSONDecoder().decode(HistoryEntry.self, from: JSONEncoder().encode(shared))
+        var local = Session([single, denied, stored], allowed: [home])
+        let results = local.find()
+        require(results.count == 2, "one permitted owner")
+        require(results.first?["title"] as? String == "Single allowed", "ordering by permitted timestamp")
+        let visible = results[1]
+        require(visible["title"] as? String == "Home title" && visible["visits"] as? Int == 7, "only Home metadata")
+        require(visible["lastVisit"] as? String == ISO8601DateFormatter().string(from: homeDate), "only Home date")
+        require(local.find("secret").isEmpty && local.find("work").isEmpty, "no match on hidden titles")
+        require(local.find("shared", days: 1).isEmpty && local.find("home title").count == 1, "date and word filters")
+        require(local.find(limit: 1).first?["title"] as? String == "Single allowed", "limit after projection")
+        print("PASS single owner and shared URL after reload. Title, count, date, filtering, order and limit honor scope.")
+
+        local.profileAccess = .init(allowed: [home, work.uuidString])
+        let combined = local.find("shared")
+        require(combined.count == 1 && combined[0]["title"] as? String == "Work title", "latest authorized title")
+        require(combined[0]["visits"] as? Int == 11, "sum only allowed visits")
+        require(local.find("secret").isEmpty, "guest title never matched")
+        local.profileAccess = .init(allowed: [work.uuidString])
+        require(local.find().count == 1 && local.find()[0]["visits"] as? Int == 4, "revocation takes effect immediately")
+        local.profileAccess = .init(allowed: [])
+        require(local.find().isEmpty, "no checked profiles")
+        local.profileAccess = .init()
+        require(local.find("secret").count == 1 && local.find("secret")[0]["visits"] as? Int == 21, "unrestricted history unchanged")
+        print("PASS two allowed profiles, denied third owner, live grant and revocation, empty and unrestricted scope.")
+
+        var legacy = HistoryEntry(url: "https://fixture.example/legacy", title: "Legacy private", lastVisit: now, visitCount: 20)
+        require(Session([legacy], allowed: [home]).find().isEmpty, "unknown owners denied")
+        legacy.profiles = [home, work.uuidString]
+        require(Session([legacy], allowed: [home]).find().isEmpty, "legacy shared aggregate denied")
+        legacy.recordProfileVisit(in: work, title: "Known work", at: now)
+        require(Session([legacy], allowed: [home]).find().isEmpty, "unattributed Home metadata not fabricated")
+        require(Session([legacy], allowed: [work.uuidString]).find().first?["title"] as? String == "Known work", "newly attributed title")
+        let cleaned = SuggestionDeletion.deleting(legacy.url, profile: work, history: [legacy.url: legacy], ranking: RankingData())
+        if let survivor = cleaned.history[legacy.url] {
+            require(Session([survivor], allowed: [home]).find().isEmpty, "legacy survivor withheld")
+        }
+        print("PASS legacy owners missing, shared aggregate, later scoped visit and unresolved singleton after deletion.")
+
+        var large = page("counts", "Large", at: homeDate, count: Int.max, profile: nil)
+        large.recordProfileVisit(in: work, title: "Work", at: workDate, count: 3)
+        require(Session([large], allowed: [home, work.uuidString]).find().first?["visits"] as? Int == Int.max,
+                "limited counts saturate")
+        print("PASS extreme imported counts saturate without overflow.")
+    }
+}
