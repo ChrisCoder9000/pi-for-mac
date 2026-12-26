@@ -27,6 +27,18 @@ public final class ItemTable {
 
     public init() {}
 
+    /// Populate an empty table before publishing the store. Keep the last copy of a repeated ID.
+    public func loadInitialItems(_ items: [SidebarItem]) {
+        precondition(storage.isEmpty && signals.isEmpty)
+        storage.reserveCapacity(items.count)
+        for item in items { storage[item.id] = item }
+        tabs = storage.values.lazy.filter(\.isTab).count
+        if !storage.isEmpty {
+            version &+= 1
+            changeCount &+= 1
+        }
+    }
+
     public subscript(id: UUID) -> SidebarItem? {
         get {
             observe(id)
@@ -67,7 +79,7 @@ public final class ItemTable {
 
     /// What reads `id` is out of date.
     public func notify(_ id: UUID) {
-        signal(id).version &+= 1
+        signals[id]?.version &+= 1
         version &+= 1
         changeCount &+= 1
     }

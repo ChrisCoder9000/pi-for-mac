@@ -290,7 +290,7 @@ final class SidebarStore {
     /// The tabs whose Back lists stay on disk at launch: the latest closed (PageHistory.kept), and every tab this launch
     /// began with, since auto-archive can close more at launch than those.
     var pageHistoriesKept: Set<UUID> {
-        PageHistory.kept(sidebarTabs: Set(allTabs().map(\.id)), launchTabs: tabsAtLaunch, archive: archive.map(\.id))
+        PageHistory.kept(sidebarTabs: Set(items.values.lazy.filter(\.isTab).map(\.id)), launchTabs: tabsAtLaunch, archive: archive.map(\.id))
     }
 }
 
@@ -402,7 +402,7 @@ extension SidebarStore {
         defaultProfileName = doc.defaultProfileName
         profileFavorites = doc.profileFavorites ?? []
         spaceOrder = BlankWindow.spaceOrder(saved: doc.spaceOrder, spaces: doc.spaces)
-        for it in doc.items { items[it.id] = it }
+        items.loadInitialItems(doc.items)
         let loadedPrefs = prefsStore.load(or: { WindowPrefs() })
         prefs = loadedPrefs
         let rawSettings = settingsStore.load(or: {
@@ -599,17 +599,23 @@ extension SidebarStore {
         // which updateTab used to write to disk. Its tabs never showed in a space again, but
         // the command bar offered them in normal windows. They go before the orphan pass below
         // would move them into a space.
-        func drop(_ id: UUID) {
-            for c in items[id]?.children ?? [] { drop(c) }
+        var pending = items.values.compactMap { item -> UUID? in
+            guard let sid = item.container?.spaceID, spaces[sid] == nil,
+                  sid != ContainerKind.sharedFavoritesSpaceID else { return nil }
+            return item.id
+        }
+        // Remove before descending so even a cycle is visited once. Ignore stale links to live tabs.
+        while let id = pending.popLast() {
+            guard let item = items.all[id] else { continue }
             items[id] = nil
+            for child in item.children where items.all[child]?.parentID == id { pending.append(child) }
         }
-        for (id, it) in items.all {
-            guard let sid = it.container?.spaceID, spaces[sid] == nil, sid != ContainerKind.sharedFavoritesSpaceID else { continue }
-            drop(id)
-        }
-        // Drop children references that do not resolve and orphans.
-        for (id, var it) in items.all {
-            it.children = it.children.filter { items[$0] != nil && items[$0]?.parentID == id }
+        // Read the snapshot without subscribing to every item at launch.
+        let snapshot = items.all
+        for (id, var it) in snapshot where !it.children.isEmpty {
+            let children = it.children.filter { snapshot[$0]?.parentID == id }
+            guard children.count != it.children.count else { continue }
+            it.children = children
             items[id] = it
         }
         // A split with no panes, or one, that a sync merge made before the fix: a row with nothing
