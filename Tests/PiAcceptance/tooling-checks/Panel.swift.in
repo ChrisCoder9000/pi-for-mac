@@ -1,9 +1,11 @@
 import Foundation
+import AppKit
 import CraCore
 class NSSavePanel {
     enum Response { case OK }
     var nameFieldStringValue = ""
     var message = ""
+    var accessoryView: NSView?
     func runModal() -> Response { precondition(message.contains("cannot be updated or revoked")); return .OK }
     var url: URL? { CKContainer.home.appendingPathComponent(nameFieldStringValue) }
 }

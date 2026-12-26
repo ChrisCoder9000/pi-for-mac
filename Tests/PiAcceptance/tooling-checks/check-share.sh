@@ -20,7 +20,7 @@ open(sys.argv[1],'wb').write(b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',n(512)+n(512)+by
 PY
 sed '/^import CloudKit$/d' Sources/Cra/Services/PiSharedCloud.swift > "$HOME/Adapter.swift"
 cat "$d/Panel.swift.in" > "$HOME/Panel.swift"
-sed -n '/^    func accept() {/,/^    }$/p; /^    func export(/,/^    }$/p' Sources/Cra/UI/Settings/PiSharedDocuments.swift >> "$HOME/Panel.swift"
+sed -n '/^    func accept() {/,/^    }$/p; /^    @MainActor struct OriginalReview {/,/^    }$/p; /^    func export(/,/^    }$/p' Sources/Cra/UI/Settings/PiSharedDocuments.swift >> "$HOME/Panel.swift"
 echo '}' >> "$HOME/Panel.swift"
 xcrun swiftc -swift-version 5 -parse-as-library "${CRACORE[@]}" \
  Sources/Cra/Services/{PiDocumentArchive,PiSharedDocument}.swift Sources/Cra/UI/Notes/PiNoteStore.swift \

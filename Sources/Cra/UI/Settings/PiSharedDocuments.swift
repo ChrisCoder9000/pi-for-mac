@@ -106,11 +106,14 @@ final class PiSharedDocuments: NSObject, NSWindowDelegate {
         do { try action() } catch { message = error.localizedDescription }
     }
 
-    func confirm(_ headline: String, _ detail: String, _ action: String, review: String? = nil) -> Bool {
+    func confirm(_ headline: String, _ detail: String, _ action: String, review: String? = nil,
+                 original: NSScrollView? = nil) -> Bool {
         let alert = NSAlert()
         alert.messageText = headline
         alert.informativeText = detail
-        if let review {
+        if let original {
+            alert.accessoryView = original
+        } else if let review {
             let scroll = NSTextView.scrollableTextView()
             scroll.frame = NSRect(x: 0, y: 0, width: 410, height: 154)
             guard let text = scroll.documentView as? NSTextView else { return false }
@@ -343,9 +346,56 @@ final class PiSharedDocuments: NSObject, NSWindowDelegate {
         perform { reviewSnapshot(try PiSnapshot.read(link), importing: true) }
     }
 
+    /// Full exports and private revisions cannot omit individual parts. Review
+    /// the exact text and originals before opening a file or cloud connection.
+    @MainActor struct OriginalReview {
+        let view: NSScrollView
+        let warning: String
+
+        init(_ content: PiShareContent, html: Bool) throws {
+            try content.validate()
+            var fields = [content.summary]
+            // HTML embeds the pictures, but omits their filenames and capture titles.
+            let names = content.pictures.keys.sorted()
+            if !html {
+                for card in content.easel?.items ?? [] {
+                    if case .capture(let capture) = card.kind, let title = capture.title { fields.append(title) }
+                }
+            }
+            let reviewed = fields.joined(separator: "\n")
+            let checked = html ? reviewed : ([reviewed] + names).joined(separator: "\n")
+            let excerpt = PiSnapshot(kind: content.kind, title: content.title, text: checked)
+            try excerpt.validate()
+            warning = excerpt.hasSensitiveText ? "Check link parameters, addresses and tokens below. " : ""
+            view = NSTextView.scrollableTextView()
+            view.frame = NSRect(x: 0, y: 0, width: 410, height: 164)
+            guard let text = view.documentView as? NSTextView, let storage = text.textStorage else { throw PiShareIssue.invalid }
+            text.isEditable = false
+            text.isAutomaticLinkDetectionEnabled = false
+            text.textContainerInset = NSSize(width: 6, height: 6)
+            text.setAccessibilityLabel("Review title, text, links and pictures")
+            let font = NSFont.systemFont(ofSize: 13)
+            let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.textColor]
+            storage.setAttributedString(NSAttributedString(string: content.title + "\n\n" + reviewed, attributes: attrs))
+            for (index, name) in names.enumerated() {
+                guard let data = content.pictures[name] else { throw PiShareIssue.invalid }
+                let raster = try PiDocumentArchive.Board.image(data).preview
+                let size = NSSize(width: raster.width, height: raster.height)
+                let scale = min(1, 200 / size.width, 120 / size.height)
+                let preview = NSImage(cgImage: raster, size: NSSize(width: size.width * scale, height: size.height * scale))
+                let label = "Picture \(index + 1)" + (html ? "" : " · " + name)
+                preview.accessibilityDescription = label
+                let attachment = NSTextAttachment()
+                attachment.image = preview
+                storage.append(NSAttributedString(string: "\n\n" + label + "\n", attributes: attrs))
+                storage.append(NSAttributedString(attachment: attachment))
+            }
+        }
+    }
+
     func export(_ content: PiShareContent, html: Bool) {
         perform {
-            try content.validate()
+            let review = try OriginalReview(content, html: html)
             let data: Data
             let ext: String
             if html {
@@ -362,7 +412,10 @@ final class PiSharedDocuments: NSObject, NSWindowDelegate {
             panel.nameFieldStringValue = "Pi " + content.kind + "." + ext
             let disclosure = ext == "md" ? "Picture data is omitted. Markdown references remain." :
                 "Includes \(content.pictures.count) original pictures with their metadata."
-            panel.message = "This snapshot cannot be updated or revoked. Anyone with the file can read it. " + disclosure
+            let layout = ext == "json" ? " Includes drawings, layout and capture dates." : ""
+            panel.message = review.warning + "This snapshot cannot be updated or revoked. Anyone with the file can read it. " +
+                disclosure + layout + " Cancel and choose Review Snapshot to remove content."
+            panel.accessoryView = review.view
             if panel.runModal() == .OK, let url = panel.url {
                 try data.write(to: url, options: .atomic)
                 message = "Snapshot exported."
@@ -408,19 +461,15 @@ final class PiSharedDocuments: NSObject, NSWindowDelegate {
         guard !busy, !dirty, var item = book else { return }
         if send {
             let data = item.current.content
-            let details = (data.easel?.items ?? []).compactMap { item -> String? in
-                if case .capture(let capture) = item.kind { return capture.title }
-                return nil
-            }
-            let text = ([data.summary] + details + data.pictures.keys.sorted()).joined(separator: "\n")
-            let review = PiSnapshot(kind: data.kind, title: data.title, text: text)
-            do { try review.validate() }
+            guard item.pending == item.head else { return }
+            let review: OriginalReview
+            do { review = try OriginalReview(data, html: false) }
             catch { message = error.localizedDescription; return }
-            let warning = review.hasSensitiveText
-                ? "Check link parameters, addresses and tokens below. " : ""
-            guard item.pending == item.head, confirm("Send “\(data.title)” to iCloud?",
-                warning + "This sends all text, links and \(data.pictures.count) images with their names and metadata. Only invited people can read the latest shared copy. Changes cannot recall prior exports.",
-                "Send This Revision", review: review.hasSensitiveText || !data.pictures.isEmpty ? text : nil) else { return }
+            let layout = data.easel == nil ? "" : "Includes drawings, layout and capture dates. "
+            guard confirm("Send “\(data.title)” to iCloud?",
+                review.warning + layout + "This sends all text, links and \(data.pictures.count) images with their names and metadata. " +
+                    "Only invited people can read the latest shared copy. Changes cannot recall prior exports. Cancel to edit first.",
+                "Send This Revision", original: review.view) else { return }
         }
         cloud { [self] service in
             if item.address == nil {

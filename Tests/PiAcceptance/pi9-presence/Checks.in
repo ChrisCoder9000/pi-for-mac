@@ -9,12 +9,25 @@
 
 @MainActor private final class NSSavePanel {
     static var prompts: [String] = []
+    static var reviews: [String] = []
+    var accessoryView: NSView?
     static var accept = false
     var nameFieldStringValue = ""
     var message = ""
     var url: URL? { AppPaths.supportDir.appendingPathComponent("control." + nameFieldStringValue) }
     func runModal() -> NSApplication.ModalResponse {
         Self.prompts.append(nameFieldStringValue + " " + message)
+        if let text = (accessoryView as? NSScrollView)?.documentView as? NSTextView {
+            precondition(!text.isEditable && !text.isAutomaticLinkDetectionEnabled)
+            if nameFieldStringValue.contains("Easel") {
+                let storage = text.textStorage!
+                let range = (text.string as NSString).range(of: "\u{fffc}")
+                precondition(range.location != NSNotFound)
+                let picture = storage.attribute(.attachment, at: range.location, effectiveRange: nil) as? NSTextAttachment
+                precondition(picture?.image?.isValid == true && picture?.image?.accessibilityDescription?.contains("Picture 1") == true)
+            }
+            Self.reviews.append(text.string)
+        }
         return Self.accept ? .OK : .cancel
     }
 }
@@ -50,6 +63,28 @@
         await Task.yield()
         precondition(NSAlert.prompts.count == 2 && NSAlert.prompts[1].contains("1 images"))
         precondition(NSSavePanel.prompts.count == 4 && NSSavePanel.prompts.allSatisfy { $0.contains("Anyone with the file") })
+        precondition(NSSavePanel.prompts.allSatisfy { $0.contains("link parameters") && $0.contains("Review Snapshot") })
+        precondition(NSSavePanel.reviews.count == 4)
+        for text in NSSavePanel.reviews.prefix(2) {
+            precondition(text.contains(note.title) && text.contains(note.body))
+        }
+        for text in NSSavePanel.reviews.suffix(2) {
+            precondition(text.contains(easel.title) && text.contains(snapshot.url) && text.contains("\u{fffc}"))
+        }
+        precondition(!NSSavePanel.reviews[2].contains(filename) && !NSSavePanel.reviews[2].contains("Test"))
+        precondition(NSSavePanel.reviews[3].contains(filename) && NSSavePanel.reviews[3].contains("Test"))
+        precondition(NSAlert.prompts[1].contains("\u{fffc}") && NSAlert.prompts[1].contains(filename))
+        print("PASS S12 Full file and private revision reviews disclosed title, links, queries, original thumbnail and only included filenames and capture titles.")
+        for unsafe in ["file:///tmp/fixture", "https://user:pass@fixture.invalid/", "/Users/Fixture/private"] {
+            let blocked = PiShareContent.note("Unsafe", unsafe)
+            try model.put(PiShareBook(blocked), "")
+            model.enqueue()
+            model.exchange(send: true)
+            for html in [true, false] { model.export(blocked, html: html) }
+            precondition(model.message.contains("Remove local addresses"))
+        }
+        precondition(NSAlert.prompts.count == 2 && NSSavePanel.prompts.count == 4)
+        print("PASS S12 Local files, private paths and credential URLs blocked before any file panel or account access.")
         precondition(PiSharedCloud.connects == 0 && host.reads == 0 && host.writes == 0)
         let contents = try fm.contentsOfDirectory(atPath: folder.path)
         precondition(!contents.contains { $0.hasPrefix("control.") })
