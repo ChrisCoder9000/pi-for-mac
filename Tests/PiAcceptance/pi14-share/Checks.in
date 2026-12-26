@@ -17,6 +17,117 @@
 }
 
 @main private struct ReviewCheck {
+    @MainActor static func checkPictures(_ panel: PiDocumentPanel) throws {
+        let board = NSPasteboard.general
+        // A wide, asymmetric bitmap makes the recipient test catch wrong
+        // attachment selection, blank pixels, scaling and orientation errors.
+        let canvas = CGContext(data: nil, width: 840, height: 420, bitsPerComponent: 8, bytesPerRow: 0,
+                               space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                               bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        canvas.setFillColor(red: 0.1, green: 0.3, blue: 0.9, alpha: 1)
+        canvas.fill(CGRect(x: 0, y: 0, width: 840, height: 420))
+        canvas.setFillColor(red: 1, green: 0.6, blue: 0.1, alpha: 1)
+        canvas.fill(CGRect(x: 420, y: 0, width: 420, height: 420))
+        let image = NSBitmapImageRep(cgImage: canvas.makeImage()!).representation(using: .png, properties: [:])!
+        let omitted = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")!
+        let pictures = ["one.png": image, "two.png": omitted]
+        let original = try panel.notes.create(title: "Review", body: "π ![One](one.png) ![Hidden](two.png)", pictures: pictures)
+        let note = PiShareContent.note(original.displayTitle, original.body)
+        let prior = panel.books.count
+        var allowText = false
+        NSAlert.answer = { alert in
+            if alert.actions.last == "Copy Locally" { return true }
+            precondition(alert.actions.last == "Copy Text Only" && alert.informativeText.contains("2 pictures"))
+            return allowText
+        }
+        panel.pick(easel: false)
+        precondition(panel.books.count == prior)
+        allowText = true
+        panel.pick(easel: false)
+        precondition(panel.revision?.content.pictures.isEmpty == true && panel.revision?.content.body == original.body)
+        precondition(panel.books.count == prior + 1)
+        print("PASS Note revisions disclose picture omissions before a text-only copy. Cancel left the library unchanged.")
+        let frame = Easel.Rect(x: 0, y: 0, width: 90, height: 50)
+        let capture = Easel.Capture(url: "https://example.invalid/?secret=hidden", title: "One", image: "one.png", live: true)
+        let easel = Easel(title: "Review", items: [
+            .init(kind: .capture(capture), frame: frame),
+            .init(kind: .image(file: "two.png"), frame: frame)
+        ])
+        let sender = PiShareLibrary(folder: AppPaths.supportDir.appendingPathComponent("sender"))
+        var book = try PiShareBook(PiShareContent(title: easel.title, easel: easel, pictures: pictures))
+        try sender.save(book)
+        let savedBoard = try sender.list()[0].current.content
+        for source in [note, savedBoard] {
+            let target = AppPaths.supportDir.appendingPathComponent("control.Pi \(source.kind).html")
+            let writes = board.writes
+            let count = NSSavePanel.prompts.count
+            func reviewSource() {
+                if source.easel == nil { panel.pick(easel: false, noteSnapshot: true) }
+                else { panel.reviewSnapshot(source) }
+            }
+            let review: (NSAlert) -> Bool = { alert in
+                if alert.actions.last == "Review" { return true }
+                precondition(alert.actions.last == "Continue")
+                precondition(alert.informativeText.contains("420 px"))
+                let scrolls = alert.accessoryView!.subviews.compactMap { $0 as? NSScrollView }
+                let list = scrolls[1].documentView!
+                let buttons = list.subviews.compactMap { $0 as? NSButton }
+                let fields = list.subviews.compactMap { $0 as? NSTextField }
+                let images = list.subviews.compactMap { $0 as? NSImageView }
+                precondition(buttons.count == 2 && buttons.allSatisfy { $0.state == .off })
+                precondition(buttons[0].title.contains("420 × 210") && buttons[1].title.contains("1 × 1"))
+                precondition(fields.count == 2 && fields[0].stringValue == "One")
+                precondition(images.count == 2 && images.allSatisfy { $0.image != nil })
+                alert.body.string = "Edited π · \(source.kind)\n<img src=\"https://example.invalid/inert.png\">\n" +
+                    String(repeating: "local", count: 21)
+                fields[0].stringValue = "Public alt · \(source.kind) “blue & amber”"
+                buttons[0].state = .on
+                return true
+            }
+            NSAlert.answer = review
+            NSSavePanel.accept = false
+            reviewSource()
+            precondition(NSSavePanel.prompts.count == count + 1 && NSSavePanel.prompts.last!.contains("included 1 · omitted 1"))
+            precondition(!FileManager.default.fileExists(atPath: target.path) && board.writes == writes)
+            NSSavePanel.accept = true
+            reviewSource()
+            let frozen = try Data(contentsOf: target)
+            let file = String(decoding: frozen, as: UTF8.self)
+            precondition(file.contains("Edited π") && file.contains("Public alt") && file.contains("data:image/png;base64,"))
+            precondition(!file.contains("Hidden") && !file.contains("secret=") && !file.contains("one.png"))
+            precondition(file.components(separatedBy: "<img ").count == 2 && board.writes == writes)
+            NSAlert.answer = { alert in
+                if ["Review", "Continue"].contains(alert.actions.last!) { return true }
+                precondition(alert.actions.last == "Copy Link" && alert.informativeText.contains("All 2 pictures"))
+                return true
+            }
+            reviewSource()
+            let decoded = try PiSnapshot.read(board.value)
+            precondition(board.writes == writes + 2 && !decoded.text.contains("one.png") && !decoded.text.contains("Hidden"))
+            precondition(PiSharedCloud.server.writes == 0 && PiSharedCloud.server.reads == 0)
+            precondition(panel.books.count == prior + 1)
+            if source.easel == nil {
+                _ = try panel.notes.save(original, title: "Later title", body: "Later body")
+                let updated = try panel.notes.load(original.id).note
+                precondition(updated.title == "Later title" && updated.body == "Later body")
+            } else {
+                var changed = source
+                changed.title = "Later title"
+                changed.easel?.title = changed.title
+                changed.easel?.items = []
+                changed.pictures = [:]
+                try book.record(changed)
+                try sender.save(book)
+                let updated = try sender.list()[0].current.content
+                precondition(updated == changed)
+            }
+            let reopened = try Data(contentsOf: target)
+            precondition(reopened == frozen)
+            print("PASS \(source.kind) local HTML remained byte-identical after saving a different source revision")
+            print("PASS \(source.kind) image review, save cancellation, one selected PNG with edited alt, no upload, text-only link with omission warning")
+        }
+    }
+
     @MainActor static func main() throws {
         NSApplication.shared.setActivationPolicy(.prohibited)
         precondition(AppPaths.supportDir.path.contains("pi-review."))
@@ -74,5 +185,6 @@
         precondition(NSSavePanel.prompts.count == 1 && NSSavePanel.prompts[0].contains("html") && board.writes == 2)
         precondition(PiSharedCloud.server.writes == 0 && PiSharedCloud.server.reads == 0)
         print("PASS Oversized link offered a file without clipboard writes or cloud access")
+        try checkPictures(panel)
     }
 }

@@ -55,9 +55,9 @@
         precondition(!contents.contains { $0.hasPrefix("control.") })
         precondition(NSPasteboard.general.writes == 0 && NSPasteboard.general.value == "original clipboard")
         print("PASS S12 Cancelled two queued sends and four file panels for a Note with a query and a captured Easel image. Zero connections, clipboard writes or exported files.")
-        if !NSAlert.prompts[0].contains("secret=note") && !NSAlert.prompts[1].contains("secret=photo") {
-            print("GAP S12 The send prompts summarize links and image counts without identifying the sensitive query values.")
-        }
+        precondition(NSAlert.prompts[0].contains("secret=note") && NSAlert.prompts[1].contains("secret=photo"))
+        precondition(NSAlert.prompts.allSatisfy { $0.contains("link parameters") })
+        print("PASS S12 Both canceled send prompts showed actual query values and a warning before connecting.")
         NSAlert.cancel = false
         NSSavePanel.accept = true
         model.export(note, html: false)
@@ -69,6 +69,7 @@
     }
 
     @MainActor static func main() async throws {
+        NSApplication.shared.setActivationPolicy(.prohibited)
         try await cancellations()
         let host = PiSharedCloud.server
         let editorID = UUID()

@@ -102,10 +102,23 @@ final class PiSharedDocuments: NSObject, NSWindowDelegate {
         do { try action() } catch { message = error.localizedDescription }
     }
 
-    func confirm(_ headline: String, _ detail: String, _ action: String) -> Bool {
+    func confirm(_ headline: String, _ detail: String, _ action: String, review: String? = nil) -> Bool {
         let alert = NSAlert()
         alert.messageText = headline
         alert.informativeText = detail
+        if let review {
+            let scroll = NSTextView.scrollableTextView()
+            scroll.frame = NSRect(x: 0, y: 0, width: 410, height: 154)
+            guard let text = scroll.documentView as? NSTextView else { return false }
+            text.isEditable = false
+            text.isRichText = false
+            text.isAutomaticLinkDetectionEnabled = false
+            text.textContainerInset = NSSize(width: 6, height: 6)
+            text.font = .systemFont(ofSize: 13)
+            text.string = review
+            text.setAccessibilityLabel("Review text and link parameters")
+            alert.accessoryView = scroll
+        }
         alert.addButton(withTitle: "Cancel")
         alert.addButton(withTitle: action)
         return alert.runModal() == .alertSecondButtonReturn
@@ -134,20 +147,22 @@ final class PiSharedDocuments: NSObject, NSWindowDelegate {
         message = status
     }
 
-    func pick(easel: Bool, replacing: Bool = false) {
+    func pick(easel: Bool, replacing: Bool = false, noteSnapshot: Bool = false) {
         perform {
             let options: [(UUID, String)]
             if easel { options = EaselFiles.all().map { ($0.id, $0.title) } }
             else { options = try notes.index().entries.map { ($0.id, $0.displayTitle) } }
             guard !options.isEmpty else { message = easel ? "No saved Easels." : "No Notes in this profile."; return }
             let alert = NSAlert()
-            alert.messageText = easel ? "Copy a saved Easel" : "Copy a saved Note"
-            alert.informativeText = "This creates a separate local snapshot. Changes to the original stay separate."
+            alert.messageText = noteSnapshot ? "Review a saved Note" : (easel ? "Copy a saved Easel" : "Copy a saved Note")
+            alert.informativeText = noteSnapshot
+                ? "Review the text and choose pictures for an independent snapshot. Nothing goes into shared history."
+                : "This creates a separate local copy. Changes to the original stay separate."
             let picker = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 360, height: 29), pullsDown: false)
             for (index, option) in options.enumerated() { picker.addItem(withTitle: "\(index + 1). \(option.1)") }
             alert.accessoryView = picker
             alert.addButton(withTitle: "Cancel")
-            alert.addButton(withTitle: "Copy Locally")
+            alert.addButton(withTitle: noteSnapshot ? "Review" : "Copy Locally")
             guard alert.runModal() == .alertSecondButtonReturn, options.indices.contains(picker.indexOfSelectedItem) else { return }
             let id = options[picker.indexOfSelectedItem].0
             let content: PiShareContent
@@ -159,6 +174,13 @@ final class PiSharedDocuments: NSObject, NSWindowDelegate {
             } else {
                 let note = try notes.load(id).note
                 content = .note(note.displayTitle, note.body)
+                if noteSnapshot {
+                    reviewSnapshot(content, notePictures: note.pictures ?? [:])
+                    return
+                }
+                if let pictures = note.pictures, !pictures.isEmpty {
+                    guard confirm("Copy text only?", "Shared Note revisions omit all \(pictures.count) pictures. To include pictures in a file, cancel and choose Review Note Snapshot.", "Copy Text Only") else { return }
+                }
             }
             if replacing, var item = book {
                 try item.record(content)
@@ -179,20 +201,32 @@ final class PiSharedDocuments: NSObject, NSWindowDelegate {
         }, status: "Revision saved on this Mac.")
     }
 
-    /// The editable fields are the entire public payload. This never updates
-    /// the source revision. Only a final confirmation touches the pasteboard.
-    func reviewSnapshot(_ original: PiSnapshot, importing: Bool = false) {
+    func reviewSnapshot(_ content: PiShareContent, notePictures: [String: Data] = [:]) {
+        perform {
+            let draft = try content.snapshotDraft(notePictures: notePictures)
+            reviewSnapshot(draft.excerpt, pictures: draft.pictures)
+        }
+    }
+
+    /// The review is a throwaway copy. Only a final text-link confirmation
+    /// touches the clipboard. Selected images always go to a local HTML file.
+    func reviewSnapshot(_ original: PiSnapshot, importing: Bool = false, pictures: [PiSnapshot.Picture] = []) {
         let prompt = NSAlert()
-        prompt.messageText = importing ? "Review this \(original.kind) excerpt" : "Review a public text link"
-        prompt.informativeText = importing
+        prompt.messageText = importing ? "Review this \(original.kind) excerpt" : "Review a fixed snapshot"
+        let guidance = importing
             ? "Anyone can create or change a link. Check the text before saving an independent Note. Images and layout are omitted."
-            : "Anyone with the link can read it, including in browser history. It can’t be revoked. Edit or remove anything private, including link parameters. Only the title and plain text below are shared. Images, drawings and layout are omitted."
-        let form = NSView(frame: NSRect(x: 0, y: 0, width: 410, height: 236))
-        let name = NSTextField(frame: NSRect(x: 0, y: 208, width: 410, height: 26))
+            : "Anyone with the copy can read it. You can’t revoke it. Remove private text and link parameters. Layout and drawings are omitted. " +
+                (pictures.isEmpty ? "A link includes only the title and text." :
+                    "Choose pictures for an HTML file with still PNGs up to 420 px. Leave all unchecked for a text link.")
+        prompt.informativeText = guidance
+        let imageHeight: CGFloat = pictures.isEmpty ? 0 : (pictures.count == 1 ? 76 : 146)
+        let textHeight: CGFloat = pictures.isEmpty ? 200 : 134
+        let form = NSView(frame: NSRect(x: 0, y: 0, width: 410, height: imageHeight + textHeight + 36))
+        let name = NSTextField(frame: NSRect(x: 0, y: imageHeight + textHeight + 8, width: 410, height: 26))
         name.stringValue = original.title
         name.setAccessibilityLabel("Snapshot title")
         let scroll = NSTextView.scrollableTextView()
-        scroll.frame = NSRect(x: 0, y: 0, width: 410, height: 200)
+        scroll.frame = NSRect(x: 0, y: imageHeight, width: 410, height: textHeight)
         guard let excerpt = scroll.documentView as? NSTextView else { return }
         excerpt.isRichText = false
         excerpt.isAutomaticLinkDetectionEnabled = false
@@ -205,33 +239,98 @@ final class PiSharedDocuments: NSObject, NSWindowDelegate {
         excerpt.setAccessibilityLabel("Snapshot text")
         form.addSubview(name)
         form.addSubview(scroll)
+        let options = PictureList(pictures, height: imageHeight)
+        if !pictures.isEmpty { form.addSubview(options.scroll) }
         prompt.accessoryView = form
         prompt.addButton(withTitle: "Cancel")
         prompt.addButton(withTitle: importing ? "Save Local Note" : "Continue")
         while prompt.runModal() == .alertSecondButtonReturn {
             let item = PiSnapshot(kind: original.kind, title: name.stringValue, text: excerpt.string)
             do {
+                let selected = options.selection
+                if !selected.isEmpty {
+                    try saveSnapshot(item, pictures: selected, omitted: pictures.count - selected.count)
+                    return
+                }
                 let link = try item.link()
                 let note = PiShareContent.note(item.title, item.text)
                 if importing {
                     try put(PiShareBook(note), "Saved a separate local Note.")
                 } else {
                     let warning = item.hasSensitiveText ? "The excerpt may contain a private link, address or token. " : ""
-                    guard confirm("Copy a public link?", warning + "Anyone with this link can read the excerpt. You can’t revoke it.", "Copy Link") else { return }
+                    let omission = pictures.isEmpty ? "" : "All \(pictures.count) pictures and their descriptions are omitted. "
+                    guard confirm("Copy a public link?", warning + omission + "Anyone with the link can read it, including in browser history. You can’t revoke it.", "Copy Link") else { return }
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(link, forType: .string)
                     message = "Text link copied. Anyone with the link can read it."
                 }
                 return
             } catch PiSnapshot.Issue.large where !importing {
-                if confirm("Too long for a link", "Save the edited text as a read-only HTML file, or cancel to shorten it. Use Export on the original for the full document.", "Save Text File…") {
-                    export(.note(item.title, item.text), html: true)
+                if confirm("Too long for a link", "Save the edited text without pictures as an HTML file, or cancel to shorten it.", "Save Text File…") {
+                    perform { try saveSnapshot(item, pictures: [], omitted: pictures.count) }
                     return
                 }
             } catch {
-                prompt.informativeText = error.localizedDescription
+                prompt.informativeText = error.localizedDescription + " " + guidance
             }
         }
+    }
+
+    /// The controls hold only the reviewed, re-rendered pixels and alt text.
+    /// The saved HTML uses precisely these bytes, even if the source changes.
+    @MainActor private struct PictureList {
+        private var rows: [(NSButton, NSTextField, PiSnapshot.Picture)] = []
+        let scroll = NSScrollView()
+
+        init(_ pictures: [PiSnapshot.Picture], height: CGFloat) {
+            guard !pictures.isEmpty else { return }
+            scroll.frame = NSRect(x: 0, y: 0, width: 410, height: height - 6)
+            scroll.hasVerticalScroller = true
+            scroll.borderType = .bezelBorder
+            let list = NSView(frame: NSRect(x: 0, y: 0, width: 388, height: CGFloat(pictures.count) * 68))
+            for (index, photo) in pictures.enumerated() {
+                let top = CGFloat(pictures.count - index - 1) * 68
+                let preview = NSImageView(frame: NSRect(x: 6, y: top + 6, width: 62, height: 56))
+                preview.image = NSImage(data: photo.png)
+                preview.imageScaling = .scaleProportionallyUpOrDown
+                preview.setAccessibilityLabel(photo.alt)
+                let size = ByteCountFormatter.string(fromByteCount: Int64(photo.png.count), countStyle: .file)
+                let include = NSButton(checkboxWithTitle: "Picture \(index + 1) · \(photo.width) × \(photo.height) · \(size) PNG",
+                                       target: nil, action: nil)
+                include.frame = NSRect(x: 76, y: top + 35, width: 310, height: 24)
+                include.state = .off
+                let alt = NSTextField(frame: NSRect(x: 78, y: top + 6, width: 302, height: 24))
+                alt.stringValue = photo.alt
+                alt.placeholderString = "Alt text"
+                alt.setAccessibilityLabel("Alt text for picture \(index + 1)")
+                for view in [preview, include, alt] as [NSView] { list.addSubview(view) }
+                rows.append((include, alt, photo))
+            }
+            scroll.documentView = list
+            list.scroll(NSPoint(x: 0, y: max(0, list.frame.height - scroll.contentSize.height)))
+        }
+
+        var selection: [PiSnapshot.Picture] {
+            rows.compactMap { button, description, photo in
+                guard button.state == .on else { return nil }
+                var selected = photo
+                selected.alt = description.stringValue
+                return selected
+            }
+        }
+    }
+
+    private func saveSnapshot(_ item: PiSnapshot, pictures: [PiSnapshot.Picture], omitted: Int) throws {
+        let data = try item.file(pictures: pictures)
+        let sensitiveAlt = pictures.contains { PiSnapshot(kind: item.kind, title: item.title, text: $0.alt).hasSensitiveText }
+        let warning = item.hasSensitiveText || sensitiveAlt ? "Check private links, addresses and tokens. " : ""
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "Pi " + item.kind + ".html"
+        let size = ByteCountFormatter.string(fromByteCount: Int64(data.count), countStyle: .file)
+        panel.message = warning + "Anyone with this file can read it. Pictures included \(pictures.count) · omitted \(omitted). \(size) total. Pi won’t upload it or change the clipboard."
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        try data.write(to: url, options: .atomic)
+        message = "Snapshot exported."
     }
 
     func importSnapshot() {
@@ -256,7 +355,9 @@ final class PiSharedDocuments: NSObject, NSWindowDelegate {
             }
             let panel = NSSavePanel()
             panel.nameFieldStringValue = "Pi " + content.kind + "." + ext
-            panel.message = "This snapshot cannot be updated or revoked. Anyone with the file can read it."
+            let disclosure = ext == "md" ? "Picture data is omitted. Markdown references remain." :
+                "Includes \(content.pictures.count) original pictures with their metadata."
+            panel.message = "This snapshot cannot be updated or revoked. Anyone with the file can read it. " + disclosure
             if panel.runModal() == .OK, let url = panel.url {
                 try data.write(to: url, options: .atomic)
                 message = "Snapshot exported."
@@ -302,8 +403,19 @@ final class PiSharedDocuments: NSObject, NSWindowDelegate {
         guard !busy, !dirty, var item = book else { return }
         if send {
             let data = item.current.content
+            let details = (data.easel?.items ?? []).compactMap { item -> String? in
+                if case .capture(let capture) = item.kind { return capture.title }
+                return nil
+            }
+            let text = ([data.summary] + details + data.pictures.keys.sorted()).joined(separator: "\n")
+            let review = PiSnapshot(kind: data.kind, title: data.title, text: text)
+            do { try review.validate() }
+            catch { message = error.localizedDescription; return }
+            let warning = review.hasSensitiveText
+                ? "Check link parameters, addresses and tokens below. " : ""
             guard item.pending == item.head, confirm("Send “\(data.title)” to iCloud?",
-                "This sends the selected revision including all text, links and \(data.pictures.count) images with their metadata. Only invited people can read the latest shared copy. Changes cannot recall prior exports.", "Send This Revision") else { return }
+                warning + "This sends all text, links and \(data.pictures.count) images with their names and metadata. Only invited people can read the latest shared copy. Changes cannot recall prior exports.",
+                "Send This Revision", review: review.hasSensitiveText || !data.pictures.isEmpty ? text : nil) else { return }
         }
         cloud { [self] service in
             if item.address == nil {
@@ -396,6 +508,8 @@ final class PiSharedDocuments: NSObject, NSWindowDelegate {
                 Button("From a Pi Link…") { model.importSnapshot() }
                 Button("Blank Note") { model.perform { try model.put(PiShareBook(.note("Untitled Note", "")), "New local Note.") } }
             }.disabled(model.dirty)
+            Button("Review Note Snapshot…") { model.pick(easel: false, noteSnapshot: true) }
+                .help("Choose text and pictures from a saved Note without adding them to shared history.")
             ScrollView {
                 VStack(spacing: 5) {
                     ForEach(model.books) { book in
@@ -418,7 +532,7 @@ final class PiSharedDocuments: NSObject, NSWindowDelegate {
                 Button("Review Invitation…") { model.accept() }.disabled(model.dirty)
             } else {
                 Label("Local export only", systemImage: "icloud.slash").font(.headline)
-                Text("This build has no signed CloudKit sharing service or public viewer. You can save local revisions and export snapshots.")
+                Text("Private iCloud sharing is unavailable. You can save revisions, copy public text links and export snapshots.")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }.padding(16).background(.quaternary.opacity(0.45))
@@ -443,10 +557,9 @@ final class PiSharedDocuments: NSObject, NSWindowDelegate {
                     }
                 }.fixedSize()
                 Menu("Export") {
-                    Button("Review Text Link…") {
-                        model.reviewSnapshot(PiSnapshot(kind: row.content.kind, title: row.content.title, text: row.content.summary))
-                    }
-                    Button("Read-only HTML snapshot…") { model.export(row.content, html: true) }
+                    Button("Review Snapshot…") { model.reviewSnapshot(row.content) }
+                    Divider()
+                    Button(row.content.pictures.isEmpty ? "Read-only HTML…" : "Original HTML with All Pictures…") { model.export(row.content, html: true) }
                     Button(row.content.lines != nil ? "Markdown…" : "Editable Pi archive…") { model.export(row.content, html: false) }
                 }.fixedSize().disabled(model.dirty)
             }

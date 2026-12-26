@@ -1,5 +1,7 @@
 import Foundation
 import CraCore
+import ImageIO
+import UniformTypeIdentifiers
 
 enum PiShareIssue: LocalizedError {
     case unavailable, denied, changed, invalid, busy, duplicate, limit, offline
@@ -48,7 +50,7 @@ struct PiSnapshot: Codable, Equatable {
                                    options: .regularExpression) != nil
     }
 
-    private func validate() throws {
+    func validate() throws {
         guard ["Note", "Easel"].contains(kind), title.utf8.count <= 1024,
               !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               !title.contains(where: \.isNewline) else { throw Issue.invalid }
@@ -60,8 +62,8 @@ struct PiSnapshot: Codable, Equatable {
     }
 
     func link() throws -> String {
-        guard text.utf8.count <= Self.maxBytes else { throw Issue.large }
         try validate()
+        guard text.utf8.count <= Self.maxBytes else { throw Issue.large }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         let payload = try encoder.encode(self).base64EncodedString()
@@ -431,10 +433,50 @@ struct PiShareLibrary {
     func remove(_ id: UUID) throws { try prepare(); try fm.removeItem(at: file(id)) }
 }
 
-extension PiShareContent {
-    /// A static viewer. No script, remote font, live page, active link, or ID.
-    func html() throws -> Data {
+extension PiSnapshot {
+    /// A file snapshot can carry pictures. These types deliberately do not
+    /// conform to Codable, so they cannot enter a v1 link or a cloud revision.
+    struct Picture {
+        let png: Data
+        let width, height: Int
+        var alt: String
+
+        init(_ data: Data, alt: String) throws {
+            // Use the archive's size limits, orientation and first-frame policy.
+            // Drawing into a clean sRGB buffer drops EXIF, GPS, colour profiles,
+            // extra frames and any unrecognized bytes from the original.
+            let raster = try PiDocumentArchive.Board.image(data).preview
+            width = raster.width
+            height = raster.height
+            let bytes = NSMutableData()
+            guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+                  let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                                          bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+                  let target = CGImageDestinationCreateWithData(bytes, UTType.png.identifier as CFString, 1, nil)
+            else { throw PiDocumentArchive.Failure.image }
+            context.draw(raster, in: CGRect(x: 0, y: 0, width: width, height: height))
+            guard let frame = context.makeImage() else { throw PiDocumentArchive.Failure.image }
+            CGImageDestinationAddImage(target, frame, nil)
+            guard CGImageDestinationFinalize(target) else { throw PiDocumentArchive.Failure.image }
+            png = bytes as Data
+            self.alt = alt
+        }
+    }
+
+    func file(pictures: [Picture]) throws -> Data {
         try validate()
+        guard text.utf8.count <= 4_000_000, pictures.count <= 100 else { throw PiShareIssue.limit }
+        for photo in pictures {
+            guard photo.alt.utf8.count <= 1024 else { throw PiShareIssue.limit }
+            try PiSnapshot(kind: kind, title: title, text: photo.alt).validate()
+        }
+        return Self.html(kind: kind, title: title, text: text,
+                         pictures: pictures.map { ($0.alt, "image/png", $0.png) })
+    }
+
+    /// A static viewer. No script, remote font, live page, active link, or ID.
+    fileprivate static func html(kind: String, title: String, text: String,
+                                 pictures: [(alt: String, mime: String, data: Data)]) -> Data {
         func escape(_ value: String) -> String {
             value.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;")
                 .replacingOccurrences(of: ">", with: "&gt;").replacingOccurrences(of: "\"", with: "&quot;")
@@ -443,16 +485,88 @@ extension PiShareContent {
         <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
         <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'">
         <title>\(escape(title))</title><style>body{font:18px/1.6 system-ui;margin:4em auto;max-width:48rem;padding:0 2em;color:#202239}
-        small{color:#565aa4}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}img{max-width:100%}</style>
-        <body><small>π · \(kind) snapshot</small><h1>\(escape(title))</h1><pre>\(escape(summary))</pre>
+        small{color:#565aa4}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}img{display:block;max-width:100%;margin:1em 0}</style>
+        <body><small>π · \(escape(kind)) snapshot</small><h1>\(escape(title))</h1><pre>\(escape(text))</pre>
         """
-        for key in pictures.keys.sorted() {
-            if let data = pictures[key] {
-                let suffix = try PiDocumentArchive.Board.image(data).suffix
-                let mime = suffix == "jpg" ? "image/jpeg" : "image/" + suffix
-                result += "<img alt=\"Attached image\" src=\"data:\(mime);base64,\(data.base64EncodedString())\">"
-            }
+        for picture in pictures {
+            result += "<img alt=\"\(escape(picture.alt))\" src=\"data:\(picture.mime);base64,\(picture.data.base64EncodedString())\">"
         }
         return Data((result + "</body></html>").utf8)
+    }
+}
+
+extension PiShareContent {
+    /// Reference the saved bytes only. Never fetch a Markdown destination or
+    /// a live capture. A repeated attachment has just one switch in the review.
+    private static let imageReference = try! NSRegularExpression(
+        pattern: #"!\[([^\]\n]*)\]\((?:<([^>\n]+)>|([^\s\)]+))(?:\s+"[^"\n]*")?\)"#)
+
+    /// Read Note images directly from the selected local Note. Shared
+    /// revisions stay text-only for compatibility with existing libraries.
+    func snapshotDraft(notePictures: [String: Data] = [:]) throws -> (excerpt: PiSnapshot, pictures: [PiSnapshot.Picture]) {
+        try validate()
+        guard notePictures.isEmpty || (easel == nil && notePictures.keys.allSatisfy(PiNote.imageName))
+        else { throw PiShareIssue.invalid }
+        let pictures = easel == nil ? notePictures : self.pictures
+        guard pictures.count <= 100 else { throw PiShareIssue.limit }
+        var available = PiDocumentArchive.maxBytes
+        for data in pictures.values {
+            guard data.count <= available else { throw PiShareIssue.limit }
+            available -= data.count
+        }
+        var text = summary
+        var descriptions: [String: String] = [:], order: [String] = []
+        func add(_ name: String, _ alt: String) {
+            guard pictures[name] != nil, descriptions[name] == nil else { return }
+            order.append(name)
+            descriptions[name] = alt
+        }
+        if let easel {
+            for (index, item) in easel.items.enumerated() {
+                let fallback = "Card \(index + 1)"
+                switch item.kind {
+                case .image(let name): add(name, "\(fallback) picture")
+                case .capture(let capture): add(capture.image, capture.title ?? "\(fallback) capture")
+                case .link(let link):
+                    if let image = link.image { add(image, link.title ?? "\(fallback) preview") }
+                    if let icon = link.icon { add(icon, "\(fallback) icon") }
+                default: break
+                }
+            }
+        } else if !pictures.isEmpty {
+            let body = text as NSString
+            let matches = Self.imageReference.matches(in: text, range: NSRange(location: 0, length: body.length))
+            // Keep attachment names and omitted alt text out of the excerpt.
+            var result = "", start = 0
+            for match in matches {
+                let target = body.substring(with: match.range(at: match.range(at: 2).location == NSNotFound ? 3 : 2))
+                let decoded = target.removingPercentEncoding ?? target
+                let name = decoded.hasPrefix("./") ? String(decoded.dropFirst(2)) : decoded
+                guard pictures[name] != nil else { continue }
+                add(name, body.substring(with: match.range(at: 1)))
+                result += body.substring(with: NSRange(location: start, length: match.range.location - start))
+                start = NSMaxRange(match.range)
+            }
+            text = result + body.substring(from: start)
+        }
+        for name in pictures.keys.sorted() { add(name, "") }
+        let images = try order.enumerated().map { index, name in
+            let alt = descriptions[name] ?? ""
+            guard let bytes = pictures[name] else { throw PiShareIssue.invalid }
+            return try PiSnapshot.Picture(bytes, alt: alt.isEmpty ? "Picture \(index + 1)" : alt)
+        }
+        return (PiSnapshot(kind: kind, title: title, text: text), images)
+    }
+
+    /// Full original export, distinct from the edited, reduced snapshot.
+    func html() throws -> Data {
+        try validate()
+        let originals = try pictures.keys.sorted().map { key in
+            guard let data = pictures[key] else { throw PiShareIssue.invalid }
+            let suffix = try PiDocumentArchive.Board.image(data).suffix
+            let mime = suffix == "jpg" ? "image/jpeg" : "image/" + suffix
+            return ("Attached image", mime, data)
+        }
+        return PiSnapshot.html(kind: kind, title: title, text: summary, pictures: originals)
     }
 }

@@ -1,4 +1,6 @@
 import Foundation
+import ImageIO
+import UniformTypeIdentifiers
 import CraCore
 
 @MainActor private final class MockHost: PiSharingTransport {
@@ -29,6 +31,65 @@ import CraCore
         precondition(ok, why)
         count += 1
     }
+    static func checkPictureSnapshots() throws {
+        func image(_ width: Int, _ height: Int) -> Data {
+            let buffer = NSMutableData()
+            let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                    space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            context.setFillColor(red: 0.2, green: 0.4, blue: 1, alpha: 1)
+            context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+            let dest = CGImageDestinationCreateWithData(buffer, UTType.png.identifier as CFString, 1, nil)!
+            let tags = [kCGImagePropertyPNGDictionary: [kCGImagePropertyPNGDescription: "private metadata"]]
+            CGImageDestinationAddImage(dest, context.makeImage()!, tags as CFDictionary)
+            precondition(CGImageDestinationFinalize(dest))
+            return buffer as Data
+        }
+        let first = image(1000, 500), second = image(34, 41)
+        let photos = ["hidden name.png": first, "other.png": second]
+        let note = PiShareContent.note("Review", "π ![Green](./hidden%20name.png) ![Hidden alt](other.png) ![Again](<hidden name.png>)")
+        let frame = Easel.Rect(x: 0, y: 0, width: 100, height: 50)
+        let capture = Easel.Capture(url: "https://example.invalid/path?secret=private", title: "Green", image: "hidden name.png", live: true)
+        let board = Easel(title: "Review", items: [
+            .init(kind: .text("π", size: 12), frame: frame),
+            .init(kind: .capture(capture), frame: frame),
+            .init(kind: .image(file: "other.png"), frame: frame)
+        ])
+        var bad = note
+        bad.pictures = photos
+        check((try? PiShareBook(bad)) == nil, "note images cannot enter local shared history or a private upload")
+        check((try? note.snapshotDraft(notePictures: ["../invalid.png": first])) == nil, "invalid note attachment name rejected")
+        check((try? note.snapshotDraft(notePictures: ["bad.png": Data([0, 1, 2])])) == nil, "damaged note attachment rejected")
+        check(first.range(of: Data("private metadata".utf8)) != nil, "fixture contains image metadata")
+        for var source in [note, .init(title: board.title, easel: board, pictures: photos)] {
+            let draft = try source.snapshotDraft(notePictures: source.easel == nil ? photos : [:])
+            check(draft.pictures.count == 2 && draft.pictures.first?.alt == "Green", "stable picture order with source alt text")
+            check(!draft.excerpt.text.contains("hidden") && !draft.excerpt.text.contains("other.png") &&
+                  !draft.excerpt.text.contains("Hidden alt"), "local references and unselected descriptions stay out of public text")
+            check(try PiSnapshot.read(draft.excerpt.link()) == draft.excerpt, "compatible text-only link")
+            var selected = draft.pictures[0]
+            check(selected.width == 420 && selected.height == 210, "bounded aspect-preserving render")
+            check(selected.png.range(of: Data("private metadata".utf8)) == nil, "PNG metadata removed")
+            check(try PiDocumentArchive.Board.image(selected.png).suffix == "png", "saved image decodes")
+            selected.alt = "alt \"<a>\" & π"
+            let edited = PiSnapshot(kind: source.kind, title: "Reviewed title", text: "Reviewed <script>π</script>")
+            let html = try edited.file(pictures: [selected])
+            source.title = "Original changed"
+            source.pictures.removeAll()
+            let output = String(decoding: html, as: UTF8.self)
+            check(output.contains("π · \(source.kind) snapshot") && output.contains("Reviewed title") &&
+                  output.contains("Reviewed &lt;script&gt;π&lt;/script&gt;"), "immutable saved snapshot")
+            check(output.contains(#"alt="alt &quot;&lt;a&gt;&quot; &amp; π""#) && output.contains(selected.png.base64EncodedString()),
+                  "reviewed alt and PNG survive")
+            check(output.components(separatedBy: "<img ").count == 2 && !output.contains(draft.pictures[1].png.base64EncodedString()),
+                  "exactly one picture included")
+            check(!output.contains("example.invalid") && !output.contains("hidden") && !output.contains("<script>"), "no live embed or source identity")
+            selected.alt = "file:///Users/private"
+            check((try? edited.file(pictures: [selected])) == nil, "embedded local URL blocked in alt")
+            let unsafe = PiSnapshot(kind: source.kind, title: "Test", text: String(repeating: "π", count: 4200) + " file:///tmp/a")
+            check((try? unsafe.file(pictures: [])) == nil, "unsafe oversized file blocked")
+        }
+    }
+
     static func main() async throws {
         let marker = "A page with π\n<img src=\"https://example.invalid/anything\">\n💬"
         for kind in ["Note", "Easel"] {
@@ -61,6 +122,7 @@ import CraCore
         let hidden = Data(#"{"kind":"Note","title":"A","text":"X","secret":"Y"}"#.utf8)
         check((try? PiSnapshot.read(PiSnapshot.prefix + hidden.base64EncodedString().replacingOccurrences(of: "=", with: ""))) == nil, "no hidden properties")
         let home = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
+        try checkPictureSnapshots()
         let library = PiShareLibrary(folder: home.appendingPathComponent("Shared"))
         let second = PiShareLibrary(folder: home.appendingPathComponent("Second"))
         let host = MockHost()

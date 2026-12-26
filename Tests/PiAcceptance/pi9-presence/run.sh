@@ -24,7 +24,8 @@ fi
         -e '/private final class NSAlert {/a\
     static var cancel = false, prompts: [String] = []' \
         -e '/return .alertSecondButtonReturn/i\
-        Self.prompts.append(messageText + " " + informativeText)\
+        let text = ((accessoryView as? NSScrollView)?.documentView as? NSTextView)?.string ?? ""\
+        Self.prompts.append(messageText + " " + informativeText + " " + text)\
         if Self.cancel { return .alertFirstButtonReturn }' \
         -e '/static let server = PiSharedCloud()/a\
     static var connects = 0' \

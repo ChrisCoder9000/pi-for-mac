@@ -20,3 +20,16 @@ xcrun swiftc -swift-version 5 -parse-as-library "${CRACORE[@]}" \
 nm -u "$tmp/t" > "$tmp/symbols"
 if grep -E 'CKContainer|URLSession|_SecItem|_NSPasteboard' "$tmp/symbols"; then exit 8; fi
 "$tmp/t"
+# Optional recipient test. Requires playwright-core and installed Chromium and WebKit binaries.
+# Set PLAYWRIGHT_BROWSERS_PATH to an absolute cache, or PI_CHROMIUM_EXECUTABLE and
+# PI_WEBKIT_EXECUTABLE to existing test browser paths. All profiles are disposable.
+if [[ "${1:-}" == "--offline-viewers" ]]; then
+    results="$(mktemp -d "$PWD/build/pi-offline.XXXXXXXX")"
+    echo "Offline viewer evidence $results"
+    for kind in Note Easel; do
+        cp "$tmp/control.Pi $kind.html" "$results/$kind.html"
+    done
+    mkdir "$tmp/recipient"
+    export HOME="$tmp/recipient" CFFIXED_USER_HOME="$tmp/recipient" TMPDIR="$tmp/recipient/"
+    node Tests/PiAcceptance/pi14-share/offline.cjs "$results"
+fi
