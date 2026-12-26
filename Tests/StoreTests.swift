@@ -3960,6 +3960,18 @@ enum StoreTests {
         expect(CraLog.faultCount == before + 2, "a value JSON can't hold is a fault, not a silent skip")
         expect(!JSONStore<[String]>("missing-folder/x.json").saveNow(["x"]), "saveNow reports a write failure")
         expect(CraLog.faultCount == before + 3, "a write that fails is a fault")
+
+        let store = JSONStore<[String]>("temporarily-unavailable.json")
+        expect(store.saveNow(["original"]), "seed readable file")
+        _ = store.loadWithData(or: { [] }) { _ in throw CocoaError(.fileReadNoPermission) }
+        store.save(["delayed"])
+        store.flush()
+        expect(!store.saveNow(["replacement"]), "refuse fallback saves after a read error")
+        expect(store.load(or: { [] }) == ["original"], "flush preserved original bytes")
+        expect(store.saveNow(["updated"]), "a successful reload allows saves again")
+        let missing = JSONStore<[String]>("first-save.json")
+        _ = missing.load(or: { [] })
+        expect(missing.saveNow(["new"]), "missing files still allow first save")
     }
 
     /// Open in Cra has written the pictures, but a directory at the document's path blocks the final write.
