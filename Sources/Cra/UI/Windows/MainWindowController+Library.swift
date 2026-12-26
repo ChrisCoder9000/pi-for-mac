@@ -295,6 +295,10 @@ extension MainWindowController {
         // from it (or is on its way), which lie beside it, past where the pointer sends it away (#531);
         // and while the window has no tab, which holds a hidden sidebar open (SidebarPresentation, #483).
         f.staysShown = { [weak self, weak f] in
+            // The edge watcher can fire while a row owns the field editor
+            // or while a drag crosses the page. Detaching the sidebar here
+            // would end the edit or discard the live drop target.
+            if self?.sidebarUI.renamingID != nil || self?.sidebarUI.draggingID != nil { return true }
             // While a space is being made in it (Arc's Create a Space page), it stays.
             if self?.sidebarUI.spaceCreation != nil { return true }
             // And while Edit Theme Color… is open beside it, whose changes it shows (#1144).

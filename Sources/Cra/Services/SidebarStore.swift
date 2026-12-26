@@ -103,7 +103,12 @@ final class SidebarStore {
     /// The browser window that menu commands, new tabs and the command bar act on:
     /// the one the user is in (AppDelegate follows the key window).
     @ObservationIgnored var activeWindowID = UUID() {
-        didSet { if !isStandalone(window: activeWindowID) { lastNormalWindowID = activeWindowID } }
+        didSet {
+            guard activeWindowID != oldValue, !isStandalone(window: activeWindowID) else { return }
+            lastNormalWindowID = activeWindowID
+            // A focus change alone may be the last action before a crash.
+            if !isLoadingInitialState && prefs.windows.count > 1 { savePrefsIfChanged() }
+        }
     }
 
     /// The normal window in use last: where links from other apps and the Library go
@@ -688,6 +693,15 @@ extension SidebarStore {
 
     private var restorablePrefs: WindowPrefs {
         var clean = prefs.withoutIncognito
+        // Launch uses the first saved session for commands and for the
+        // single-window preference. Keep runtime indices stable and promote
+        // only the last ordinary window in the copy written to disk.
+        if clean.windows.count > 1,
+           let index = clean.windows.firstIndex(where: { $0.id == lastNormalWindowID }),
+           index != 0 {
+            let recent = clean.windows.remove(at: index)
+            clean.windows.insert(recent, at: 0)
+        }
         guard !attachmentOnlyTabs.isEmpty else { return clean }
         for index in clean.windows.indices {
             let picks = clean.windows[index].selectedTabPerSpace

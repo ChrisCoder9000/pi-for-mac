@@ -1,0 +1,47 @@
+# Compare the visible pane before and after fullscreen and sample the page
+# while the sidebar and its menu move above it.
+requires screen
+home
+budget rss=1000 stalls50=35
+seed settings.json {"hasSeenImportPrompt":true,"showToolbar":true,"toolbarDefaultMigrated":true}
+pace 0.4
+cra://debug?windowSize=1180x740
+cra://open?url=${PAGE}?n=stable
+expect-log loaded 127\.0\.0\.1 \(HTTP 200\)
+wait 2
+cra://debug?activate=1
+wait 1
+cra://action/toggleSidebar
+wait 2
+cra://debug?windowState=pi-before
+expect-log window state pi-before: main0 fullscreen=0 .* card=10,10,10,10 r6 fills=0
+cra://debug?paneBars=pi-before
+expect-log pane bars pi-before: bar=32 page=32$
+cra://debug?sidebarShown=pi-before
+expect-log sidebar shown pi-before: visible=0 .* presentation=hidden
+ENTER_FULL
+cra://debug?floatingSidebar=restPointerEdge
+expect-log floating sidebar rest pointer: at the edge
+wait 1
+cra://debug?floatingSidebar=state:showing
+expect-log floating sidebar showing: out$
+cra://debug?plusMenu=open&open=1&state=1
+expect-log plus menu open: .* open=1$
+cra://debug?floatingSidebar=restPointerPage
+cra://debug?floatingSidebar=pointerAway
+wait 1
+cra://debug?floatingSidebar=state:away
+expect-log floating sidebar away: out$
+CHECK_OPEN
+cra://debug?key=%1B,53,0&target=floating
+wait 1
+cra://debug?plusMenu=closed&state=1
+expect-log plus menu closed: .* open=0$
+cra://debug?floatingSidebar=pointerAway
+wait 1
+cra://debug?floatingSidebar=state:gone
+expect-log floating sidebar gone: in$
+CHECK_CLOSED
+CHECK_EXIT
+cra://debug?paneBars=pi-after
+expect-log pane bars pi-after: bar=32 page=32$
