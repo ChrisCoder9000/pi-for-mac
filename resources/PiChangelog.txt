@@ -1,9 +1,11 @@
 Preview 16
 
-Restore selected Spaces, Notes, Easels and Boosts together. Resume an interrupted restore or undo unchanged copies in Document Recovery.
+Restore selected Spaces, Notes, Easels and Boosts together. Resume an interrupted restore or undo unchanged copies in Document Recovery. Review counts across import tools before saving a private summary.
 
-Review pictures and their descriptions before saving a fixed Note or Easel snapshot as an offline HTML file.
+Keep the floating sidebar open while renaming or dragging. After a restart, return to the last ordinary window you used.
 
-Extension imports now check the reviewed manifest and profile settings before activation. Live folders and Favorite previews stop follow-up requests when access ends.
+Choose which categories to sync through a folder. Review pictures before saving a fixed offline snapshot, or use the optional local viewer for updatable text links on this Mac.
+
+Extension imports check the reviewed manifest and profile settings before activation. Live folders and Favorite previews stop follow-up requests when access ends.
 
 This preview also includes community fixes for sidebar startup and MCP connections.
