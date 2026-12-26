@@ -52,6 +52,12 @@ enum PiDocumentRecoveryTests {
         let batch = PiDocumentReader.read([source])
         let after = try fs.contentsOfDirectory(atPath: root.path).sorted()
         precondition(after == previous && batch.issues.isEmpty)
+        precondition(PiDocumentReader.unchanged(batch.revisions))
+        try Data("changed".utf8).write(to: source)
+        precondition(!PiDocumentReader.unchanged(batch.revisions))
+        try data.write(to: source)
+        precondition(PiDocumentReader.unchanged(batch.revisions))
+        print("PASS modified source refused before restore, matching preview accepted")
         let result = batch.documents
         precondition(result.notes == [note] && result.boosts == [boost])
         precondition(result.easels[0].easel == board.easel && result.easels[0].pictures == board.pictures)

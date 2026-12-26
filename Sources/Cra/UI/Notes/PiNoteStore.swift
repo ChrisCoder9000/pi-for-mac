@@ -152,7 +152,7 @@ struct PiNoteStore {
     /// The archive record, including its original ID and images, names one local
     /// copy per destination. A retry resolves to that copy even after local edits.
     /// No source-controlled path or extra receipt is needed.
-    func recoverCopy(_ source: PiNote) throws -> Bool {
+    func prepareCopy(_ source: PiNote) throws -> PiNote? {
         try prepare()
         guard source.pictures?.keys.allSatisfy(PiNote.imageName) != false else { throw Failure.badLocation }
         let encoder = JSONEncoder()
@@ -164,12 +164,22 @@ struct PiNoteStore {
                             b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]))
         if files.fileExists(atPath: url(id).path) || files.fileExists(atPath: url(id, backup: true).path) {
             _ = try load(id)
-            return false
+            return nil
         }
-        let note = PiNote(id: id, title: source.title, body: source.body, changed: Date(), revision: 1,
+        return PiNote(id: id, title: source.title, body: source.body, changed: Date(), revision: 1,
                           originFolder: source.originFolder, pictures: source.pictures)
-        let data = try encoder.encode(note)
-        try write(data, to: url(id))
+    }
+
+    /// The prepared identity and timestamp survive a crash. Never own a Note
+    /// that was already on disk when the user confirmed the restore.
+    func recoveryFile(_ id: UUID) throws -> URL {
+        try prepare()
+        return url(id)
+    }
+
+    func recoverCopy(_ source: PiNote) throws -> Bool {
+        guard let note = try prepareCopy(source) else { return false }
+        try write(try JSONEncoder().encode(note), to: url(note.id))
         return true
     }
 

@@ -347,6 +347,12 @@ struct ProfilesPane: View {
 
     private func delete(_ profile: BrowserProfile) {
         guard let window = AppDialog.parentWindow else { return }
+        if store.ownsDocumentRecovery(profile.id) {
+            AppDialog(title: L10n.tr("Finish Document Recovery first"),
+                      message: L10n.tr("Open Document Recovery in this Profile and finish or undo the restore before deleting the Profile."),
+                      actions: [DialogAction(L10n.tr("OK"))]).present(over: window) { _ in }
+            return
+        }
         let dialog = AppDialog(title: L10n.tr("Delete “\(profile.name)”?"),
                                message: L10n.tr("Deleting this Profile will permanently remove any cookies, history, preferences, and logins that belong to it."),
                                actions: [DialogAction(L10n.tr("Delete Profile"), role: .destructive), .cancel])

@@ -155,7 +155,7 @@ final class BoostStore {
 
     /// Only visual controls are eligible for preview. Keep any imported code inert until
     /// separately reviewed in the site's editor. Never notify live pages during recovery.
-    func recoverAppearance(_ original: Boost) throws {
+    static func prepareAppearance(_ original: Boost) throws -> Boost {
         var recovered = try PiDocumentArchive.disabledAppearance(original)
         let saved = original.pendingSource
         var selectors = original.zapped
@@ -170,8 +170,31 @@ final class BoostStore {
             throw PiDocumentArchive.Failure.size
         }
         recovered.pendingSource = pending.isEmpty ? nil : pending
-        let next = boosts + [recovered]
-        guard file.saveNow(BuiltInBoosts.saved(next)) else { throw PiDocumentArchive.Failure.save }
+        return recovered
+    }
+
+    func recoverAppearance(_ original: Boost) throws {
+        try applyRecovery([Self.prepareAppearance(original)], undo: false)
+    }
+
+    /// Persist once per target profile. Matching the entire value preserves
+    /// subsequently edited Boosts and protects unrelated rules for the site.
+    func applyRecovery(_ copies: [Boost], undo: Bool) throws {
+        var next = boosts
+        for copy in copies {
+            guard !copy.enabled, copy.css.isEmpty, copy.js.isEmpty, copy.zapped.isEmpty,
+                  !BuiltInBoosts.isBuiltIn(copy.id) else { throw PiDocumentArchive.Failure.unsafe }
+            if let i = next.firstIndex(where: { $0.id == copy.id }) {
+                guard next[i] == copy else { throw PiDocumentArchive.Failure.save }
+                if undo { next.remove(at: i) }
+            } else if !undo { next.append(copy) }
+        }
+        guard next != boosts else { return }
+        guard file.saveNow(BuiltInBoosts.saved(next)) else {
+            // saveNow cancels any pending editor write, even on failure.
+            file.save(BuiltInBoosts.saved(boosts))
+            throw PiDocumentArchive.Failure.save
+        }
         boosts = next
     }
 

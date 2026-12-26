@@ -11,6 +11,15 @@ struct PiDocumentArchive: Codable {
     var easels: [Board] = []
     var boosts: [Boost] = []
 
+    /// An individual entry from a portable Spaces file. The visible summary
+    /// and revision describe the exact selection the user reviewed.
+    struct Space: Codable {
+        let data: Data
+        let title: String
+        let links: [String]
+        let revision: Data
+    }
+
     enum Failure: LocalizedError {
         case missing, image, unsafe, geometry, host, unreadable, size, save
         var errorDescription: String? {

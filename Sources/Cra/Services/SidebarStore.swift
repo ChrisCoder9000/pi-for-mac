@@ -5015,10 +5015,19 @@ extension SidebarStore {
         touch()
     }
 
+    /// An owner must still be selectable to resolve the recovery checkpoint.
+    func ownsDocumentRecovery(_ id: UUID) -> Bool {
+        let folder = AppPaths.supportDir.appendingPathComponent("Pi Recovery " + id.uuidString)
+        return ["pending", "complete", "undoing", "keeping"].contains {
+            FileManager.default.fileExists(atPath: folder.appendingPathComponent($0 + ".restore").path)
+        }
+    }
+
     /// Arc: only profiles no space uses can be deleted. Chromium may still hold the
     /// folder open, so it goes at the next launch (ProfileCleanup).
     func deleteProfile(_ id: UUID) {
-        guard let p = profile(id), spaces.values.allSatisfy({ $0.profileID != id }) else { return }
+        guard let p = profile(id), spaces.values.allSatisfy({ $0.profileID != id }),
+              !ownsDocumentRecovery(id) else { return }
         PiLearningImport.discard()
         let previousAskProfiles = askProfileOwnership(of: profileFavorites.filter { $0.profileID == id }
             .flatMap { tabs(under: $0.containerID).map(\.id) })

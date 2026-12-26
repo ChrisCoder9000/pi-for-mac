@@ -43,8 +43,8 @@ source "$work/compile.sh"
 NSUnbufferedIO=YES "$work/store-tests" "$work"
 cat Sources/Cra/UI/Recovery/PiDocumentRecovery.swift "$suite/Restore.in" >"$work/Restore.swift"
 xcrun swiftc -swift-version 5 -parse-as-library "${CRACORE[@]}" \
-   Sources/Cra/UI/Notes/PiNoteStore.swift Sources/Cra/Services/{PiDocumentArchive,PiDocumentReader,BoostStore}.swift \
-   Tests/PiDocumentRecoveryBridge.swift "$work/Restore.swift" -o "$work/check"
+   Sources/Cra/UI/Notes/PiNoteStore.swift Sources/Cra/Services/{PiDocumentArchive,PiDocumentReader,BoostStore,PiDocumentTransaction}.swift \
+   Tests/Support/PiUnusedSpaces.swift Tests/PiDocumentRecoveryBridge.swift "$work/Restore.swift" -o "$work/check"
 mkdir "$work/clean" "$work/fresh" "$work/damaged"
 snapshot_report(){
   (cd "$work/destination" && find . -type f -print0 | xargs -0 shasum -a 256 | LC_ALL=C sort)

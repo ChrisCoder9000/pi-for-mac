@@ -14,7 +14,7 @@ unset CRA_SYNC_DEVICE CRA_SYNC_ICLOUD_DIR
   echo 'import Foundation'
   echo 'import CraCore'
   echo 'enum KeyBindingRegistry { struct Key { let id: String }; static let defaults = [Key(id: "newWindow")] }'
-  echo '@MainActor final class BoostStore { static let shared = BoostStore(); func recoverAppearance(_ b: Boost) throws { fatalError() } }'
+  echo '@MainActor final class BoostStore { static func profile(_ id:UUID?) -> BoostStore { fatalError() }; func recoverAppearance(_ b: Boost) throws { fatalError() } }'
   sed -n '/^struct PiSpaceFile: Codable {/,/^}/p' Sources/Cra/UI/Onboarding/ArcSidebarRestore.swift
   sed -n '/^@MainActor enum EaselFiles {/,/^}/p' Tests/PiDocumentRecoveryBridge.swift
   echo '@MainActor enum PiDocumentRecovery {'

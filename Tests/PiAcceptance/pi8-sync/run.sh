@@ -15,6 +15,6 @@ source scripts/harness-cracore.sh
 # Access the file-private restore path without editing production code.
 cat Sources/Cra/UI/Recovery/PiDocumentRecovery.swift "$fixture/Checks.in" > "$home/Recovery.swift"
 xcrun swiftc -swift-version 5 -parse-as-library "${CRACORE[@]}" \
-   Sources/Cra/UI/Notes/PiNoteStore.swift Sources/Cra/Services/{PiDocumentArchive,PiDocumentReader,BoostStore}.swift \
+   Sources/Cra/UI/Notes/PiNoteStore.swift Sources/Cra/Services/{PiDocumentArchive,PiDocumentReader,BoostStore,PiDocumentTransaction}.swift Tests/Support/PiUnusedSpaces.swift \
    Tests/PiDocumentRecoveryBridge.swift "$home/Recovery.swift" -o "$home/check"
 "$home/check" "$home/app"

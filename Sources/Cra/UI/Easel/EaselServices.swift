@@ -6,9 +6,17 @@ import WebKit
 /// dragged sidebar tab becomes its address, captures show their site's icon and go live.
 extension EaselBrowser {
     static func registerServices(_ app: AppDelegate) {
+        PiDocumentRecovery.boardIsOpen = { !EaselFiles.canvases(for: $0).isEmpty }
+        PiDocumentRecovery.noteIsOpen = { [weak app] id in
+            app?.store.allTabs().contains(where: { $0.tab.flatMap { PiNote.id(at: $0.url) } == id }) ?? true
+        }
         PiDocumentRecovery.canReconnect = { [weak app] id in
             guard let app else { return false }
             return EaselFiles.canReconnect(id, in: app.store)
+        }
+        PiDocumentRecovery.canResumeReconnect = { [weak app] id in
+            guard let app, app.store.allTabs().contains(where: { $0.tab?.url == Easel(id: id).url }) else { return false }
+            return EaselFiles.canvases(for: id).allSatisfy { $0.unchangedSinceOpening }
         }
         PiDocumentRecovery.didReconnect = { id in
             EaselFiles.synced()

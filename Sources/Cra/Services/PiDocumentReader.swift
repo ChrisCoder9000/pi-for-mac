@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 import CraCore
 
 /// Only explicitly selected regular files are read. In particular a document
@@ -9,6 +10,10 @@ enum PiDocumentReader {
 
     struct Batch {
         var documents = Archive()
+        var portableSpaces = [Data]()
+        // Source paths live only in the open review. A resumed transaction
+        // does not need access to the original files.
+        var revisions = [URL: Data]()
         var issues = [String]()
         // Keep unavailable text visible in the preview. Index by row because two
         // conflicting snapshots can share an ID and differ in completeness.
@@ -37,6 +42,16 @@ enum PiDocumentReader {
         }
     }
 
+    static func unchanged(_ revisions: [URL: Data]) -> Bool {
+        var remaining = Archive.maxBytes
+        for (file, hash) in revisions {
+            guard let data = try? Archive.bytes(file, limit: remaining),
+                  Data(SHA256.hash(data: data)) == hash else { return false }
+            remaining -= data.count
+        }
+        return true
+    }
+
     static func read(_ files: [URL]) -> Batch {
         var batch = Batch(), remaining = Archive.maxBytes
         var pictures = [String: Data](), documents = [(URL, Data)]()
@@ -47,6 +62,7 @@ enum PiDocumentReader {
             do {
                 let data = try Archive.bytes(file, limit: remaining)
                 remaining -= data.count
+                batch.revisions[file] = Data(SHA256.hash(data: data))
                 if images.contains(file.pathExtension.lowercased()) {
                     let name = file.lastPathComponent
                     guard !ambiguous.contains(name) else { continue }
@@ -133,6 +149,10 @@ enum PiDocumentReader {
         let root = try JSONSerialization.jsonObject(with: data)
         let object = root as? Object ?? [:]
         let decoder = JSONDecoder()
+        if object["piSpaceFormat"] != nil {
+            batch.portableSpaces.append(data)
+            return
+        }
         if object["piDocumentFormat"] != nil {
             let archive = try decoder.decode(Archive.self, from: data)
             try batch.add(archive)

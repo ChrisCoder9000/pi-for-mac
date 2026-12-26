@@ -132,7 +132,7 @@ enum PiMediaRecovery {
         let view = PiMediaRecoveryView(profile: app.store.profileDirectoryName(space: main.focusedSpaceID)) { [weak sheet] in
             if let sheet { sheet.sheetParent?.endSheet(sheet) }
         }
-        sheet.contentView = NSHostingView(rootView: view)
+        sheet.contentView = PiDocumentRecovery.sheetHost(view)
         sheet.setContentSize(NSSize(width: min(860, (parent.screen?.visibleFrame.width ?? 920) - 48),
                                     height: min(565, (parent.screen?.visibleFrame.height ?? 680) - 90)))
         parent.beginSheet(sheet)

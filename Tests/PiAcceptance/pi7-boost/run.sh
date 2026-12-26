@@ -17,7 +17,7 @@ python3 -I -S "$suite/assemble.py" "$tmp/Probe.swift"
 xcrun swiftc -swift-version 5 -parse-as-library -module-cache-path "$tmp/cache" "${CRACORE[@]}" \
     Sources/Cra/Services/Persistence.swift Sources/Cra/Perf/Perf.swift Sources/Cra/Services/CraLog.swift \
     Sources/Cra/UI/Notes/PiNoteStore.swift Sources/Cra/Services/PiDocumentArchive.swift \
-    Sources/Cra/Services/BoostStore.swift "$tmp/Probe.swift" "$suite/Checks.swift" -o "$tmp/review"
+    Sources/Cra/Services/BoostStore.swift Sources/Cra/Services/PiDocumentTransaction.swift Tests/Support/PiUnusedSpaces.swift "$tmp/Probe.swift" "$suite/Checks.swift" -o "$tmp/review"
 for stage in add inspect remove restart; do
     "$tmp/review" "$stage"
 done

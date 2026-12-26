@@ -63,7 +63,7 @@
                 let batch = PiDocumentReader.read([local,pointer])
                 require(batch.documents.notes.count == 1 && batch.documents.easels.isEmpty)
                 require(batch.issues.count == 2 && batch.issues.contains(where:{$0.contains("Remote only")}) && batch.issues.contains(where:{$0.contains("Old board")}))
-                try PiDocumentRow(.note(batch.documents.notes[0])).restore(to:notes)
+                try PiDocumentRow(.note(batch.documents.notes[0])).restore(to:notes, boostProfile:nil)
                 print("PASS S38 Fresh data folder accepted exactly one archive Note. Two old link-only records surfaced as unsupported. No remote content was fabricated.")
             }
             let entries = try notes.index().entries

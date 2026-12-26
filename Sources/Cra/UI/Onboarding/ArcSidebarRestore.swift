@@ -500,7 +500,7 @@ enum PiSidebarHistory {
         }
     }
     private static var file: URL { AppPaths.file("pi-last-sidebar-import.json") }
-    private static func digest(_ document: SidebarDocument) throws -> Data {
+    static func digest(_ document: SidebarDocument) throws -> Data {
         var d = document.forSync()
         d.spaces.sort { $0.id.uuidString < $1.id.uuidString }
         d.items.sort { $0.id.uuidString < $1.id.uuidString }
@@ -617,7 +617,7 @@ enum PiSidebarHistory {
         return receipt
     }
 
-    private static func checkSidebarWrite(_ hash: Data) throws {
+    static func checkSidebarWrite(_ hash: Data) throws {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         let stored = try decoder.decode(SidebarDocument.self, from: Data(contentsOf: AppPaths.file("sidebar.json")))
@@ -687,7 +687,7 @@ enum PiSidebarHistory {
 
     /// Permit unrelated renames and theme changes, while keeping graph and
     /// imported edits guarded. Reject a move, deletion or a changed shared list.
-    private static func restored(_ receipt: Receipt, current: SidebarDocument) throws -> SidebarDocument {
+    static func restored(_ receipt: Receipt, current: SidebarDocument) throws -> SidebarDocument {
         var before = receipt.before
         var check = current.forSync()
         if let after = receipt.after {

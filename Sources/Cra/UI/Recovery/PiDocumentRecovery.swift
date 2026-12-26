@@ -19,13 +19,25 @@ enum PiDocumentRecovery {
                                   profile: app.store.profileName(profile), sidebar: app.store, profileID: profile) { [weak sheet] in
             if let sheet { sheet.sheetParent?.endSheet(sheet) }
         }
-        sheet.contentView = NSHostingView(rootView: view)
+        sheet.contentView = sheetHost(view)
         sheet.setContentSize(size)
         parent.beginSheet(sheet)
     }
 
+    /// The sheet already has a screen-bounded size. SwiftUI measures the
+    /// wrapping disclosure at zero width when deriving minimum window size,
+    /// which can otherwise move the footer thousands of points off screen.
+    static func sheetHost<Content: View>(_ view: Content) -> NSHostingView<Content> {
+        let host = NSHostingView(rootView: view)
+        host.sizingOptions = []
+        return host
+    }
+
     /// Set at launch. Recovery never guesses a target from the imported title.
+    static var boardIsOpen: (UUID) -> Bool = { _ in false }
+    static var noteIsOpen: (UUID) -> Bool = { _ in false }
     static var canReconnect: (UUID) -> Bool = { _ in false }
+    static var canResumeReconnect: (UUID) -> Bool = { _ in false }
     static var didReconnect: (UUID) -> Void = { _ in }
 
     /// The new UUID and each picture name are generated locally. A failed
@@ -54,6 +66,7 @@ enum PiDocumentRecovery {
 
 private struct PiDocumentRow: Identifiable {
     enum Content {
+        case space(PiDocumentArchive.Space)
         case note(PiNote)
         case board(PiDocumentArchive.Board)
         case boost(Boost)
@@ -67,6 +80,7 @@ private struct PiDocumentRow: Identifiable {
     }
     var title: String {
         switch content {
+        case .space(let space): return space.title
         case .note(let note): return note.displayTitle
         case .board(let board): return board.easel.title
         case .boost(let boost): return boost.name
@@ -74,6 +88,7 @@ private struct PiDocumentRow: Identifiable {
     }
     var icon: String {
         switch content {
+        case .space: return "sidebar.left"
         case .note: return "note.text"
         case .board: return "rectangle.on.rectangle"
         case .boost: return "paintbrush"
@@ -82,6 +97,7 @@ private struct PiDocumentRow: Identifiable {
     var detail: String {
         if needsPictures { return "Preview only · Missing or invalid pictures" }
         switch content {
+        case .space(let space): return "Space · \(space.links.count) tabs and Favorites"
         case .note(let note): return "Note · \(note.body.utf8.count) bytes · \(note.pictures?.count ?? 0) pictures"
         case .board(let board): return "Easel · \(board.easel.items.count) objects · \(board.pictures.count) images"
         case .boost(let boost): return "Boost · \(boost.host)"
@@ -95,6 +111,7 @@ private struct PiDocumentRow: Identifiable {
     }
     func append(to archive: inout PiDocumentArchive) {
         switch content {
+        case .space: break // Spaces have their own portable export.
         case .note(let n): archive.notes.append(n)
         case .board(let b): archive.easels.append(b)
         case .boost(let b): archive.boosts.append(b)
@@ -102,6 +119,7 @@ private struct PiDocumentRow: Identifiable {
     }
     @discardableResult @MainActor func restore(to store: PiNoteStore, boostProfile: UUID?) throws -> Bool {
         switch content {
+        case .space: throw PiDocumentArchive.Failure.unsafe
         case .note(let n):
             guard !needsPictures else { throw PiDocumentArchive.Failure.missing }
             try PiDocumentArchive.validateNote(n)
@@ -122,6 +140,7 @@ private struct PiRecoveryView: View {
     let close: () -> Void
     @State private var rows = [PiDocumentRow]()
     @State private var sourceFiles = [URL]()
+    @State private var revisions = [URL: Data]()
     @State private var selected = Set<UUID>()
     @State private var inspected: UUID?
     @State private var restored = Set<UUID>()
@@ -130,6 +149,13 @@ private struct PiRecoveryView: View {
     @State private var busy = false
     @State private var status = ""
     @State private var confirm = false
+    @State private var confirmUndo = false
+    @State private var confirmKeep = false
+    @State private var checkpoint: PiDocumentTransaction.Checkpoint?
+    @State private var damaged = false
+    @State private var confirmQuarantine = false
+    private var phase: PiDocumentTransaction.Phase? { checkpoint?.phase }
+    private var transaction: PiDocumentTransaction { PiDocumentTransaction(owner: profileID, sidebar: sidebar) }
     @State private var reconnect = Set<UUID>()
     @State private var boostTargets: [UUID: BoostTarget] = [:]
     private struct BoostTarget: Hashable { let profileID: UUID? }
@@ -159,18 +185,25 @@ private struct PiRecoveryView: View {
 
     private func show(_ batch: PiDocumentReader.Batch, local: Bool) {
         self.local = local
+        revisions = batch.revisions
         let data = batch.documents
         rows = data.notes.enumerated().map { index, note in
             PiDocumentRow(.note(note), needsPictures: batch.notesAwaitingPictures.contains(index))
         }
         rows.append(contentsOf: data.easels.map { PiDocumentRow(.board($0)) })
         rows.append(contentsOf: data.boosts.map { PiDocumentRow(.boost($0)) })
+        issues = batch.issues
+        for file in batch.portableSpaces {
+            do {
+                let spaces = try sidebar.piPreviewRecoverySpaces(file)
+                rows.append(contentsOf: spaces.map { PiDocumentRow(.space($0)) })
+            } catch { issues.append("The Spaces file is invalid or too large.") }
+        }
         inspected = rows.first?.id
         selected.removeAll()
         restored.removeAll()
         reconnect.removeAll()
         boostTargets.removeAll()
-        issues = batch.issues
         status = rows.isEmpty ? "No supported documents found." : "\(rows.count) documents available"
         if !batch.notesAwaitingPictures.isEmpty {
             let count = batch.notesAwaitingPictures.count
@@ -189,7 +222,7 @@ private struct PiRecoveryView: View {
             panel.allowedContentTypes = [.image]
             panel.message = "Select pictures named in the Note or Easel. Pi will rebuild the preview and clear the selection."
         } else {
-            panel.message = "Select Pi backups, Markdown, plain text or document JSON. Loose Note or Easel pictures can be selected here or added separately."
+            panel.message = "Select Pi backups, Spaces.json, Markdown, plain text or document JSON. Loose Note or Easel pictures can be selected here or added separately."
         }
         panel.begin { response in
             guard response == .OK else { return }
@@ -259,31 +292,141 @@ private struct PiRecoveryView: View {
         }
     }
 
-    private func restore() {
-        var failures = [String]()
-        var existing = 0
-        let pending = chosen.filter { !restored.contains($0.id) }
-        for row in pending {
-            do {
-                let target = destination(row).profileID
-                if case .boost = row.content, let target, sidebar.profile(target) == nil {
-                    failures.append(row.title + " — Choose an existing profile for this Boost.")
-                    continue
-                }
-                if case .board(let board) = row.content, reconnect.contains(row.id) {
-                    let id = board.easel.id
-                    guard PiDocumentRecovery.canReconnect(id) else { throw PiDocumentArchive.Failure.save }
-                    try PiDocumentRecovery.saveBoard(board, keepingIdentity: true)
-                    PiDocumentRecovery.didReconnect(id)
-                } else {
-                    if try !row.restore(to: store, boostProfile: target) { existing += 1 }
-                }
-                restored.insert(row.id)
-                selected.remove(row.id)
-            } catch { failures.append(row.title + " — " + error.localizedDescription) }
+    private func verifyAndRestore() {
+        let hashes = revisions
+        busy = true
+        Task {
+            let unchanged = await Task.detached(priority: .userInitiated) { PiDocumentReader.unchanged(hashes) }.value
+            if unchanged {
+                restore()
+            } else {
+                status = "A source file changed. Choose the files again to refresh the preview."
+                selected.removeAll()
+            }
+            busy = false
         }
-        issues += failures
-        status = "Added \(pending.count - failures.count - existing) copies. Kept \(existing) existing Notes. \(failures.count) failed. Look in Notes, Easels or Boosts."
+    }
+
+    private func restore() {
+        let pending = chosen.filter { !restored.contains($0.id) }
+        var notes = [PiNote](), boards = [PiDocumentArchive.Board]()
+        var boosts = [PiDocumentTransaction.Appearance]()
+        var reconnectIDs = Set<Int>()
+        var spaces = [PiDocumentArchive.Space]()
+        do {
+            for row in pending {
+                guard !row.needsPictures else { throw PiDocumentArchive.Failure.missing }
+                switch row.content {
+                case .space(let space): spaces.append(space)
+                case .note(let note): notes.append(note)
+                case .board(let board):
+                    if reconnect.contains(row.id) { reconnectIDs.insert(boards.count) }
+                    boards.append(board)
+                case .boost(let boost):
+                    let target = destination(row).profileID
+                    if let target, sidebar.profile(target) == nil { throw PiDocumentTransaction.Failure.profile }
+                    boosts.append(.init(profile: target, boost: boost))
+                }
+            }
+            let count = try transaction.stage(notes: notes, boards: boards, boosts: boosts, reconnect: reconnectIDs, spaces: spaces)
+            if count > 0 { try transaction.resume(profileExists: { sidebar.profile($0) != nil }) }
+            restored.formUnion(pending.map(\.id))
+            selected.subtract(restored)
+            status = "Added \(count) copies. Kept \(pending.count - count) existing Notes."
+        } catch { issues.append(error.localizedDescription) }
+        reloadCheckpoint()
+    }
+
+    private func reloadCheckpoint() {
+        do {
+            checkpoint = try transaction.checkpoint()
+            damaged = false
+        } catch {
+            checkpoint = nil
+            damaged = true
+        }
+    }
+
+    private func resolve(_ action: PiDocumentTransaction.Phase) {
+        guard let checkpoint else { return }
+        do {
+            switch action {
+            case .pending:
+                try transaction.resume(matching: checkpoint, profileExists: { sidebar.profile($0) != nil })
+                status = "Restore finished. Check your copies before deleting the recovery file."
+            case .undoing:
+                let kept = try transaction.undo(matching: checkpoint, profileExists: { sidebar.profile($0) != nil })
+                // Earlier attempts may already have processed the sidebar.
+                status = checkpoint.phase == .undoing
+                    ? "Finished undo. Changed, open or unavailable items were left in place."
+                    : "Removed unchanged copies. Kept \(kept) changed, open or unavailable items."
+            case .complete, .keeping:
+                try transaction.discard(matching: checkpoint)
+                status = "Kept your copies and deleted the recovery file."
+            }
+            if action != .complete {
+                rows.removeAll()
+                selected.removeAll()
+                restored.removeAll()
+                sourceFiles.removeAll()
+                inspected = nil
+            }
+        } catch { issues.append(error.localizedDescription) }
+        reloadCheckpoint()
+    }
+
+    @ViewBuilder private var recoveryControls: some View {
+        if damaged {
+            HStack {
+                Text("Pi couldn’t read the recovery file. Your documents are still in place.")
+                Spacer()
+                Button("Set aside…") { confirmQuarantine = true }
+            }.alert("Set aside the unreadable file?", isPresented: $confirmQuarantine) {
+                Button("Cancel", role: .cancel) {}
+                Button("Set aside") {
+                    do { try transaction.quarantineDamagedPlan() }
+                    catch { issues.append(error.localizedDescription) }
+                    reloadCheckpoint()
+                }
+            } message: {
+                Text("Pi will keep the file in its data folder. You can start a new restore, but won’t be able to resume or undo this batch here.")
+            }
+        } else if let phase {
+            HStack(spacing: 10) {
+                Image(systemName: phase == .complete ? "checkmark.circle" : "arrow.counterclockwise.circle")
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(phase == .complete ? "Copies added" : phase == .pending ? "Restore interrupted" : phase == .keeping ? "Cleanup interrupted" : "Undo interrupted").bold()
+                    Text(phase == .pending ? "Resume from the local recovery file. Sync will wait until you finish." :
+                         phase == .complete ? "Keep the copies to delete the local recovery file, or undo this restore." :
+                         phase == .keeping ? "Your copies are safe. Finish removing the recovery file." :
+                         "Continue removing unchanged copies. Pi keeps your edits.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer()
+                if phase == .pending { Button("Resume") { resolve(.pending) } }
+                if phase == .keeping {
+                    Button("Finish cleanup") { resolve(.keeping) }
+                } else {
+                    Button(phase == .undoing ? "Resume undo" : "Undo…") {
+                        if phase == .undoing { resolve(.undoing) } else { confirmUndo = true }
+                    }
+                }
+                if phase == .complete { Button("Keep copies…") { confirmKeep = true } }
+            }
+            .padding(10).background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
+            .alert("Undo this restore (\(checkpoint?.count ?? 0))?", isPresented: $confirmUndo) {
+                Button("Cancel", role: .cancel) {}
+                Button("Undo unchanged copies", role: .destructive) { resolve(.undoing) }
+            } message: {
+                Text("Pi will remove unchanged copies and their pictures. Edited and open documents stay. If the sidebar changed, restored Spaces may stay together. This cannot recall copies already shared or synced.")
+            }
+            .alert("Keep these copies?", isPresented: $confirmKeep) {
+                Button("Cancel", role: .cancel) {}
+                Button("Keep copies") { resolve(.complete) }
+            } message: {
+                Text("Pi will delete the recovery file. You won’t be able to undo this batch later.")
+            }
+        }
     }
 
     var body: some View {
@@ -302,6 +445,7 @@ private struct PiRecoveryView: View {
                 Button("Browse local library", action: listLocal)
             }.disabled(busy)
             Divider()
+            recoveryControls.disabled(busy)
             if !issues.isEmpty {
                 DisclosureGroup("\(issues.count) warnings and skipped items") {
                     ScrollView {
@@ -313,7 +457,7 @@ private struct PiRecoveryView: View {
                 VStack(spacing: 14) {
                     Image(systemName: "doc.on.doc").font(.system(size: 44, weight: .light)).foregroundStyle(.secondary)
                     Text("Preview before restoring").font(.title3.bold())
-                    Text("Open a Pi backup, a text note or a readable JSON export. Select image files alongside loose Easels. Some Arc exports can be converted. Encrypted databases and sidebar references alone cannot restore documents.")
+                    Text("Choose a Pi backup, Spaces.json, a text note or a readable JSON export. Include the original pictures for Notes and Easels. You can review each item before adding it.")
                         .multilineTextAlignment(.center).foregroundStyle(.secondary).frame(maxWidth: 475)
                     Text("Browse your local library to make a portable backup.").font(.callout)
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -353,24 +497,27 @@ private struct PiRecoveryView: View {
             }
             Divider()
             Text(local ? "A Pi backup includes original images and Boost code in plain JSON. Keep the file private."
-                 : "Imports add new copies. Boosts stay off. Review their code and Zap rules separately in Code. Captures open as still images. Easels follow Pi’s existing sync settings.")
+                 : "Boosts stay off until you review their code and Zap rules. Captures open as still images. Restored Spaces and Easels follow your sync settings.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if !status.isEmpty { Text(verbatim: status).font(.caption).textSelection(.enabled) }
             HStack {
                 Button("Close", action: close).keyboardShortcut(.cancelAction)
                 Spacer()
                 Text("\(selected.count) selected").foregroundStyle(.secondary)
-                Button("Save backup…", action: export).disabled(selected.isEmpty)
+                if !chosen.contains(where: { if case .space = $0.content { return true }; return false }) {
+                    Button("Save backup…", action: export).disabled(selected.isEmpty)
+                }
                 if !local {
-                    Button("Add copies…") { confirm = true }.buttonStyle(.borderedProminent).disabled(selected.isEmpty)
+                    Button("Add copies…") { confirm = true }.buttonStyle(.borderedProminent).disabled(selected.isEmpty || phase != nil || damaged)
                 }
             }.controlSize(.large).disabled(busy)
         }.padding(22)
+        .onAppear { reloadCheckpoint() }
         .alert("Add \(selected.count) copies to Pi?", isPresented: $confirm) {
             Button("Cancel", role: .cancel) {}
-            Button("Add copies", action: restore)
+            Button("Add copies", action: verifyAndRestore)
         } message: {
-            Text("Existing documents stay unchanged. Each imported Boost stays off in its chosen profile. Review CSS, Zap rules and JavaScript in the Boost editor before using them.")
+            Text("Pi keeps a local recovery file until you keep or undo the copies. This includes selected content and a sidebar backup if you chose Spaces. Boosts stay off.")
         }
     }
 }
@@ -383,6 +530,12 @@ private struct PiRecoveryPreview: View {
             Label(row.detail, systemImage: row.icon).foregroundStyle(.secondary)
             Text(verbatim: row.title).font(.title2.bold())
             switch row.content {
+            case .space(let space):
+                Text("Adds a new Space to the current profile. Shared Favorites may also appear in its other Spaces.").foregroundStyle(.secondary)
+                ForEach(space.links.prefix(100).indices, id: \.self) { i in
+                    Text(verbatim: space.links[i]).lineLimit(3).textSelection(.enabled)
+                }
+                if space.links.count > 100 { Text("Only the first 100 addresses are listed.") }
             case .note(let n):
                 if let folder = n.originFolder {
                     Label(folder, systemImage: "folder").foregroundStyle(.secondary)

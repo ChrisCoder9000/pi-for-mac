@@ -70,7 +70,15 @@ enum BrowserManager {
 
 // The actual recovery row, profile resolver and batch commit run with local test
 // selection state. This checks routing without presenting a window.
-@MainActor private enum PiDocumentRecovery {
+@MainActor enum EaselFiles {
+    static var folder: URL { preconditionFailure() }
+    static func store(_ id: UUID) -> JSONStore<Easel> { preconditionFailure() }
+    static func listChanged() { preconditionFailure() }
+}
+@MainActor enum PiDocumentRecovery {
+    static func boardIsOpen(_ id: UUID) -> Bool { preconditionFailure() }
+    static func noteIsOpen(_ id: UUID) -> Bool { preconditionFailure() }
+    static func canResumeReconnect(_ id: UUID) -> Bool { false }
     static func canReconnect(_ id:UUID) -> Bool { false }
     static func didReconnect(_ id:UUID) { preconditionFailure() }
     static func saveBoard(_ source:PiDocumentArchive.Board, keepingIdentity:Bool = false) throws { preconditionFailure() }
@@ -87,6 +95,9 @@ enum BrowserManager {
     var status = ""
     var reconnect = Set<UUID>()
     private var boostTargets: [UUID:BoostTarget] = [:]
+    var phase: PiDocumentTransaction.Phase?
+    func reloadCheckpoint() { phase = transaction.phase }
+    var transaction: PiDocumentTransaction { PiDocumentTransaction(owner: profileID) }
     @TARGETS@
     @RESTORE@
 
@@ -104,7 +115,12 @@ enum BrowserManager {
         boostTargets[blocked.id] = BoostTarget(profileID:UUID())
         precondition(first.detail == "Boost · fixture.invalid" && first.codeCount > 0)
         restore()
-        precondition(restored == [first.id,second.id] && selected == [blocked.id])
+        precondition(restored.isEmpty && selected.count == 3 && transaction.phase == nil)
+        precondition(BuiltInBoosts.saved(home.boosts).count == 1 && BuiltInBoosts.saved(work.boosts).count == 1)
+        chosen.removeLast()
+        selected.remove(blocked.id)
+        restore()
+        precondition(restored == [first.id,second.id] && selected.isEmpty && phase == .complete)
         precondition(issues.count == 1 && issues[0].contains("existing profile"))
         let homeCopies = BuiltInBoosts.saved(home.boosts)
         precondition(homeCopies.count == 2 && BuiltInBoosts.saved(work.boosts).count == 2)

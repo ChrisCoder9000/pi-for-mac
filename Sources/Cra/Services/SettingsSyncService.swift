@@ -385,6 +385,25 @@ extension SettingsSyncService {
 
     /// The sidebar, the settings or an easel changed: a look (and a write) a few seconds after the last change,
     /// if more changed than when tabs were last active (#598). The store and the watcher on the easel folder call it.
+    /// Never publish a partial recovery or merge a remote snapshot into it.
+    /// Check the journal on disk so the hold survives a process exit, including
+    /// before the profile's Document Recovery window has reopened.
+    private static let recoveryHold = "Sync paused. Resume or undo the interrupted restore in Document Recovery."
+    private func canSyncRecovery() -> Bool {
+        let pending = [nil] + store.profiles.map { Optional($0.id) }
+        for profile in pending {
+            let path = AppPaths.supportDir.appendingPathComponent("Pi Recovery " + (profile?.uuidString ?? "Default"))
+            if ["pending.restore", "undoing.restore"].contains(where: {
+                FileManager.default.fileExists(atPath: path.appendingPathComponent($0).path)
+            }) {
+                error = Self.recoveryHold
+                return false
+            }
+        }
+        if error == Self.recoveryHold { error = nil }
+        return true
+    }
+
     func changedHere() {
         guard isEnabled, folder != nil else { return }
         writeSoon?.cancel()
@@ -668,6 +687,7 @@ extension SettingsSyncService {
     /// Keep the review open during picture work. A retry rechecks the exact
     /// manifest and this Mac's data before touching either sidebar.
     func resolvePairing(_ expected: UUID, _ action: PairingAction) {
+        guard canSyncRecovery() else { return }
         guard let review = pairing, expected == review.preview.id, let folder, picturesRunning == nil else { return }
         error = nil
         switch look(at: folder) {
@@ -797,6 +817,7 @@ extension SettingsSyncService {
     }
 
     private func pollNow(_ folder: URL) {
+        guard canSyncRecovery() else { return }
         lookNow(folder)
         sendUnsentBundle()
     }
@@ -1223,6 +1244,7 @@ extension SettingsSyncService {
     /// Pictures first, on a picture task when the folder lacks any or holds one damaged; then, on the main thread,
     /// the easel JSONs, the three files and the manifest last.
     private func writeBundle(reviewed: UUID? = nil) {
+        guard canSyncRecovery() else { return }
         guard let folder else { return }
         bundleWrites += 1
         do {
@@ -1592,6 +1614,9 @@ extension SettingsSyncService {
     @discardableResult
     private func apply(_ manifest: SyncManifest, _ bundle: Bundle, merge: Bool = true, remember: Bool = true,
                        pairingKeys: Data? = nil, retry: (@MainActor () -> Void)?) throws -> Bool {
+        guard canSyncRecovery() else {
+            throw CocoaError(.fileWriteNoPermission, userInfo: [NSLocalizedDescriptionKey: Self.recoveryHold])
+        }
         // An easel folder this Mac can't list or read is no proof of easels gone: merged with it, the other Mac's edits
         // would be lost, and the bundle remembered. Held, as a write is, and tried again at the next look.
         let here = localEasels()
@@ -2423,6 +2448,7 @@ extension SettingsSyncService {
 
     /// CloudKit: a bundle this Mac just wrote into the mirror goes up now rather than at the next poll.
     func sendUnsentBundle() {
+        guard canSyncRecovery() else { return }
         if let cloud, location == .iCloud, cloud.hasUnsentBundle { scheduleCloudRound() }
     }
 

@@ -162,14 +162,29 @@
         let updated = try local.save(changed, title: "Waiting for a picture", body: changed.body + " modified")
         let ready = PiDocumentReader.read([notes, image])
         precondition(ready.notesAwaitingPictures.isEmpty && ready.issues.isEmpty)
-        // The user selected this image at review. Replacing the source file
-        // afterward must never inject the changed image into that selection.
+        // Restoring the missing sidecar reconstructs the exact revision
+        // imported above. Retrying it must not create another copy.
+        precondition(ready.documents.notes[0] == theirs)
+        let repeated = try PiDocumentRow(.note(ready.documents.notes[0])).restore(to: local, boostProfile: nil)
+        precondition(!repeated)
+        let afterRetry = try local.index().entries
+        precondition(afterRetry.count == beforeNotes.count && afterRetry.contains(updated))
+        var revision = missing
+        revision.revision += 1
+        revision.body += " next revision"
+        try PiDocumentArchive(notes: [revision]).encoded().write(to: notes)
+        let approved = PiDocumentReader.read([notes, image])
+        precondition(PiDocumentReader.unchanged(approved.revisions) && approved.notesAwaitingPictures.isEmpty)
+        let transaction = PiDocumentTransaction(owner: nil)
+        let count = try transaction.stage(notes: approved.documents.notes, boards: [], boosts: [], reconnect: [])
+        precondition(count == 1)
         try Data("changed after review".utf8).write(to: image)
-        try PiDocumentRow(.note(ready.documents.notes[0])).restore(to: local, boostProfile: nil)
+        precondition(!PiDocumentReader.unchanged(approved.revisions))
+        try transaction.resume(profileExists: { _ in false })
         let reloaded = try PiNoteStore(root: root, profile: nil).index().entries
         precondition(reloaded.count == beforeNotes.count + 1 && reloaded.contains(updated))
         let added = reloaded.filter { item in !beforeNotes.contains(where: { $0.id == item.id }) }
-        precondition(added.count == 1 && added[0].pictures == ["a.png": png] && added[0].body == theirs.body)
-        print("PASS Explicit retry used the reviewed picture bytes after a source change. One new copy and the edited original survived reopening")
+        precondition(added.count == 1 && added[0].pictures == ["a.png": png] && added[0].body == revision.body)
+        print("PASS Retry deduplicated the same revision. A staged newer revision used the reviewed picture after a source change and preserved the edited original")
     }
 }

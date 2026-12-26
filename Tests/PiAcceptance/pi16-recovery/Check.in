@@ -1,0 +1,78 @@
+
+private extension PiRecoveryView {
+    mutating func example() {
+        let space = PiDocumentRow(.space(.init(data: Data(), title: "Work", links: ["https://example.org/research", "https://example.org/reports"], revision: Data())))
+        let note = PiDocumentRow(.note(PiNote(id: UUID(), title: "Field Notes", body: "Offline copy", changed: Date(), revision: 1)))
+        let board = PiDocumentRow(.board(.init(easel: Easel(title: "Sketches"), pictures: [:])))
+        let boost = PiDocumentRow(.boost(Boost(host: "example.org", name: "Reader")))
+        _rows = State(initialValue: [space, note, board, boost])
+        _inspected = State(initialValue: space.id)
+        _selected = State(initialValue: [space.id, board.id])
+        _status = State(initialValue: "4 documents available")
+    }
+}
+
+@main @MainActor enum Check {
+    enum Stop: Error { case interrupted }
+    static let target = URL(fileURLWithPath: CommandLine.arguments[2], isDirectory: true)
+    static let store = PiNoteStore(root: AppPaths.supportDir, profile: nil)
+    static let sidebar = SidebarStore()
+    static let transaction = PiDocumentTransaction(owner: nil, sidebar: sidebar)
+    static func main() throws {
+        NSApplication.shared.setActivationPolicy(.prohibited)
+        let note = PiNote(id: UUID(), title: "Field Notes", body: "Offline copy", changed: Date(), revision: 1)
+        func prepare() throws {
+            _ = try transaction.stage(notes: [note], boards: [], boosts: [], reconnect: [])
+        }
+        try render("empty")
+        try render("preview")
+        try prepare()
+        try render("pending")
+        try transaction.resume(profileExists: { _ in false })
+        try render("complete")
+        do { _ = try transaction.undo(profileExists: { _ in false }) { throw Stop.interrupted } }
+        catch Stop.interrupted {}
+        try render("undoing")
+        _ = try transaction.undo(profileExists: { _ in false })
+        try prepare()
+        try transaction.resume(profileExists: { _ in false })
+        do { try transaction.discard { throw Stop.interrupted } }
+        catch Stop.interrupted {}
+        try render("keeping")
+        try transaction.discard()
+        precondition(transaction.phase == nil)
+    }
+
+    static func render(_ step: String) throws {
+        for dark in [false, true] {
+            let frame = NSRect(x: -5000, y: -5000, width: dark ? 660 : 840, height: dark ? 470 : 590)
+            var sheet = PiRecoveryView(store: store, profile: "Personal", sidebar: sidebar, profileID: nil, close: {})
+            if step == "preview" { sheet.example() }
+            let view = sheet
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color(nsColor: .windowBackgroundColor))
+                .environment(\.controlActiveState, .key)
+                .environment(\.colorScheme, dark ? .dark : .light)
+            let host = PiDocumentRecovery.sheetHost(view)
+            let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+            window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+            window.isReleasedWhenClosed = false
+            window.alphaValue = 0
+            window.ignoresMouseEvents = true
+            window.contentView = host
+            window.setContentSize(frame.size)
+            window.orderBack(nil)
+            defer { window.orderOut(nil) }
+            window.layoutIfNeeded()
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.18))
+            host.layoutSubtreeIfNeeded()
+            precondition(host.bounds.size == frame.size)
+            guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { exit(9) }
+            host.cacheDisplay(in: host.bounds, to: rep)
+            let name = step + (dark ? "-dark" : "-light")
+            guard let png = rep.representation(using: .png, properties: [:]), png.count > 5000 else { exit(10) }
+            try png.write(to: target.appendingPathComponent(name + ".png"))
+            print("PASS", name, Int(frame.width), Int(frame.height), png.count)
+        }
+    }
+}
