@@ -40,17 +40,27 @@ def verify(suffix, info):
     state('retained',[progress,progress],0)
     commands=re.findall('download control: (.*)$',before,re.M)
     info['commands']=commands
-    cancel=suffix.endswith('cancel')
-    assert commands==['no unique active target']*3+['open profile manager','pause','resume']+(['cancel'] if cancel else []),commands
+    manager=suffix.startswith('manager')
+    cancel=manager or suffix.endswith('cancel')
+    direct=[] if manager else ['pause','resume']+(['cancel'] if cancel else [])
+    assert commands==['no unique active target']*3+['open profile manager']+direct,commands
     normal='Default'
     other='Profile B0000000-0000-0000-0000-000000000001'
     first,second=(other,normal) if suffix.endswith('reverse') else (normal,other)
     opened=line(stdout,'Cra browser windows manager: ')
     assert 'open=chrome://downloads/' in opened and opened.endswith(' profile='+second),opened
     info['manager']=second
-    state('remaining',[progress],1)
-    state('paused',['Paused'],1)
-    state('resumed',[progress],1)
+    if manager:
+        actions=re.findall(r'"value":"clicked ([a-z-]+)"',stdout)
+        assert actions==['more-actions','pause-or-resume']*2+['more-actions','cancel'],actions
+        info['actions']=actions
+        state('paused',[progress,'Paused'],0)
+        state('resumed',[progress,progress],0)
+        state('cancelled',[progress,'Cancelled'],0)
+    else:
+        state('remaining',[progress],1)
+        state('paused',['Paused'],1)
+        state('resumed',[progress],1)
     total=1 if cancel else 2
     state('done',['Cancelled'] if cancel else [],total,False)
     state('restarted',[],0,False,after)
@@ -80,7 +90,9 @@ for suffix in sys.argv[2:]:
     try:
         verify(suffix,record)
         record['status']='PASS'
-        record['message']='Distinct rows and profile manager. Ambiguous controls blocked. The remaining transfer responded to pause and resume. Files and owners verified after relaunch.'
+        record['message']=('Profile manager independently paused, resumed and cancelled the second download during an ID collision. The first file and owner survived relaunch.'
+                           if suffix.startswith('manager') else
+                           'Distinct rows and profile manager. Ambiguous controls blocked. The remaining transfer responded to pause and resume. Files and owners verified after relaunch.')
     except (AssertionError,ValueError,KeyError,IndexError,OSError) as exc:
         record.update(status='FAIL',message=str(exc))
     print(record['status'],'B10',name,record['message'])

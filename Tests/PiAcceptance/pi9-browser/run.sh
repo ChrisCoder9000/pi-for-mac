@@ -18,9 +18,9 @@ cp -R Tests/Fixtures "$work/Tests/"
 python3 -IS "$suite/../pi8-browser/fixture.py" "$work"
 python3 -IS "$suite/fixture.py" "$work"
 cd "$work"
-if [[ $# = 0 ]]; then set -- overlap overlap-reverse overlap-cancel; fi
+if [[ $# = 0 ]]; then set -- overlap overlap-reverse overlap-cancel manager manager-reverse; fi
 for suffix in "$@"; do
-    case "$suffix" in overlap|overlap-reverse|overlap-cancel);; *) exit 2;; esac
+    case "$suffix" in overlap|overlap-reverse|overlap-cancel|manager|manager-reverse);; *) exit 2;; esac
     name="pi9-transfer-$suffix"
     bash test-local.sh "$name" | tee "case-$suffix.log"
 done
