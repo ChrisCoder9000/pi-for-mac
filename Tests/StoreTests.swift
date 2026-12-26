@@ -12607,6 +12607,20 @@ enum StoreTests {
         let dbURL = dir.appendingPathComponent("Cookies")
         var db: OpaquePointer?
         expect(sqlite3_open_v2(dbURL.path, &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nil) == SQLITE_OK, "create test Cookies db")
+        CredentialImport.repairImportedCookies(profileDir: dir)
+        expect(!fm.fileExists(atPath: dir.appendingPathComponent(CredentialImport.cookiesRepairedMarker).path),
+               "a missing cookies table must allow retry")
+        let loginMarker = dir.appendingPathComponent(CredentialImport.loginsRepairedMarker)
+        var logins: OpaquePointer?
+        expect(sqlite3_open(dir.appendingPathComponent("Login Data").path, &logins) == SQLITE_OK, "open login fixture")
+        defer { sqlite3_close(logins) }
+        CredentialImport.repairImportedLogins(profileDir: dir)
+        expect(!fm.fileExists(atPath: loginMarker.path), "a failed login query must allow retry")
+        expect(sqlite3_exec(logins, "CREATE TABLE logins (scheme INTEGER, signon_realm TEXT)", nil, nil, nil) == SQLITE_OK, "create login schema")
+        CredentialImport.repairImportedLogins(profileDir: dir)
+        expect(fm.fileExists(atPath: loginMarker.path), "a successful empty scan completes repair")
+        expect(SQLite.completeRows(db, "SELECT 1 UNION ALL SELECT abs(-9223372036854775808)") == nil,
+               "a step error after one row must discard partial results")
         let schema = """
             CREATE TABLE cookies (
                 host_key TEXT NOT NULL, name TEXT NOT NULL, path TEXT NOT NULL,
