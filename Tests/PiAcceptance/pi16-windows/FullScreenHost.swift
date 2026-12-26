@@ -10,6 +10,7 @@ guard CommandLine.arguments.count == 2, let processID = Int32(CommandLine.argume
 }
 let screen = testScreen
 let pid = processID
+let player = ProcessInfo.processInfo.environment["PI_TEST_PLAYER"] == "1"
 application.setActivationPolicy(.regular)
 let rect = NSRect(x: screen.frame.midX - 330, y: screen.frame.midY - 250, width: 660, height: 500)
 let host = NSWindow(contentRect: rect, styleMask: [.titled, .resizable, .closable],
@@ -30,7 +31,7 @@ host.collectionBehavior = [.fullScreenPrimary]
     return rows.prefix(index).contains { row in
         guard row[kCGWindowOwnerPID as String] as? Int32 == pid,
               let rect = frame(row), full.contains(rect) else { return false }
-        return rect.width >= 300 && rect.height >= 200 && rect.width < full.width
+        return rect.width >= (player ? 175 : 300) && rect.height >= (player ? 95 : 200) && rect.width < full.width
     }
 }
 
@@ -79,7 +80,13 @@ _ = Timer.scheduledTimer(timeInterval: 0.1, target: pump,
             exit(4)
         }
     case .ready:
-        success = FileManager.default.fileExists(atPath: "check") && aboveHost()
+        if player && elapsed < 19 && !FileManager.default.fileExists(atPath: "check") {
+            if application.isActive && host.isKeyWindow && aboveHost() && !FileManager.default.fileExists(atPath: "visible") {
+                FileManager.default.createFile(atPath: "visible", contents: nil)
+            }
+            return
+        }
+        success = FileManager.default.fileExists(atPath: "check") && (player || aboveHost())
         if success || elapsed > 19 {
             host.toggleFullScreen(nil)
             advance(to: .leaving)

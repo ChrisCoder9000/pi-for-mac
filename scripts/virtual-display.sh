@@ -50,7 +50,7 @@ while [ $# -gt 0 ]; do
 done
 
 if [ "$saw_sep" -eq 1 ] && [ ${#cmd[@]} -eq 0 ]; then
-  echo "usage: scripts/virtual-display.sh [width height] -- <command> [args...]" >&2
+  echo "usage: scripts/virtual-display.sh [width height [1|2]] -- <command> [args...]" >&2
   exit 2
 fi
 

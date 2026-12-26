@@ -11,7 +11,19 @@ enum HitchMonitor {
 
     /// CRA_TEST_BACKGROUND=1: a test instance measured behind other apps. Scripted commands
     /// don't bring it to the front, and App Nap doesn't slow it down.
-    static let background = ProcessInfo.processInfo.environment["CRA_TEST_BACKGROUND"] == "1"
+    static let background: Bool = {
+        let env = ProcessInfo.processInfo.environment
+        guard env["CRA_TEST_BACKGROUND"] == "1" else { return false }
+        // Foreground scenarios need real activation on the virtual display,
+        // including transitions from another full-screen app. Keep the
+        // disposable profile and test storage environment intact.
+        let foregroundFixture = env["PI_TEST_FOREGROUND"] == "1"
+            && env["CRA_TEST_SCREEN"] == "Cra Test Display"
+            && env["CRA_COMMAND_FILE"]?.isEmpty == false
+            && env["CRA_DATA_DIR"]?.isEmpty == false
+            && env["PI_DATA_DIR"] == env["CRA_DATA_DIR"]
+        return !foregroundFixture
+    }()
     nonisolated(unsafe) private static var activity: NSObjectProtocol?
 
     static func startIfRequested() {

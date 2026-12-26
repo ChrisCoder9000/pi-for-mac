@@ -81,8 +81,10 @@ extension LittleWindowController {
         guard browser === self.browser else { return }
         if !docked { devToolsPlaceholder = nil }
         guard devToolsDocked != docked else { return }
+        let followsFocus = !docked && window?.isKeyWindow == true && !isParked
         devToolsDocked = docked
         syncDevToolsWindow()
+        if followsFocus { take(.init(takesKeys: true)) }
     }
 
     func browser(_ browser: CraBrowser, devToolsShowsPanel panel: String) {

@@ -3937,8 +3937,13 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
         guard let id = tabID(of: browser) else { return }
         if !docked { devToolsPlaceholders[id] = nil }
         guard devToolsDockedState[id] != docked else { return }
+        // The reused inspector already has a title bar, so detaching it again
+        // only orders it front. Transfer the keys on this transition alone.
+        let followsFocus = !docked && devToolsDockedState[id] == true
+            && visibleTabID == id && container.window?.isKeyWindow == true
         devToolsDockedState[id] = docked
         delegate?.browserManagerDevToolsChanged()
+        if followsFocus { delegate?.browserManagerDevToolsTakeKeys(id) }
     }
 
     func browser(_ browser: CraBrowser, devToolsShowsPanel panel: String) {

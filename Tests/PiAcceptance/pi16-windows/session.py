@@ -77,20 +77,7 @@ def check_overlay(base, child, url, send, expect):
     print("PASS routed link in a Little Window above an independent full-screen app")
 
 
-def run(base, url, restore, overlay=False):
-    store = base / "profile"
-    shutil.copytree(seed, store)
-    values = {
-        "hasSeenImportPrompt": True,
-        "toolbarDefaultMigrated": True,
-        "showToolbar": False,
-        "restoreWindows": restore,
-        "autoArchiveEnabled": False,
-        "searchSuggestions": False,
-    }
-    if overlay:
-        values.update(defaultLinkDestination={"littleWindow": {}})
-    (store / "settings.json").write_text(json.dumps(values))
+def environment(base, store, display_required):
     home = base / "home"
     (home / "Library/Logs/DiagnosticReports").mkdir(parents=True)
     (home / "Downloads").mkdir()
@@ -107,13 +94,41 @@ def run(base, url, restore, overlay=False):
         CRA_DATA_DIR=str(store),
         PI_DATA_DIR=str(store),
         CRA_STANDARD_POPUP_LISTS="",
-        CRA_TEST_PASTEBOARD="local.pi.synthetic.recovery." + str(os.getpid()),
+        CRA_TEST_PASTEBOARD="local.pi.synthetic.recovery." + str(os.getpid()) + "." + base.name,
     )
-    if overlay:
+    if display_required:
         display = os.environ.get("CRA_TEST_SCREEN")
         if display != "Cra Test Display":
-            raise RuntimeError("Run the overlay check via scripts/virtual-display.sh")
+            raise RuntimeError("Run the foreground check via scripts/virtual-display.sh")
+        subprocess.run(
+            [
+                "xcrun",
+                "swift",
+                "-e",
+                'import AppKit; guard NSScreen.screens.contains(where: { $0.localizedName == "Cra Test Display" }) else { exit(2) }',
+            ],
+            check=True,
+        )
         env.update(CRA_TEST_SCREEN=display, CRA_TEST_LITTLE_SCREEN=display)
+
+    return env
+
+
+def run(base, url, restore, overlay=False):
+    store = base / "profile"
+    shutil.copytree(seed, store)
+    values = {
+        "hasSeenImportPrompt": True,
+        "toolbarDefaultMigrated": True,
+        "showToolbar": False,
+        "restoreWindows": restore,
+        "autoArchiveEnabled": False,
+        "searchSuggestions": False,
+    }
+    if overlay:
+        values.update(defaultLinkDestination={"littleWindow": {}})
+    (store / "settings.json").write_text(json.dumps(values))
+    env = environment(base, store, overlay)
 
     def send(command):
         with commands.open("a") as f:
