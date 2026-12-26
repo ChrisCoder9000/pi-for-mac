@@ -1,6 +1,14 @@
-# Pi for Mac · Preview 16 development build
+# Pi for Mac · Preview 16
 
-The local build includes the community fixes for sidebar startup and MCP connections. The published installer and update channel still offer [Preview 15](PREVIEW-15.md).
+Preview 16 adds resumable document recovery, selective folder sync, profile-specific history clearing and fixes for window focus. It also includes community fixes for sidebar startup and MCP connections.
+
+## Install or update
+
+If you use Preview 13, 14 or 15, save your work and let downloads finish. Wait for the sidebar notification or choose **Pi → Check for Updates…**. You can review the notes, download the update and choose **Install and Relaunch**. Open **Help → Release Notes** to read the changes again.
+
+For a new installation or an upgrade from Preview 12 or earlier, quit Pi first. Open the [Apple silicon disk image](https://github.com/ChrisCoder9000/pi-for-mac/releases/download/v0.1.0-pi.16/Pi-for-Mac-arm64.dmg) on macOS 14 or later and drag Pi to Applications. Pi and the disk image are signed with Developer ID and notarized by Apple.
+
+**Use a disposable macOS account with synthetic data.** The engine still shares the upstream Cra Safe Storage identity. Avoid personal passwords, real sessions and sensitive imports. Keep Gatekeeper enabled.
 
 ## Review import counts across tools
 
@@ -21,7 +29,6 @@ In Privacy settings, check which extension controls the current profile’s prox
 ## Work across windows
 
 Detaching Developer Tools a second time gives the inspector keyboard focus. Press ⌘W there to dismiss the inspector while keeping the page open. The same shortcut works in Little Pi.
-
 
 The floating sidebar stays open while you rename or drag a tab. When you return to Pi after an unexpected stop, the last ordinary window you used receives browser commands. With window restoration off, only that window reopens. Private windows stay out of the saved session.
 
@@ -48,6 +55,10 @@ The optional [local viewer](LOCAL-VIEWER.md) serves published titles and text on
 Pi rechecks the approved profile, source path, identifier and manifest before installing an imported extension. A successful import preserves the selected profile’s toolbar pins in order. Settings shows the registration state. Review the options and site permissions after restarting. Pi skips an existing installation during import. A registration record alone cannot prove that a background worker started.
 
 Live folders and Favorite previews discard stale results and stop follow-up requests when their access ends. A request already sent to a provider may finish.
+
+## Known limits
+
+Double-clicking a floating video while another app is full screen can put the video back in the page without switching to its desktop. Switch to the Pi window to resume viewing. Some Arc shortcut records need manual review. Finder file promises and combined extension import undo still need verification.
 
 ## Verify the changes
 

@@ -21,7 +21,9 @@ The default case is `auto`. Running all cases exercises eight paths on Preview 1
 | `channel-default` | With the standard preferences, a signed experimental release stays hidden during a scheduled check. Checking manually reports that Pi is current. |
 | `channel-opt-in` | With `pi.update.experimental` enabled, the experimental offer and its notes appear. Both channel checks disable automatic downloads and verify that Pi makes no archive request. |
 
-Both network failure cases verify the previous signed app, profile and Space IDs, update and browser preferences, and the same open tab after restarting.\n\nThe installation cases verify the incoming version, numeric build, bundle identifier, code signature, retained tab ID, automatic changelog, reopening the notes, the up-to-date state and a further launch without a repeated popup. The checks use Pi's command file, updater actions and SwiftUI click targets inside the fixture. They do not send clicks to other apps.
+Both network failure cases verify the previous signed app, profile and Space IDs, update and browser preferences, and the same open tab after restarting.
+
+The installation cases verify the incoming version, numeric build, bundle identifier, code signature, retained tab ID, automatic changelog, reopening the notes, the up-to-date state and a further launch without a repeated popup. The checks use Pi's command file, updater actions and SwiftUI click targets inside the fixture. They do not send clicks to other apps.
 
 ## Isolation
 
@@ -31,8 +33,8 @@ Use `--prepare-only` to validate temporary signatures and packaging without laun
 
 ## Upgrade across distinct builds
 
-To check persisted windows, profiles, tabs and default browser handlers through an upgrade from Preview 13 to Preview 14, pass the saved Preview 13 bundle to the separate profile rehearsal. It launches each build on the same disposable profile.
+To check persisted windows, profiles, tabs and default browser handlers through an upgrade from Preview 15 to Preview 16, pass the saved Preview 15 bundle to the separate profile rehearsal. It launches each build on the same disposable profile.
 
 ```sh
-bash Tests/PiAcceptance/pi6-upgrade/run.sh "/absolute/path/to/Pi Preview 13/Pi.app"
+bash Tests/PiAcceptance/pi6-upgrade/run.sh "/absolute/path/to/Pi Preview 15/Pi.app"
 ```
