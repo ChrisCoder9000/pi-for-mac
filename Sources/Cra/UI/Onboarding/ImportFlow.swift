@@ -104,6 +104,7 @@ final class ImportFlowModel {
     var installPins = false
     var profileNameMap: [String: String] = [:]
     var extensionInfo: [String: PiExtensionDetails] = [:]
+    private var reviewedPins: [String: [String]] = [:]
     var installedByImport: Set<String> = []
     var importStore: SidebarStore { store }
     private var profileKey: String { source?.rawValue ?? "File" }
@@ -228,10 +229,13 @@ final class ImportFlowModel {
             else { review.targets[folder] = folder == "Default" ? .existing("Default") : .create }
         }
         extensionInfo = [:]
+        reviewedPins = [:]
         if let source {
             var pinned: [String: Set<String>] = [:]
             for folder in Set(extensions.flatMap { $0.profiles.keys }) where !folder.contains("/") && folder != "." && folder != ".." {
-                pinned[folder] = Set(ExtensionImporter.pinnedIDs(inProfile: source.dataDir.appendingPathComponent(folder)) ?? [])
+                let ids = ExtensionImporter.pinnedIDs(inProfile: source.dataDir.appendingPathComponent(folder)) ?? []
+                reviewedPins[folder] = ids
+                pinned[folder] = Set(ids)
             }
             for item in extensions { extensionInfo[item.id] = PiExtensionDetails(item, pinned: pinned) }
         }
@@ -1235,16 +1239,19 @@ extension ImportFlowModel {
         }
     }
 
-    /// Each profile the import used shows the toolbar pins its source profile had; Default first,
-    /// so its list is in place before the file exists.
+    /// Imported pins belong only to the selected destination. In particular
+    /// Default's pins must not become the fallback for every other profile.
     private func seedPinnedExtensions(_ map: ImportProfileMap, selected: Set<String>) {
-        guard let source else { return }
-        for (folder, target) in map.folders.sorted(by: { $0.value == "Default" && $1.value != "Default" }) {
-            guard let ids = ExtensionImporter.pinnedIDs(inProfile: source.dataDir.appendingPathComponent(folder, isDirectory: true)) else { continue }
-            let approved = ids.filter { id in
-                selected.contains(id) && extensions.contains { $0.id == id && review.extensionSources(id, $0.profiles).contains(folder) }
+        for (folder, target) in map.folders.sorted(by: { $0.key < $1.key }) {
+            // Keep the reviewed pin order. Chromium derives a new runtime ID for
+            // keyless unpacked extensions when their installation path changes.
+            let approved = (reviewedPins[folder] ?? []).compactMap { id -> String? in
+                guard selected.contains(id), extensions.contains(where: {
+                    $0.id == id && review.extensionSources(id, $0.profiles).contains(folder)
+                }) else { return nil }
+                return ExtensionStore.shared.entries.first { $0.id == id }?.extensionID
             }
-            if !approved.isEmpty { ExtensionStore.shared.seedPinned(approved, inProfile: target) }
+            for id in approved { ExtensionStore.shared.setPinned(id, true, inProfile: target) }
         }
     }
 
@@ -1258,13 +1265,14 @@ extension ImportFlowModel {
     private func importExtensions(_ chosen: [ImportableExtension], tile i: Int) async {
         var failed: [String] = []
         for ext in chosen {
-            guard let profiles = targetProfiles(of: ext), let reviewed = extensionInfo[ext.id],
-                  let manifest = reviewed.manifest, reviewed.stillMatches(ext), !ExtensionStore.isInstalled(id: ext.id) else {
+            guard let dataDir = source?.dataDir, let profiles = targetProfiles(of: ext), let reviewed = extensionInfo[ext.id],
+                  let manifest = reviewed.manifest, reviewed.compatible, !ExtensionStore.isInstalled(id: ext.id) else {
                 failed.append(ext.name)
                 continue
             }
+            let sources = review.extensionSources(ext.id, ext.profiles)
             let ok = await Task.detached(priority: .userInitiated) { () -> Bool in
-                (try? ExtensionStore.importExtension(ext, profiles: profiles, reviewedManifest: manifest)) != nil
+                (try? ExtensionStore.installReviewed(ext, from: dataDir, sources: sources, targets: profiles, manifest: manifest)) != nil
             }.value
             if ok { importedExtensionCount += 1; installedByImport.insert(ext.id) } else { failed.append(ext.name) }
         }

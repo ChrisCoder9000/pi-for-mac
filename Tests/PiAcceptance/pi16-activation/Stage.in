@@ -1,0 +1,193 @@
+import AppKit
+import CraEngine
+import Foundation
+
+// DETAILS
+struct Review {
+    var disabledExtensions = [String: Set<String>]()
+    func allowed(_ folder: String) -> Bool { true }
+    // SOURCES
+}
+
+@main
+@MainActor
+final class Stage {
+    enum Status { case waiting, done, failed }
+    struct Tile { var detail = ""; var state = Status.waiting }
+    struct Settings { var chromeEngine = false }
+    struct Store { var settings = Settings() }
+    var source: ImportSource? = .arc
+    var categories = [Tile()]
+    var store = Store()
+    var importedExtensionCount = 0
+    var failures = [String]()
+    var review = Review()
+    let proposedNames = ["Default": "Hobbies", "Profile 1": "Home", "Profile 2": "Other"]
+    var importedProfiles = ImportProfileMap(folders: ["Profile 1": "Default"])
+    var extensions = [ImportableExtension]()
+    var reviewedPins = [String: [String]]()
+    var extensionInfo = [String: PiExtensionDetails]()
+    var installedByImport = Set<String>()
+    // FLOW
+
+    static func main() async throws {
+        let subject = Stage()
+        let fm = FileManager.default
+        let fixture = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
+        let id = "fkceipaadhnmgengacinjlbngcedpnaf"
+        let keyless = CommandLine.arguments.last == "keyless"
+        let userData = ImportSource.arc.dataDir
+        print(keyless ? "Keyless installation" : "Keyed installation")
+        func source(_ folder: String) -> URL { userData.appendingPathComponent(folder, isDirectory: true) }
+        func package(_ folder: String) -> URL { source(folder).appendingPathComponent("Extensions/\(id)/1.0", isDirectory: true) }
+        func preferences(_ folder: String, _ off: Any, relative: String = "1.0") throws {
+            let item: [String: Any] = ["location": 1, "path": "\(id)/\(relative)", "disable_reasons": off]
+            let data = try JSONSerialization.data(withJSONObject: ["extensions": ["settings": [id: item]]])
+            try data.write(to: source(folder).appendingPathComponent("Secure Preferences"))
+        }
+        for name in ["Default", "Profile 1", "Profile 2"] {
+            try fm.createDirectory(at: package(name).deletingLastPathComponent(), withIntermediateDirectories: true)
+            try fm.copyItem(at: fixture, to: package(name))
+            if keyless {
+                let file = package(name).appendingPathComponent("manifest.json")
+                var manifest = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as! [String: Any]
+                manifest.removeValue(forKey: "key")
+                try JSONSerialization.data(withJSONObject: manifest, options: [.sortedKeys]).write(to: file)
+            }
+            try Data(name.utf8).write(to: package(name).appendingPathComponent("origin.txt"))
+            let prefs = try JSONSerialization.data(withJSONObject: ["extensions": ["pinned_extensions": [id]]])
+            try prefs.write(to: source(name).appendingPathComponent("Preferences"))
+            try preferences(name, name == "Default" ? [1] : [])
+        }
+        subject.extensions = ExtensionImporter.extensions(inUserData: userData)
+        let ext = subject.extensions[0]
+        precondition(subject.extensions.count == 1 && ext.id == id && ext.isEnabled && ext.profiles["Default"] == false)
+        precondition(ext.folder.path == package("Profile 1").path)
+        subject.review.disabledExtensions[id] = ["Profile 2"]
+        let folders = subject.review.extensionSources(id, ext.profiles)
+        precondition(folders == ["Profile 1"])
+        for name in ext.profiles.keys {
+            subject.reviewedPins[name] = ExtensionImporter.pinnedIDs(inProfile: source(name))
+        }
+        let details = PiExtensionDetails(ext, pinned: subject.reviewedPins.mapValues(Set.init))
+        subject.extensionInfo[id] = details
+        precondition(subject.eligible(ext) && details.pinned.contains("Profile 1"))
+        let manifest = details.manifest!
+        print("PASS Disabled Default copy skipped. Profile 1 eligible, Profile 2 explicitly excluded.")
+        func reject(_ message: String, requested: Set<String> = folders, snapshot: Data = manifest) {
+            do {
+                try ExtensionStore.installReviewed(ext, from: userData, sources: requested, targets: ["Default"], manifest: snapshot)
+                fatalError(message)
+            } catch {
+                precondition(!ExtensionStore.isInstalled(id: id))
+                print("PASS " + message)
+            }
+        }
+        reject("Cannot stage a disabled source", requested: ["Default"])
+        try preferences("Profile 1", 1)
+        reject("Disabled since review via a legacy mask")
+        try preferences("Profile 1", [1])
+        reject("Disabled since review via modern reasons")
+        try Data("{".utf8).write(to: source("Profile 1").appendingPathComponent("Secure Preferences"))
+        reject("Unreadable preferences block import")
+        try fm.copyItem(at: fixture, to: package("Profile 1").deletingLastPathComponent().appendingPathComponent("redirected"))
+        try preferences("Profile 1", [], relative: "redirected")
+        reject("Redirected installation with identical manifest blocked")
+        try preferences("Profile 1", [])
+        let preferred = package("Profile 1").appendingPathComponent("manifest.json")
+        var changed = try JSONSerialization.jsonObject(with: manifest) as! [String: Any]
+        changed["key"] = "AQIDBA=="
+        let changedBytes = try JSONSerialization.data(withJSONObject: changed)
+        try changedBytes.write(to: preferred)
+        reject("Manifest key does not identify the selected extension", snapshot: changedBytes)
+        try manifest.write(to: preferred)
+        try (manifest + Data([32])).write(to: package("Profile 2").appendingPathComponent("manifest.json"))
+        reject("Two selected profiles with differing manifests require review", requested: ["Profile 1", "Profile 2"])
+        // Confirm that dropping the mismatched profile from the selection
+        // does not prevent the original reviewed profile from loading.
+        let result = ExtensionStore.shared
+        var priorPins = [String]()
+        if keyless {
+            // A hand-pinned extension already exists in the destination.
+            let manual = ExtensionStore.directory.appendingPathComponent("prior", isDirectory: true)
+            try fm.createDirectory(at: manual, withIntermediateDirectories: true)
+            let data = try JSONSerialization.data(withJSONObject: ["manifest_version": 3, "name": "Existing", "version": "1.0"])
+            try data.write(to: manual.appendingPathComponent("manifest.json"))
+            result.reload()
+            let prior = result.entries.first(where: { $0.id == "prior" })!
+            result.setPinned(prior.extensionID, true, inProfile: "Default")
+            priorPins = [prior.extensionID]
+        }
+        await subject.importExtensions([ext], tile: 0)
+        precondition(subject.installedByImport == [id] && subject.importedExtensionCount == 1)
+        precondition(subject.store.settings.chromeEngine && subject.categories[0].state == .done)
+        subject.seedPinnedExtensions(subject.importedProfiles, selected: subject.installedByImport)
+        guard let entry = result.entries.first(where: { $0.id == id }) else { fatalError("Missing import") }
+        precondition(result.registrationLine(for: entry, profiles: [("Default", "Home")]) == "Waiting for restart")
+        precondition(result.isPinned(entry.extensionID, inProfile: "Default") && entry.profiles == ["Default"])
+        precondition((entry.extensionID != id) == keyless)
+        let reopenedPins = ExtensionStore()
+        precondition(reopenedPins.pinnedIDs(inProfile: "Default") == priorPins + [entry.extensionID])
+        precondition(reopenedPins.pinnedIDs(inProfile: "Profile 2").isEmpty)
+        subject.seedPinnedExtensions(subject.importedProfiles, selected: subject.installedByImport)
+        precondition(result.pinnedIDs(inProfile: "Default") == priorPins + [entry.extensionID])
+        print("PASS Reviewed pin appended once in Default only. Other profile and existing order intact.")
+        if keyless {
+            precondition(!result.isPinned(id, inProfile: "Default"))
+            print("PASS Keyless pin follows the destination runtime ID when the source ID changes")
+        }
+        let origin = try String(contentsOf: entry.url.appendingPathComponent("origin.txt"), encoding: .utf8)
+        precondition(origin == "Profile 1")
+        print("PASS Reviewed package, selected source bytes, pin, scope and Waiting for restart")
+        let scope = AppPaths.file("extension-profiles.json")
+        let pins = AppPaths.file("pinned-extensions.json")
+        let oldScope = try Data(contentsOf: scope)
+        let oldPins = try Data(contentsOf: pins)
+        do {
+            try ExtensionStore.installReviewed(ext, from: userData, sources: folders, targets: ["Profile 2"], manifest: manifest)
+            fatalError("An existing installation was replaced")
+        } catch {
+            let current = try Data(contentsOf: entry.url.appendingPathComponent("manifest.json"))
+            let after = try Data(contentsOf: scope)
+            let pinned = try Data(contentsOf: pins)
+            precondition(current == manifest && oldScope == after && pinned == oldPins)
+            print("PASS Rejected conflicting installation. Version, scope and toolbar pins unchanged.")
+        }
+        // An explicitly requested local reinstall can replace only within
+        // the existing scope. Fail during staging and verify the previous
+        // installation is still the exact set handed to Pi at next launch.
+        let replacement = AppPaths.file("candidate")
+        try fm.copyItem(at: fixture, to: replacement)
+        try Data("{".utf8).write(to: replacement.appendingPathComponent("manifest.json"))
+        let candidate = ImportableExtension(id: id, name: "Broken", version: "2.0", folder: replacement,
+                                             isEnabled: true, icon: nil)
+        do {
+            try ExtensionStore.importExtension(candidate, profiles: ["Default"])
+            fatalError("Invalid replacement succeeded")
+        } catch {
+            let current = try Data(contentsOf: entry.url.appendingPathComponent("manifest.json"))
+            let after = try Data(contentsOf: scope)
+            let pinned = try Data(contentsOf: pins)
+            precondition(current == manifest && oldScope == after && pinned == oldPins)
+            let folders = try fm.contentsOfDirectory(atPath: AppPaths.supportDir.path)
+            precondition(!folders.contains { $0.hasPrefix(".pi-extension-") })
+            print("PASS Failed same-scope replacement left original version, scope and pins intact. No staging files.")
+        }
+        let second = Stage()
+        second.extensions = [ext]
+        second.extensionInfo[id] = PiExtensionDetails(ext, pinned: [:])
+        precondition(!second.eligible(ext))
+        await second.importExtensions([ext], tile: 0)
+        precondition(second.categories[0].state == .failed && second.importedExtensionCount == 0 && !second.failures.isEmpty)
+        print("PASS Repeat review keeps installed package and separates failure from activation")
+        if keyless {
+            result.remove(entry)
+            let reopened = ExtensionStore()
+            precondition(!ExtensionStore.isInstalled(id: id))
+            precondition(ExtensionStore.loadProfiles().profiles(ofFolder: id) == nil)
+            precondition(reopened.pinnedIDs(inProfile: "Default") == priorPins)
+            precondition(fm.fileExists(atPath: preferred.path))
+            print("PASS Local removal clears assignment and active pin. Source package retained.")
+        }
+    }
+}

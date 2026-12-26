@@ -1024,7 +1024,6 @@ struct PiExtensionDetails {
               info.isRegularFile == true, info.isSymbolicLink != true, (info.fileSize ?? Int.max) <= 2_000_000 else { return nil }
         return try? Data(contentsOf: file)
     }
-    func stillMatches(_ item: ImportableExtension) -> Bool { compatible && manifest == Self.read(item) }
 
     @MainActor init(_ item: ImportableExtension, pinned: [String: Set<String>]) {
         self.pinned = Set(pinned.compactMap { $0.value.contains(item.id) ? $0.key : nil })
@@ -1297,7 +1296,7 @@ private struct PiImportDetailSheet: View {
         if model.extensions.isEmpty { Text("No extensions available to review.") }
         else {
             Toggle("Import toolbar pins for successfully staged extensions", isOn: $model.installPins)
-            Text("Existing installations are kept. Disabled, unsupported or unmapped packages stay out. Selected packages require a restart.").foregroundStyle(.secondary)
+            Text("Pi keeps existing installations and skips disabled or unsupported copies. Choose profiles with matching extension versions. Settings and sign-ins stay in the original browser. Restart Pi to load imported extensions.").foregroundStyle(.secondary)
             ForEach(model.extensions) { item in
                 if let info = model.extensionInfo[item.id] {
                     Text(item.name + " · " + item.version).font(.headline)

@@ -14,6 +14,8 @@ struct ImportableExtension: Identifiable {
     let icon: NSImage?
     /// The source profile folders it is installed in, and whether it is on there (GitHub #131).
     var profiles: [String: Bool] = [:]
+    /// Resolved during preview, one installed package per source profile.
+    var profileFolders: [String: URL] = [:]
 
     /// Where Cra loads it: the profiles that have it on, else (picked though off) every one that has it.
     var sourceProfiles: Set<String> {
@@ -42,16 +44,75 @@ enum ExtensionImporter {
             let dir = userData.appendingPathComponent(profile, isDirectory: true)
             for e in extensions(inProfile: dir) {
                 if let i = out.firstIndex(where: { $0.id == e.id }) {
+                    // Prefer a copy whose permissions the person could choose to
+                    // import. A disabled profile may still have an older version.
+                    if e.isEnabled && !out[i].isEnabled {
+                        var enabled = e
+                        enabled.profiles = out[i].profiles
+                        enabled.profileFolders = out[i].profileFolders
+                        out[i] = enabled
+                    }
                     out[i].profiles[profile] = e.isEnabled
-                    out[i].isEnabled = out[i].isEnabled || e.isEnabled
+                    out[i].profileFolders[profile] = e.folder.resolvingSymlinksInPath()
                 } else {
                     var e = e
                     e.profiles = [profile: e.isEnabled]
+                    e.profileFolders = [profile: e.folder.resolvingSymlinksInPath()]
                     out.append(e)
                 }
             }
         }
         return out.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    /// Re-open only selected profiles at confirmation. A disabled or excluded
+    /// profile must not supply code, even when another copy has the same ID.
+    /// All selected profiles share one installed folder and must agree on its
+    /// reviewed manifest. Different versions require a new, narrower review.
+    static func reviewedSource(_ item: ImportableExtension, userData: URL, folders: Set<String>,
+                               manifest: Data) throws -> ImportableExtension {
+        var chosen: ImportableExtension?
+        for folder in folders.sorted() {
+            guard item.profiles[folder] == true, !folder.isEmpty, !folder.contains("/"),
+                  folder != ".", folder != ".." else { throw CocoaError(.fileReadNoPermission) }
+            let directory = userData.appendingPathComponent(folder, isDirectory: true)
+            var latest: [String: Any]?
+            for file in ["Preferences", "Secure Preferences"] {
+                let data: Data
+                do { data = try Data(contentsOf: directory.appendingPathComponent(file)) }
+                catch let error as CocoaError where error.code == .fileReadNoSuchFile { continue }
+                guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                    throw CocoaError(.fileReadCorruptFile)
+                }
+                guard let raw = object["extensions"] else { continue }
+                guard let extensions = raw as? [String: Any] else { throw CocoaError(.fileReadCorruptFile) }
+                guard let settings = extensions["settings"] else { continue }
+                guard let values = settings as? [String: Any] else { throw CocoaError(.fileReadCorruptFile) }
+                if let entry = values[item.id] { latest = entry as? [String: Any] }
+            }
+            guard let latest, let location = latest["location"] as? Int, importableLocations.contains(location),
+                  !isDisabled(latest), let path = latest["path"] as? String, !path.isEmpty else {
+                throw CocoaError(.fileReadNoPermission)
+            }
+            let root = directory.appendingPathComponent("Extensions", isDirectory: true)
+            let url = path.hasPrefix("/") ? URL(fileURLWithPath: path, isDirectory: true)
+                : root.appendingPathComponent(path, isDirectory: true)
+            let resolved = url.resolvingSymlinksInPath()
+            guard item.profileFolders[folder] == resolved,
+                  path.hasPrefix("/") || resolved.path.hasPrefix(root.resolvingSymlinksInPath().path + "/") else {
+                throw CocoaError(.fileReadNoPermission)
+            }
+            let file = url.appendingPathComponent("manifest.json")
+            let info = try file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+            guard info.isRegularFile == true, info.isSymbolicLink != true, info.fileSize == manifest.count,
+                  try Data(contentsOf: file) == manifest else { throw CocoaError(.fileReadCorruptFile) }
+            if chosen == nil {
+                chosen = ImportableExtension(id: item.id, name: item.name, version: item.version,
+                                             folder: url, isEnabled: true, icon: nil, profiles: item.profiles)
+            }
+        }
+        guard let chosen else { throw CocoaError(.fileReadNoPermission) }
+        return chosen
     }
 
     /// The profile's pinned extensions (Chromium's extensions.pinned_extensions), in toolbar order.
@@ -91,6 +152,10 @@ enum ExtensionImporter {
     static let unsupportedManifestVersion = 1 << 23
 
     private static func isDisabled(_ s: [String: Any]) -> Bool {
+        // Older Chromium profiles store a bit mask instead of an array.
+        if let mask = s["disable_reasons"] as? Int, mask != 0 {
+            return mask & ~unsupportedManifestVersion != 0
+        }
         if let reasons = s["disable_reasons"] as? [Any], !reasons.isEmpty {
             return reasons.contains { ($0 as? Int) != unsupportedManifestVersion }
         }

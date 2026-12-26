@@ -1,0 +1,57 @@
+home
+profile ${FIXTURES}/PiStaged
+budget rss=1000 stalls50=45
+seed settings.json {"hasSeenImportPrompt":true,"toolbarDefaultMigrated":true,"showToolbar":true}
+SIDEBAR
+WORKER
+cra://debug?extensionMenu=fkceipaadhnmgengacinjlbngcedpnaf&label=approved
+expect-log extension pinned approved: 1
+cra://open?url=${PAGE}?n=other&space=A0000000-0000-0000-0000-000000000002
+wait 3
+cra://debug?currentSpace=other
+expect-log current space other: Random profile=Hobbies
+cra://debug?cdp=Runtime.evaluate&params={"expression":"'absent:'+!!(document.documentElement.dataset.registered||document.documentElement.dataset.state)"}
+expect-log Cra cdp Runtime.evaluate .*"value":"absent:false"
+cra://open?url=chrome://extensions/&space=A0000000-0000-0000-0000-000000000002
+wait 2
+until-log cra://debug?cdp=Runtime.evaluate&params={"expression":"chrome.developerPrivate.getExtensionsInfo().then(l=>'other-profile:'+l.filter(e=>e.id=='fkceipaadhnmgengacinjlbngcedpnaf').length)","awaitPromise":true} Cra cdp Runtime.evaluate .*"value":"other-profile:0"
+cra://debug?extensionList=other
+expect-log extension list other: incognito=0 \[\]
+# Disable and re-enable on the profile which actually received the package.
+cra://open?url=chrome://extensions/&space=A0000000-0000-0000-0000-000000000001
+wait 2
+until-log cra://debug?cdp=Runtime.evaluate&params={"expression":"chrome.developerPrivate.getExtensionInfo('fkceipaadhnmgengacinjlbngcedpnaf').then(e=>['loaded',e.version,e.state].join(':'))","awaitPromise":true} Cra cdp Runtime.evaluate .*loaded:1\.0:ENABLED
+cra://debug?pageJS=chrome.management.setEnabled('fkceipaadhnmgengacinjlbngcedpnaf',false)
+expect-log extension fkceipaadhnmgengacinjlbngcedpnaf turned off in Default
+relaunch
+cra://open?url=chrome://extensions/&space=A0000000-0000-0000-0000-000000000001
+wait 2
+until-log cra://debug?cdp=Runtime.evaluate&params={"expression":"chrome.developerPrivate.getExtensionInfo('fkceipaadhnmgengacinjlbngcedpnaf').then(e=>['paused',e.version,e.state].join(':'))","awaitPromise":true} Cra cdp Runtime.evaluate .*paused:1\.0:DISABLED
+cra://debug?extensionList=paused
+expect-log extension list paused: incognito=0 \[\]
+cra://open?url=${PAGE}?n=paused
+wait 2
+cra://debug?cdp=Runtime.evaluate&params={"expression":"'paused-effects:'+!!(document.documentElement.dataset.registered||document.documentElement.dataset.state)"}
+expect-log Cra cdp Runtime.evaluate .*"value":"paused-effects:false"
+cra://open?url=chrome://extensions/
+wait 2
+cra://debug?pageJS=chrome.management.setEnabled('fkceipaadhnmgengacinjlbngcedpnaf',true)
+expect-log extension fkceipaadhnmgengacinjlbngcedpnaf turned on in Default
+cra://debug?extensionMenu=fkceipaadhnmgengacinjlbngcedpnaf&label=back
+expect-log extension pinned back: 1
+cra://open?url=${PAGE}?n=back
+wait 2
+until-log cra://debug?cdp=Runtime.evaluate&params={"expression":"'enabled-again:'+document.documentElement.dataset.state"} Cra cdp Runtime.evaluate .*enabled-again:installs=1
+# Remove only this staged import through the Settings store and restart.
+cra://debug?removeExtension=fkceipaadhnmgengacinjlbngcedpnaf
+relaunch
+cra://open?url=chrome://extensions/&space=A0000000-0000-0000-0000-000000000001
+wait 2
+until-log cra://debug?cdp=Runtime.evaluate&params={"expression":"chrome.developerPrivate.getExtensionsInfo().then(l=>'removed:'+l.filter(e=>e.id=='fkceipaadhnmgengacinjlbngcedpnaf').length)","awaitPromise":true} Cra cdp Runtime.evaluate .*"value":"removed:0"
+cra://debug?extensionMenu=fkceipaadhnmgengacinjlbngcedpnaf&label=gone
+expect-log extension pinned gone: 0
+cra://open?url=${PAGE}?n=removed
+wait 2
+cra://debug?cdp=Runtime.evaluate&params={"expression":"'removed-effects:'+!!(document.documentElement.dataset.registered||document.documentElement.dataset.state)"}
+expect-log Cra cdp Runtime.evaluate .*"value":"removed-effects:false"
+reject-log fault:

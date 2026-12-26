@@ -233,6 +233,20 @@ extension ExtensionStore {
         FileManager.default.fileExists(atPath: directory.appendingPathComponent(id).appendingPathComponent("manifest.json").path)
     }
 
+    /// Keep a browser import distinct from an explicit local reinstall. A
+    /// reviewed import never gets the latter's replace-in-place permission.
+    nonisolated static func installReviewed(_ item: ImportableExtension, from userData: URL,
+                                            sources: Set<String>, targets: Set<String>, manifest: Data) throws {
+        let copy = try ExtensionImporter.reviewedSource(item, userData: userData, folders: sources, manifest: manifest)
+        guard let object = try JSONSerialization.jsonObject(with: manifest) as? [String: Any],
+              object["manifest_version"] as? Int == 3 else { throw CocoaError(.fileReadCorruptFile) }
+        if let key = object["key"] {
+            guard let key = key as? String, !key.isEmpty, Data(base64Encoded: key) != nil,
+                  chromiumID(key: key, folder: copy.folder) == item.id else { throw CocoaError(.fileReadCorruptFile) }
+        }
+        try importExtension(copy, profiles: targets, reviewedManifest: manifest)
+    }
+
     private nonisolated static let importLock = NSLock()
 
     /// Only publish a complete copy after saving its scope. The importer skips existing installations.
