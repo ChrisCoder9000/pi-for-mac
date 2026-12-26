@@ -6,7 +6,7 @@
 
 A native, open-source browser for people who miss the way Arc felt.
 
-[![Download Pi for Mac](https://img.shields.io/badge/Download-Pi%20for%20Mac-4939F4?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/ChrisCoder9000/pi-for-mac/releases/download/v0.1.0-pi.16/Pi-for-Mac-arm64.dmg)
+[![Download Pi for Mac](https://img.shields.io/badge/Download-Pi%20for%20Mac-4939F4?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/ChrisCoder9000/pi-for-mac/releases/download/v0.1.0-pi.17/Pi-for-Mac-arm64.dmg)
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-ffdd00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/christiannonis)
 
 [Releases](https://github.com/ChrisCoder9000/pi-for-mac/releases) · [Roadmap & feedback](https://github.com/ChrisCoder9000/pi-for-mac/issues) · [Build from source](LOCAL-BUILD.md)
@@ -40,20 +40,20 @@ Now I'd like to build it with the community. No more depending on a single compa
 
 Pi is still a developer preview. Some shortcuts, gestures and animations differ from Arc.
 
-## What’s new in Preview 16
+## What’s new in Preview 17
 
-- Restore Spaces, Notes, Easels and Boosts together. Resume an interrupted restore or undo copies you haven’t changed.
-- Choose which categories to sync through a folder. Save a snapshot with pictures for offline reading.
-- Clear one profile’s history while keeping the other profile’s address suggestions and archived tabs.
-- Keep the floating sidebar open while renaming or dragging. Detach Developer Tools again and the inspector gets keyboard focus.
+- Type `pi://password-manager` to open the current profile’s password manager. From Incognito or a private Peek, Pi opens it in a normal window.
+- Double-click a Picture in Picture video to return to its tab, even on another desktop. A single click keeps you on the current desktop.
+- Move the capture editor between displays without shifting your drawings or text.
+- Review quotes, profile cards and documents before sharing. Inspect the contents of a diagnostic report before saving it.
 
-See the [Preview 16 notes](docs/pi/PREVIEW-16.md) for import, extension and network changes.
+See the [Preview 17 notes](docs/pi/PREVIEW-17.md) for download fixes, API key handling, test results and known limitations.
 
 ## Download
 
-[Download Pi for Mac (Apple silicon, DMG)](https://github.com/ChrisCoder9000/pi-for-mac/releases/download/v0.1.0-pi.16/Pi-for-Mac-arm64.dmg) or [download the ZIP](https://github.com/ChrisCoder9000/pi-for-mac/releases/download/v0.1.0-pi.16/Pi-for-Mac-arm64.zip).
+[Download Pi for Mac (Apple silicon, DMG)](https://github.com/ChrisCoder9000/pi-for-mac/releases/download/v0.1.0-pi.17/Pi-for-Mac-arm64.dmg) or [download the ZIP](https://github.com/ChrisCoder9000/pi-for-mac/releases/download/v0.1.0-pi.17/Pi-for-Mac-arm64.zip).
 
-**Already running Preview 13, 14 or 15 from Applications?** Choose **Pi → Check for Updates…** to get Preview 16 now, or wait for the sidebar offer. No installer is needed.
+**Already running Preview 13, 14, 15 or 16 from Applications?** Choose **Pi → Check for Updates…** to get Preview 17 now, or wait for the sidebar offer. No installer is needed.
 
 For a first installation or an upgrade from Preview 12 or earlier, follow these steps.
 
@@ -63,7 +63,7 @@ For a first installation or an upgrade from Preview 12 or earlier, follow these 
 
 **Future updates arrive in Pi.** By default, Pi checks every eight hours and downloads signed releases in the background. Click the sidebar card to read the changelog and restart, or let Pi install when you quit. Find the controls under **Settings → General → Updates** and the changelog under **Help → Release Notes**.
 
-**Experimental preview.** The Preview 16 app and disk image are signed with Developer ID and notarized by Apple. Keep Gatekeeper enabled. The engine retains the upstream Cra Safe Storage Keychain identity. Chromium patches still depend on new engine releases. Real credential imports, cross-device sync, physical gestures and some online services remain unverified. Returning from Picture in Picture can leave another app’s full-screen Space active. Use a disposable test account with synthetic data. Avoid personal passwords and live sessions.
+**Experimental preview.** The Preview 17 app and disk image are signed with Developer ID and notarized by Apple. Keep Gatekeeper enabled. The engine retains the upstream Cra Safe Storage Keychain identity. Chromium patches still depend on new engine releases. Real credential imports, cross-device sync, physical gestures and some online services remain unverified. The browser can attempt network requests before you open a page. Use a disposable test account with synthetic data. Avoid personal passwords and live sessions.
 
 ## Build it yourself
 

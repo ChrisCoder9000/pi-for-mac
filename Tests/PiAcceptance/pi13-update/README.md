@@ -33,8 +33,8 @@ Use `--prepare-only` to validate temporary signatures and packaging without laun
 
 ## Upgrade across distinct builds
 
-To check persisted windows, profiles, tabs and default browser handlers through an upgrade from Preview 15 to Preview 16, pass the saved Preview 15 bundle to the separate profile rehearsal. It launches each build on the same disposable profile.
+To check persisted windows, profiles, tabs and default browser handlers through an upgrade from Preview 16 to Preview 17, pass the saved Preview 16 bundle to the separate profile rehearsal. It launches each build on the same disposable profile.
 
 ```sh
-bash Tests/PiAcceptance/pi6-upgrade/run.sh "/absolute/path/to/Pi Preview 15/Pi.app"
+bash Tests/PiAcceptance/pi6-upgrade/run.sh "/absolute/path/to/Pi Preview 16 Release/Pi.app"
 ```

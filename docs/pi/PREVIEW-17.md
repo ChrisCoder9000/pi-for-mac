@@ -1,9 +1,16 @@
-# Pi for Mac · Preview 17 development notes
+# Pi for Mac · Preview 17
 
-This is a local development build. Preview 16 remains the published release. Run `./build-local.sh release` to build an ad hoc Pi.app. Use temporary profiles for the test runners below.
+## Install or update
+
+On Preview 13 through 16, open Pi from Applications and choose **Pi → Check for Updates…** or wait for the sidebar notification. Save your work, review the changes and select **Install and Relaunch**. Open **Help → Release Notes** to read the changelog again.
+
+For a new installation or Preview 12 and earlier, quit Pi and open the [Mac installer](https://github.com/ChrisCoder9000/pi-for-mac/releases/download/v0.1.0-pi.17/Pi-for-Mac-arm64.dmg). Drag Pi into Applications. Requires Apple silicon and macOS 14 or later. Apple notarized the app and disk image. Keep Gatekeeper enabled.
+
+Use a disposable macOS account with sample data. The Chromium engine still shares the upstream Cra Safe Storage identity. Avoid personal credentials, sensitive imports and live sessions. The Password Manager tests verify navigation and page rendering with empty profiles. They do not verify real password storage or autofill.
 
 ## Changes
 
+- Type `pi://password-manager` to open the active profile’s built-in password manager. From Incognito or a private Peek, Pi opens it in a normal window and keeps the private tab open. Internal addresses now display as `pi://`. The `chrome://`, `cra://` and `arc://` aliases still work.
 - Double-clicking a Picture in Picture video can return to the original tab on another macOS desktop while a different app remains full screen. A single click leaves the viewer on the current desktop.
 - The capture editor keeps the original drawing coordinates when its card resizes across displays. The native test checks text, the background band, freehand strokes, shapes, undo, retake, Copy and Save.
 - Save Page As and Copy as Quote bind delayed results to the originating browser and document. A navigation or focus change invalidates pending work. Repeating Save while the first request is pending does not open a second sheet.
@@ -22,10 +29,11 @@ The real Chromium file tests distinguish files backed by URLs from synthetic pro
 
 ## Running focused checks
 
-Run the following from the source directory on macOS with the local app already built. The foreground tests require a free virtual display and may briefly change focus. Run them sequentially.
+Build an ad hoc app with `./build-local.sh release` and run the following from the source directory on macOS. The foreground tests require a free virtual display and may briefly change focus. Run them sequentially.
 
 ```sh
 export CRA_APP="$PWD/build/Pi.app"
+bash test-local.sh pi-password-manager pi-password-manager-incognito pi-password-manager-peek open-passwords
 bash Tests/PiAcceptance/pi17-about/run.sh
 bash Tests/PiAcceptance/pi17-menu/run.sh
 bash Tests/PiAcceptance/pi17-upload/run.sh

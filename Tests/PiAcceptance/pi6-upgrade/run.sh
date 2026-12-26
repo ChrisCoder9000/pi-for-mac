@@ -12,10 +12,10 @@ done
 fromVersion="$(plutil -extract CFBundleShortVersionString raw "$previous/Contents/Info.plist")"
 toVersion="$(plutil -extract CFBundleShortVersionString raw "$current/Contents/Info.plist")"
 case "$fromVersion/$toVersion" in
-  0.1.0-pi.10/0.1.0-pi.11|0.1.0-pi.11/0.1.0-pi.12|0.1.0-pi.11/0.1.0-pi.13|0.1.0-pi.12/0.1.0-pi.13|0.1.0-pi.13/0.1.0-pi.14|0.1.0-pi.14/0.1.0-pi.15|0.1.0-pi.15/0.1.0-pi.16)
+  0.1.0-pi.10/0.1.0-pi.11|0.1.0-pi.11/0.1.0-pi.12|0.1.0-pi.11/0.1.0-pi.13|0.1.0-pi.12/0.1.0-pi.13|0.1.0-pi.13/0.1.0-pi.14|0.1.0-pi.14/0.1.0-pi.15|0.1.0-pi.15/0.1.0-pi.16|0.1.0-pi.16/0.1.0-pi.17)
     printf 'Rehearsing Pi upgrade from %s to %s\n' "$fromVersion" "$toVersion" ;;
   *)
-    printf 'Unsupported Pi upgrade from %s to %s. Expected Preview 10 to 11, 11 to 12, 11 or 12 to 13, 13 to 14, 14 to 15, or 15 to 16.\n' "$fromVersion" "$toVersion" >&2
+    printf 'Unsupported Pi upgrade from %s to %s. Expected Preview 10 to 11, 11 to 12, 11 or 12 to 13, 13 to 14, 14 to 15, 15 to 16, or 16 to 17.\n' "$fromVersion" "$toVersion" >&2
     exit 2 ;;
 esac
 mkdir -p build/pi-qa
