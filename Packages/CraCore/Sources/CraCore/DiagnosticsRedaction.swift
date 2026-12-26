@@ -16,11 +16,14 @@ public enum DiagnosticsRedaction {
         // Normalize the scheme so Hide Site Names can still find unknown hosts.
         // Stop the authority at the *first* delimiter, including a query or
         // fragment on an address with no slash after the hostname.
-        let field = #"(?i)\b(?:profile(?:[ _-]?name)?|member[ _-]?name|free[ _-]?text|query|search[ _-]?(?:query|text|terms?))\b"#
+        let field = #"(?i)\b(?:profile(?:[ _-]?name)?|member[ _-]?name|password|(?:access[ _-]?)?token|api[ _-]?key|authorization|cookie|free[ _-]?text|query|search[ _-]?(?:query|text|terms?))\b"#
         for (pattern, template) in [
             (#"\b([A-Za-z][A-Za-z0-9+.-]*:)\\/\\/"#, "$1//"),
             (#"\b([A-Za-z][A-Za-z0-9+.-]*://)[^/\\?#\s"'<>)\]]*@"#, "$1"),
             (#"(?i)\b((?:https?|wss?|ftp|chrome-extension)://(?:\[[0-9a-f:.%]+\](?::\d+)?|[^/\\?#\s"'<>)\]]+))(?:\\?/|[?#])[^\s"'<>]*"#, "$1/…"),
+            (#"(?i)\bfile://[^\s"<>]*"#, "file://(redacted)"),
+            (#"(?i)(--(?:user-data-dir|profile-directory|proxy-server|proxy-pac-url)=)(?:"[^"\r\n]*"|[^\s"]+)"#, "$1(redacted)"),
+            (#"(?i)(diagnostics: extension |proxy in )[^\r\n]+"#, "$1(redacted)"),
             (#"(--auth-server-allowlist=)[^\s"]+"#, "$1(set by IT)"),
             // Preserve JSON quoting and adjacent fields, even if a value
             // contains escaped quotation marks or spans several words.
@@ -34,9 +37,10 @@ public enum DiagnosticsRedaction {
         return s
     }
 
-    /// macOS names a crash report after the process that crashed: `Cra-<date>.ips` and
-    /// `Cra Helper (Renderer)-<date>.ips`. Other apps' names can start with "Cra" too (Craft).
+    /// Match Pi and legacy Cra process names, excluding unrelated apps
+    /// with similar names (for example Craft or Pixelmator).
     public static func isCraCrashReport(_ fileName: String) -> Bool {
-        fileName.hasPrefix("Cra-") || fileName.hasPrefix("Cra Helper")
+        guard fileName.hasSuffix(".ips") || fileName.hasSuffix(".crash") else { return false }
+        return fileName.range(of: #"^(?:Pi|Cra)(?: Helper(?: \([a-zA-Z ]+\))?)?-"#, options: .regularExpression) != nil
     }
 }

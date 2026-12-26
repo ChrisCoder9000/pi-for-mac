@@ -41,8 +41,8 @@ for mode in ("hidden", "visible"):
         no_ai(blob)
     members = {k:v for k,v in members.items() if not Path(k).name.startswith("._")}
     required = {"summary.txt", "pages.txt", "gpu.json", "perf/perf.json", "cra.log", "cra.previous.log",
-                "chromium.log", "chromium.previous.log", "crashes/Cra-recent.ips",
-                "crashes/Cra Helper (Renderer)-recent.ips"}
+                "chromium.log", "chromium.previous.log", "crashes/report-1.ips",
+                "crashes/report-2.ips"}
     assert set(members) == required, set(members).symmetric_difference(required)
     for name, payload in members.items():
         no_ai(payload)

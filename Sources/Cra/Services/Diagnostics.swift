@@ -79,18 +79,25 @@ enum Diagnostics {
             return f.string(from: Date())
         }()
         let name = "Pi Diagnostics \(stamp)"
-        guard let destination = chosen ?? askWhere(name + ".zip") else { return }
-
         let fm = FileManager.default
         let staging = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         let folder = staging.appendingPathComponent(name, isDirectory: true)
-        try? fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: staging) }
+        do {
+            try fm.createDirectory(at: staging, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+            try fm.createDirectory(at: folder, withIntermediateDirectories: false)
+        } catch { saveFailed(); return }
+        var files: [String] = []
+        var failed = false
         let home = NSHomeDirectory()
         var sites = store.settings.perfHidesSiteNames ? SiteNames(hosts: knownSites(store).union(perfSites)) : nil
         func write(_ text: String, _ file: String) {
             var out = DiagnosticsRedaction.redact(text, home: home)
             if sites != nil { out = sites!.apply(out) }
-            try? Data(out.utf8).write(to: folder.appendingPathComponent(file))
+            do {
+                try Data(out.utf8).write(to: folder.appendingPathComponent(file))
+                files.append(file)
+            } catch { failed = true }
         }
 
         CraLog.flush()
@@ -98,39 +105,55 @@ enum Diagnostics {
         write(pages, "pages.txt")
         write(gpu, "gpu.json")
         if perf.contains(where: { $0.name.hasPrefix("perf/") }) { try? fm.createDirectory(at: folder.appendingPathComponent("perf"), withIntermediateDirectories: true) }
-        for (name, text) in perf { write(text, name) }
+        var hang = 0
+        for (file, text) in perf {
+            if ["perf.json", "perf/perf.json", "perf/blackbox.previous.json", "perf/history.json"].contains(file) {
+                write(text, file)
+            } else if file.hasPrefix("perf/hang-"), file.hasSuffix(".json") {
+                hang += 1
+                write(text, "perf/hang-\(hang).json")
+            }
+        }
         for (url, file) in [(CraLog.file, "cra.log"), (CraLog.previousFile, "cra.previous.log"),
                             (AppPaths.log, "chromium.log"), (CraLog.chromiumPreviousFile, "chromium.previous.log")] {
-            if let data = try? Data(contentsOf: url) { write(String(decoding: data, as: UTF8.self), file) }
+            if (try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])).map({
+                $0.isRegularFile == true && $0.isSymbolicLink == false
+            }) == true, let data = try? Data(contentsOf: url) { write(String(decoding: data, as: UTF8.self), file) }
         }
         // macOS writes one for Cra and for each helper (renderer, GPU) that crashed.
         let reports = fm.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/DiagnosticReports", isDirectory: true)
         let weekAgo = Date().addingTimeInterval(-7 * 86400)
-        let crashes = ((try? fm.contentsOfDirectory(at: reports, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []).filter {
-            DiagnosticsRedaction.isCraCrashReport($0.lastPathComponent) && ((try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast) > weekAgo
-        }
+        let keys: Set<URLResourceKey> = [.contentModificationDateKey, .isRegularFileKey, .isSymbolicLinkKey]
+        let crashes = ((try? fm.contentsOfDirectory(at: reports, includingPropertiesForKeys: Array(keys))) ?? []).filter {
+            guard DiagnosticsRedaction.isCraCrashReport($0.lastPathComponent),
+                  let info = try? $0.resourceValues(forKeys: keys) else { return false }
+            return info.isRegularFile == true && info.isSymbolicLink == false && (info.contentModificationDate ?? .distantPast) > weekAgo
+        }.sorted { $0.lastPathComponent < $1.lastPathComponent }
         if !crashes.isEmpty {
             try? fm.createDirectory(at: folder.appendingPathComponent("crashes"), withIntermediateDirectories: true)
-            for c in crashes { if let data = try? Data(contentsOf: c) { write(String(decoding: data, as: UTF8.self), "crashes/" + c.lastPathComponent) } }
+            for (index, c) in crashes.enumerated() {
+                if let data = try? Data(contentsOf: c) {
+                    write(String(decoding: data, as: UTF8.self), "crashes/report-\(index + 1)." + c.pathExtension)
+                }
+            }
         }
+        guard !failed else { saveFailed(); return }
+        guard let destination = chosen ?? askWhere(name + ".zip", folder: folder, files: files, hidden: sites != nil) else { return }
 
-        try? fm.removeItem(at: destination)
+        // Build separately. Cancellation or an interrupted compression must
+        // never destroy an existing archive at the chosen destination.
+        let archive = staging.appendingPathComponent("archive.zip")
         let ditto = Process()
         ditto.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
-        ditto.arguments = ["-c", "-k", "--keepParent", folder.path, destination.path]
+        ditto.arguments = ["-c", "-k", "--norsrc", "--keepParent", folder.path, archive.path]
         let ended = ProcessExit(ditto)
         do {
             try ditto.run()
             ended.wait()
-        } catch {
-            CraLog.note("diagnostics export failed: \(error.localizedDescription)")
-        }
-        try? fm.removeItem(at: staging)
-        guard ditto.terminationStatus == 0, fm.fileExists(atPath: destination.path) else {
-            let alert = AppDialog(title: L10n.tr("Cra couldn’t save the diagnostics"), message: L10n.tr("Try another folder."))
-            alert.runModal()
-            return
-        }
+        } catch { saveFailed(); return }
+        guard ditto.terminationStatus == 0 else { saveFailed(); return }
+        do { try Data(contentsOf: archive, options: .mappedIfSafe).write(to: destination, options: .atomic) }
+        catch { saveFailed(); return }
         CraLog.note("diagnostics exported (\(crashes.count) crash reports)")
         if chosen == nil { NSWorkspace.shared.activateFileViewerSelecting([destination]) }
     }
@@ -147,7 +170,21 @@ enum Diagnostics {
         return hosts
     }
 
-    private static func askWhere(_ fileName: String) -> URL? {
+    private static func saveFailed() {
+        let alert = AppDialog(title: L10n.tr("Pi couldn’t save the diagnostics"), message: L10n.tr("Try another folder."))
+        alert.runModal()
+    }
+
+    private static func askWhere(_ fileName: String, folder: URL, files: [String], hidden: Bool) -> URL? {
+        let review = DiagnosticsPreview(folder: folder, files: files)
+        let alert = NSAlert()
+        alert.messageText = L10n.tr("Review diagnostics")
+        alert.informativeText = (hidden ? L10n.tr("Recognized site names are hidden.") : L10n.tr("Site names are visible.")) + " " +
+            L10n.tr("Logs may still contain private text. Inspect each file before saving. Pi won’t send this archive.")
+        alert.accessoryView = review
+        alert.addButton(withTitle: L10n.tr("Cancel"))
+        alert.addButton(withTitle: L10n.tr("Save ZIP…"))
+        guard alert.runModal() == .alertSecondButtonReturn else { return nil }
         let panel = NSSavePanel()
         panel.title = L10n.tr("Export Diagnostics")
         panel.message = L10n.tr("Save a local archive of logs, performance data, page state and recent crash reports. Review the files for private information before sharing.")
@@ -182,10 +219,10 @@ enum Diagnostics {
             "Stage Manager: \(stageManager ? "on" : "off")",
             // The sidebar goes opaque under it, like AppKit's materials (GitHub #156).
             "Reduce transparency: \(NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency ? "on" : "off"), increase contrast: \(NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? "on" : "off")",
-            "Running from: \(Bundle.main.bundlePath)",
+            "Running from: \(Bundle.main.bundleURL.deletingLastPathComponent().path == "/Applications" ? "Applications" : "other folder")",
             "Up for: \(Int(ProcessInfo.processInfo.systemUptime / 60)) min (Mac), \(Int(-(NSRunningApplication.current.launchDate ?? Date()).timeIntervalSinceNow / 60)) min (Cra)",
             "Embedded pages: \(EmbeddedPages.isEnabled), Chrome-style hosting: \(CraEngineRuntime.chromeHosting())",
-            "Secure DNS: \(CraEngineRuntime.secureDNSMode().map { SecureDNS(mode: $0, templates: CraEngineRuntime.secureDNSTemplates() ?? "").line } ?? "unknown")",
+            "Secure DNS: \(["automatic", "secure", "off"].first { $0 == CraEngineRuntime.secureDNSMode() } ?? "unknown")",
             "",
             "Spaces: \(store.spaces.count), profiles: \(store.profiles.count), tabs: \(store.allTabs().count)",
         ]
@@ -215,23 +252,68 @@ enum Diagnostics {
         // Extensions with webRequest or declarativeNetRequest reset page loading when they start
         // (the blank restored tab fixed in 0.1.22), so their permissions are listed too.
         lines += ["", "Extensions:"]
-        for e in ExtensionStore.shared.entries {
+        for (index, e) in ExtensionStore.shared.entries.enumerated() {
             let manifest = (try? Data(contentsOf: e.url.appendingPathComponent("manifest.json")))
                 .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
             let permissions = ((manifest?["permissions"] as? [Any]) ?? []).compactMap { $0 as? String }
-                .filter { $0.hasPrefix("webRequest") || $0.hasPrefix("declarativeNetRequest") || $0 == "proxy" }
+                .filter { ["webRequest", "webRequestBlocking", "declarativeNetRequest", "declarativeNetRequestWithHostAccess",
+                           "declarativeNetRequestFeedback", "proxy"].contains($0) }
             let off = ExtensionStore.chromiumProfiles().filter { e.isInstalled(inProfile: $0) && !e.isEnabled(inProfile: $0) }
-            lines.append("  \(e.name) \(e.version) [\(e.extensionID)]\(e.managedByChrome ? " web store" : "")\(permissions.isEmpty ? "" : " " + permissions.joined(separator: ","))\(off.isEmpty ? "" : " off in " + off.joined(separator: ", "))")
+            lines.append("  Extension \(index + 1)\(e.managedByChrome ? " web store" : "")" +
+                         (permissions.isEmpty ? "" : " " + permissions.joined(separator: ",")) +
+                         (off.isEmpty ? "" : " off in \(off.count) profiles"))
         }
-        lines += ["", "Extensions running now:"] + (extensions.isEmpty ? ["  none"] : extensions.map { "  " + $0 })
-        // Two extensions that set the proxy collide quietly (GitHub #107): the one in use and the
-        // ones it overrides, per profile.
-        lines += ["", "Proxy:"]
+        // Extension labels, background errors and proxy configurations can
+        // contain personal text even when the user opted to keep site names.
+        let responses = extensions.filter { $0.contains("answered in ") }.count
+        let timeouts = extensions.filter { $0.contains("no answer in ") }.count
+        lines += ["", "Extensions running now: \(responses) answered, \(timeouts) timed out", "", "Proxy:"]
         let proxies = ExtensionStore.shared.proxyControllers
         if proxies.isEmpty { lines.append("  not set by an extension") }
-        for profile in proxies.keys.sorted() {
-            lines.append("  \(profile): " + ExtensionStore.proxyLine(proxies[profile] ?? []))
+        for (index, profile) in proxies.keys.sorted().enumerated() {
+            lines.append("  Profile \(index + 1): \(proxies[profile]?.count ?? 0) proxy extensions")
         }
         return lines.joined(separator: "\n") + "\n"
+    }
+}
+
+/// Show the already redacted files. Loading one at a time avoids retaining
+/// additional copies of every log and crash report while the sheet is open.
+@MainActor
+final class DiagnosticsPreview: NSView {
+    private let folder: URL
+    let picker = NSPopUpButton(frame: .zero, pullsDown: false)
+    let scroll = NSTextView.scrollableTextView()
+
+    init(folder: URL, files: [String]) {
+        self.folder = folder
+        super.init(frame: NSRect(x: 0, y: 0, width: 490, height: 314))
+        picker.frame = NSRect(x: 0, y: 282, width: 490, height: 32)
+        picker.addItems(withTitles: files)
+        picker.target = self
+        picker.action = #selector(displayFile)
+        picker.setAccessibilityLabel(L10n.tr("Diagnostic file"))
+        scroll.frame = NSRect(x: 0, y: 0, width: 490, height: 274)
+        scroll.borderType = .bezelBorder
+        if let text = scroll.documentView as? NSTextView {
+            text.isEditable = false
+            text.isRichText = false
+            text.isAutomaticLinkDetectionEnabled = false
+            text.font = .monospacedSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular)
+            text.textContainerInset = NSSize(width: 8, height: 6)
+            text.setAccessibilityLabel(L10n.tr("Diagnostic file contents"))
+        }
+        addSubview(picker)
+        addSubview(scroll)
+        displayFile()
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    @objc private func displayFile() {
+        guard let file = picker.titleOfSelectedItem, let text = scroll.documentView as? NSTextView else { return }
+        text.string = (try? String(contentsOf: folder.appendingPathComponent(file), encoding: .utf8))
+            ?? L10n.tr("Unable to read this file. Cancel and try again.")
+        text.scrollRangeToVisible(NSRange(location: 0, length: 0))
     }
 }

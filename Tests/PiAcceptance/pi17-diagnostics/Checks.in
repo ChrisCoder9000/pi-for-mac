@@ -1,0 +1,205 @@
+import AppKit
+import UniformTypeIdentifiers
+import CraCore
+
+enum Fixture {
+    static let home = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
+    static let staging = home.deletingLastPathComponent().appendingPathComponent("staging")
+    static let installation = URL(fileURLWithPath: "/Volumes/SECRET_USER/Pi.app")
+    static let info = ["CFBundleShortVersionString": "0.1.17", "CFBundleVersion": "1789", "DisplayName": "SECRET_BUNDLE"]
+    static let os = OperatingSystemVersion(majorVersion: 26, minorVersion: 1, patchVersion: 7)
+    static let physicalMemory = 16 << 30, activeProcessorCount = 8, systemUptime = 7200
+    static let launch: Date? = nil
+    static var mode = ""
+    static var revealed = 0, saveRequests = 0
+    static var zip: URL { home.appendingPathComponent(mode + ".zip") }
+
+    @MainActor static func review(_ alert: NSAlert) -> NSApplication.ModalResponse {
+        let view = alert.accessoryView as! DiagnosticsPreview
+        let text = view.scroll.documentView as! NSTextView
+        precondition(!text.isEditable && !text.isRichText && !text.isAutomaticLinkDetectionEnabled)
+        precondition(view.picker.titleOfSelectedItem == "summary.txt" && text.string.hasPrefix("Pi 0.1.17"))
+        precondition(alert.buttons.count == 2 && alert.buttons[0].title == "Cancel")
+        precondition(alert.informativeText.contains(mode == "hidden" ? "hidden" : "visible"))
+        let dir = home.appendingPathComponent(mode)
+        for (index, file) in view.picker.itemTitles.enumerated() {
+            view.picker.selectItem(at: index)
+            precondition(view.picker.sendAction(view.picker.action, to: view.picker.target))
+            let output = dir.appendingPathComponent(file)
+            try! FileManager.default.createDirectory(at: output.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try! Data(text.string.utf8).write(to: output)
+        }
+        print("PASS R06 reviewed \(view.picker.numberOfItems) redacted files in production \(mode) AppKit controls.")
+        return mode == "cancel" ? .alertFirstButtonReturn : .alertSecondButtonReturn
+    }
+
+    class Panel {
+        var title = "", message = "", nameFieldStringValue = ""
+        var allowedContentTypes: [UTType] = []
+        var directoryURL: URL?
+        var url: URL? { Fixture.zip }
+        func runModal() -> NSApplication.ModalResponse {
+            Fixture.saveRequests += 1
+            precondition(message.contains("private information") && allowedContentTypes == [.zip])
+            return Fixture.mode == "cancel-save" ? .cancel : .OK
+        }
+    }
+}
+
+struct AppDialog {
+    let title: String, message: String
+    func runModal() { fatalError("archive failure") }
+}
+enum EmbeddedPages { static let isEnabled = true }
+enum CraEngineRuntime {
+    static func chromiumVersion() -> String { "154.0.0" }
+    static func chromeHosting() -> Bool { false }
+    static func secureDNSMode() -> String? { "secure" }
+}
+enum AppPaths { static let log = Fixture.home.appendingPathComponent("chromium.log") }
+enum CraLog {
+    static let file = Fixture.home.appendingPathComponent("cra.log")
+    static let previousFile = Fixture.home.appendingPathComponent("cra.previous.log")
+    static let chromiumPreviousFile = Fixture.home.appendingPathComponent("chromium.previous.log")
+    static let sitesSeen: Set<String> = ["fixture.invalid"]
+    static func flush() {}
+    static var lines: [String] = []
+    static func note(_ text: String) { lines.append(text) }
+}
+struct ExtensionStore {
+    struct Entry {
+        let url = Fixture.home
+        let managedByChrome = true
+        let name = "SECRET_EXTENSION", extensionID = "SECRET_EXTENSION_ID", version = "SECRET_VERSION"
+        func isInstalled(inProfile name: String) -> Bool { true }
+        func isEnabled(inProfile name: String) -> Bool { false }
+    }
+    struct Proxy { let hosts: Set<String> = ["proxy.invalid"] }
+    static let shared = Self()
+    static func chromiumProfiles() -> [String] { ["SECRET_PROFILE"] }
+    let entries = [Entry()]
+    let proxyControllers = ["SECRET_PROFILE": [Proxy()]]
+}
+final class SidebarStore {
+    struct Page { let url = "https://fixture.invalid/SECRET_PATH" }
+    struct Tab { let tab: Page? = Page() }
+    struct Record { let item = Tab() }
+    var settings = AppSettings()
+    let profiles = ["SECRET_PROFILE"], spaces = ["SECRET_SPACE"], archive = [Record()], history = [0: Page()]
+    func allTabs() -> [Tab] { [Tab()] }
+}
+
+@main @MainActor enum Check {
+    static func main() async throws {
+        NSApplication.shared.setActivationPolicy(.prohibited)
+        let fm = FileManager.default
+        let root = Fixture.home
+        precondition(root.path.contains("/pi-diagnostics.") && root.lastPathComponent == "home")
+        let info = Diagnostics.appInfo()
+        precondition(info == "Pi 0.1.17 (1789)\nChromium 154.0.0\nmacOS 26.1.7")
+        print("PASS R06 Copy App Info produced only the three version lines, without a clipboard.")
+        TaskRoute().check()
+        let history = PerfFiles(folder: Trace.config!.folder)
+        history.prepare()
+        let sample = #"{"site":"past.invalid","event":"CONTROL","profile":"SECRET_PERF_PROFILE"}"#
+        for file in [history.previousBlackBox, history.history, history.hang(session: "SECRET_MACHINE", number: 1)] {
+            try Data(sample.utf8).write(to: file)
+        }
+        let (perf, sites) = await withCheckedContinuation { continuation in
+            Trace.exportFiles { continuation.resume(returning: ($0, $1)) }
+        }
+        precondition(perf.count == 4 && sites == ["past.invalid", "trace.invalid"])
+        print("PASS R06 Real performance export gathered current, previous, history and hang files from synthetic sessions.")
+        let store = SidebarStore()
+        store.settings.memberName = "SECRET_MEMBER"
+        store.settings.personalBlockFilters = "SECRET_FILTERS"
+        store.settings.newTabPageAddress = "https://fixture.invalid/SECRET_SEARCH"
+        let manifest = #"{"permissions":["proxy","webRequestBlocking","webRequestSECRET_SUFFIX"]}"#
+        try Data(manifest.utf8).write(to: root.appendingPathComponent("manifest.json"))
+        let raw = """
+        CONTROL https://user:SECRET_PASSWORD@fixture.invalid/SECRET_PATH?q=SECRET_QUERY#SECRET_FRAGMENT
+        profile_name=SECRET_PROFILE
+        --profile-directory="SECRET_WORK PROFILE" --user-data-dir=/Volumes/SECRET_DIR
+        file:///Volumes/SECRET_DRIVE/page.html
+        diagnostics: extension SECRET_EXTENSION [id] background
+        proxy in SECRET_PROFILE: SECRET_DATA
+        Authorization: Bearer SECRET_BEARER
+        """
+        for log in [CraLog.file, CraLog.previousFile, AppPaths.log, CraLog.chromiumPreviousFile] {
+            try Data(raw.utf8).write(to: log)
+        }
+        let reports = root.appendingPathComponent("Library/Logs/DiagnosticReports")
+        for file in ["Pi-SECRET_MACHINE.ips", "Pi Helper (GPU)-SECRET_MACHINE.crash", "Pixelmator-unrelated.ips"] {
+            try Data(raw.utf8).write(to: reports.appendingPathComponent(file))
+        }
+        try fm.createSymbolicLink(at: reports.appendingPathComponent("Pi-link.ips"), withDestinationURL: root.appendingPathComponent("manifest.json"))
+        for mode in ["cancel", "cancel-save", "visible", "hidden"] {
+            Fixture.mode = mode
+            store.settings.perfHidesSiteNames = mode == "hidden"
+            let prior = Data("previous destination".utf8)
+            try prior.write(to: Fixture.zip)
+            Diagnostics.save(pages: raw, gpu: #"{"query":"SECRET_GPU","token":"SECRET_TOKEN","ok":true}"#,
+                perf: perf + [("perf/../escape",raw)],
+                perfSites: sites, extensions: ["SECRET_BACKGROUND answered in 8 ms"], store: store, to: nil)
+            let after = try Data(contentsOf: Fixture.zip)
+            precondition((after == prior) == mode.hasPrefix("cancel"))
+            let scratch = try fm.contentsOfDirectory(atPath: Fixture.staging.path)
+            precondition(!scratch.contains { UUID(uuidString: $0) != nil })
+        }
+        precondition(Fixture.revealed == 2 && Fixture.saveRequests == 3)
+        print("PASS R06 Review and save cancellation preserved prior destinations and removed temporary report folders.")
+    }
+}
+
+@MainActor final class TaskRoute {
+    final class Page {
+        let title = "SECRET_TASK", currentURL = "https://fixture.invalid/SECRET_TASK"
+        var commands = [String]()
+        func runChromeCommand(_ value: String) -> Bool { commands.append(value); return true }
+    }
+    final class Window {
+        struct Runtime { let browser = Page() }
+        var currentBrowser: Page?
+        var browser: Page? { currentBrowser }
+        var browsers: Window { self }
+        var runtimes = [Int: Runtime]()
+        var toasts = 0
+        func showToast(_ value: String) { toasts += 1 }
+    }
+    let main = Window(), other = Window()
+    var mainWindows: [Window] { [main, other] }
+    var littleWindows: [Window] { [] }
+    func check() {
+        openTaskManager()
+        precondition(main.toasts == 1)
+        let otherPage = Window.Runtime()
+        other.runtimes[0] = otherPage
+        openTaskManager()
+        let front = Page()
+        main.currentBrowser = front
+        openTaskManager()
+        precondition(front.commands == ["IDC_TASK_MANAGER"] && otherPage.browser.commands == front.commands)
+        precondition(!CraLog.lines.joined().contains("SECRET") && CraLog.lines.count == 3)
+        print("PASS R06 Task Manager command handled no pages, another window and the front page with no page data in its logs.")
+    }
+}
+
+enum PerfFolderSizes {
+    static func measure(_ path: URL) -> (profile: Int64, cache: Int64) { fatalError("Unexpected disk measurement") }
+}
+final class Trace {
+    struct Config {
+        let folder = Fixture.home.appendingPathComponent("Perf")
+        let chromiumFolder: URL? = nil
+    }
+    struct Sample: Encodable {
+        let sites: Set<String> = ["trace.invalid"]
+        let control = "CONTROL"
+        let query = "SECRET_PERF_QUERY"
+    }
+    static let config: Config? = Config()
+    static let shared: Trace? = Trace()
+    let queue = DispatchQueue(label: "pi.fixture")
+    func pullObserver() {}
+    func buildReport(storage: PerfReport.Storage) -> Sample { Sample() }
+}

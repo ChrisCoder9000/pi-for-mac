@@ -32,14 +32,15 @@ enum TrapStorage {
 code = (src / "Diagnostics.swift").read_text()
 def section(start, end):
     return code[code.index(start):code.index(end, code.index(start))]
-save = section("    private static func save(", "        guard ditto.terminationStatus").replace("private static func save(", "static func save(")
-known = section("    private static func knownSites(", "    private static func askWhere(")
+save = section("    private static func save(", "        CraLog.note(\"diagnostics exported").replace("private static func save(", "static func save(")
+known = section("    private static func knownSites(", "    private static func saveFailed(")
 known = "\n".join(line for line in known.splitlines() if "ExtensionStore.shared" not in line)
 settings = section("        // Sites the user listed", "        // Extensions with webRequest")
 (dst / "Diagnostics.swift").write_text("""import Foundation
 import CraCore
 @MainActor enum Diagnostics {
-    static func askWhere(_ file: String) -> URL? { nil }
+    static func saveFailed() { fatalError("archive failure") }
+    static func askWhere(_ file: String, folder: URL, files: [String], hidden: Bool) -> URL? { nil }
 """ + save + """
         precondition(ditto.terminationStatus == 0 && fm.fileExists(atPath: destination.path))
     }
@@ -52,7 +53,7 @@ import CraCore
 }
 """)
 target = dst / "Diagnostics.swift"
-diag = target.read_text().replace("fm.temporaryDirectory", 'URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("staging")')
+diag = target.read_text().replace("fm.temporaryDirectory", 'URL(fileURLWithPath: NSHomeDirectory())')
 target.write_text(diag)
 
 # Exercise the guards with forced sends. Instrument the disabled posting stub.

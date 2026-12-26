@@ -42,6 +42,19 @@ struct DiagnosticsRedactionTests {
         #expect(DiagnosticsRedaction.redact(line, home: home) == kept)
     }
 
+    @Test(arguments: [
+        ("open file:///Volumes/Work/test.html", "open file://(redacted)"),
+        ("--profile-directory=\"Private Profile\" --proxy-server=private.test", "--profile-directory=(redacted) --proxy-server=(redacted)"),
+        ("Authorization: Bearer private", "Authorization: (redacted)"),
+        (#"{"api_key":"private","accessToken":"sensitive","ok":true}"#,
+         #"{"api_key":"(redacted)","accessToken":"(redacted)","ok":true}"#),
+        ("diagnostics: extension Test [id] background", "diagnostics: extension (redacted)"),
+        ("proxy in Profile 3: config", "proxy in (redacted)"),
+    ])
+    func localDiagnosticsMetadata(line: String, kept: String) {
+        #expect(DiagnosticsRedaction.redact(line, home: home) == kept)
+    }
+
     @Test func homeFolderBecomesTilde() {
         let report = #"{"path":"\/Users\/someone\/Applications\/Cra.app"} /Users/someone/Library/Logs"#
         #expect(DiagnosticsRedaction.redact(report, home: home) == #"{"path":"~\/Applications\/Cra.app"} ~/Library/Logs"#)
@@ -55,6 +68,11 @@ struct DiagnosticsRedactionTests {
     @Test(arguments: [
         ("Cra-2026-11-01-120000.ips", true),
         ("Cra Helper (Renderer)-2026-11-01-120000.ips", true),
+        ("Pi-2026-11-01-120000.ips", true),
+        ("Pi Helper (GPU)-2026-11-01-120000.crash", true),
+        ("Pixelmator-2026-11-01-120000.ips", false),
+        ("Pi Helper Copy-2026-11-01-120000.ips", false),
+        ("Pi-2026-11-01-120000.txt", false),
         ("Craft-2026-11-01-120000.ips", false),
         ("CraClip-2026-11-01-120000.ips", false),
         ("Safari-2026-11-01-120000.ips", false),
