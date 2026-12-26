@@ -93,7 +93,7 @@ enum PiShortcutTests {
             check(registry.action(id)?.inCommandBar == true, "\(id) discoverable")
         }
         rejects("malformed file") { _ = try plan("{") }
-        try arcVersionOneChecks(registry: registry)
+        let resolved = try arcVersionOneChecks(registry: registry)
         let clear = try plan(#"{"newWindow":[]}"#, pi: true)
         check(clear.result().state.keys.shortcuts["newWindow"] == [], "explicit Pi clear")
         check(try plan(#"{"newWindow":[]}"#).available.isEmpty, "unconfirmed Arc removal stays pending")
@@ -116,6 +116,33 @@ enum PiShortcutTests {
         check(swap.result().conflicts.isEmpty && swap.result().displaced.isEmpty, "true swap")
         let move = try plan(#"{"newBlankWindow":[{"key":"n","modifiers":1048576}]}"#)
         check(move.result().state.keys.shortcuts["newWindow"] == [] && move.result().displaced.count == 1, "personal beats inherited")
+
+        let bindingFile = try JSONEncoder().encode(resolved.keys)
+        let backup = try plan(String(decoding: bindingFile, as: UTF8.self), pi: true)
+        check(backup.result().state == resolved && backup.result().conflicts.isEmpty,
+              "Pi backup restores resolved key, priority and explicit removal")
+        let exported = try JSONSerialization.data(withJSONObject: [
+            "format": "pi.shortcuts.v1",
+            "shortcuts": try JSONSerialization.jsonObject(with: bindingFile),
+            "gestures": resolved.gestures
+        ])
+        let reimport = try plan(String(decoding: exported, as: UTF8.self))
+        check(reimport.result().state == resolved && reimport.result().conflicts.isEmpty,
+              "resolved selection round-trips through Pi's export envelope")
+        let transaction = PiShortcutChange(before: reimport.before, after: reimport.result().state)
+        try transaction.commit(registry: registry, gestures: settingsSnapshot, write: write)
+        let reopened = KeyBindingRegistry()
+        check(reopened.action("newWindow")?.primary == altN && reopened.priority(of: "newWindow") == .useBoth
+              && reopened.action("newBlankWindow")?.shortcuts == [], "resolution survives registry reload")
+        let second = try plan(String(decoding: exported, as: UTF8.self))
+        check(second.result().count == 0 && second.result().conflicts.isEmpty, "repeated review is idempotent")
+        let prior = try transaction.inverse(current: second.before, defaults: registry.importDefaults)
+        try PiShortcutChange(before: second.before, after: prior).commit(
+            registry: registry, undo: true, gestures: settingsSnapshot, write: write)
+        check(KeyBindingRegistry().importSnapshot == reimport.before.keys && settingsSnapshot() == reimport.before.gestures,
+              "undo removes only the resolution and restores the original defaults")
+        print("PASS Synthetic resolution, Pi backup, export, reimport, reload and undo")
+
         registry.setShortcuts([cmdN], for: "newWindow")
         check(try !plan(#"{"newBlankWindow":[{"key":"n","modifiers":1048576}]}"#).result().conflicts.isEmpty, "protect existing assignment")
         registry.resetOverrides()
@@ -177,7 +204,7 @@ enum PiShortcutTests {
         print("Pi shortcut migration \(count) checks passed")
     }
 
-    @MainActor static func arcVersionOneChecks(registry: KeyBindingRegistry) throws {
+    @MainActor static func arcVersionOneChecks(registry: KeyBindingRegistry) throws -> PiShortcutState {
         // A static sample from Arc 1.177.0 MainMenu.nib, with the original AppKit
         // key equivalents and modifier masks. Runtime menu visibility is separate.
         let menuSample: [(String, String, UInt)] = [
@@ -299,6 +326,15 @@ enum PiShortcutTests {
         check(result.state.keys.shortcuts["newWindow"] == [Shortcut("n", [.command, .option, .shift])], "valid user binding wins over default")
         check(result.state.keys.priorities["newWindow"] == .useBoth, "double press priority retained")
         check(result.state.keys.shortcuts["newBlankWindow"] == [], "explicit Arc unset only")
+        // A stored conflict is advisory. Even a stale selection must not
+        // change the active registry. A later resolved export can be applied.
+        var forced = archived
+        forced.selected = [archived.entries[0].id]
+        check(!forced.result().conflicts.isEmpty && forced.result().state == forced.before,
+              "forcing a source conflict into the selection is inert")
+        let withConflict = try arc([conflict, remap, clear])
+        check(withConflict.available == [1, 2] && withConflict.result().state == result.state,
+              "the unresolved source row cannot displace a selected resolution")
         let unknown = try arc([
             remap.replacingOccurrences(of: "userDefined", with: "default"),
             remap.replacingOccurrences(of: "1703936", with: "2147483648"),
@@ -350,6 +386,7 @@ enum PiShortcutTests {
             guard let action = registry.action(target) else { check(false, "unknown alias target " + target); continue }
             check(PiClassicControls.matches(alias, action: action), "find by Arc action " + alias)
         }
+        return result.state
     }
 
     @MainActor static func classicChecks(registry: KeyBindingRegistry) {
