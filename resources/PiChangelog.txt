@@ -1,3 +1,9 @@
-Pi and its Mac installer now use Developer ID signing and Apple notarization.
-You can install this update from Pi. Save your work before restarting.
-Preview 15 keeps the browsing features and settings from Preview 14.
+Preview 16
+
+Restore selected Spaces, Notes, Easels and Boosts together. Resume an interrupted restore or undo unchanged copies in Document Recovery.
+
+Review pictures and their descriptions before saving a fixed Note or Easel snapshot as an offline HTML file.
+
+Extension imports now check the reviewed manifest and profile settings before activation. Live folders and Favorite previews stop follow-up requests when access ends.
+
+This preview also includes community fixes for sidebar startup and MCP connections.

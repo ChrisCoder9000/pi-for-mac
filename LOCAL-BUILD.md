@@ -2,6 +2,8 @@
 
 Pi is a local Apple silicon preview built from [Cra at 6c76d27](https://github.com/crabrowser/cra/tree/6c76d270a79b4d0a13b118da8dc6ccfd3f9de170), with changes in this tree. The original upstream README, [MIT license](LICENSE), notices, tests and engineering notes are included. Cra’s distribution and installation instructions describe a different build.
 
+See the [Preview 16 development notes](docs/pi/PREVIEW-16.md) for the current changes and targeted checks.
+
 ## Build the app
 
 Run this from the extracted Pi directory on Apple silicon with full Xcode selected. The local toolchain was macOS 26.5.1, Xcode 26.5 and Swift 6.3.2.
