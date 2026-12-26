@@ -669,6 +669,13 @@ extension AppDelegate {
                                                        "pip": .pictureInPicture, "dismiss": .dismiss, "mic": .call(.microphone),
                                                        "camera": .call(.camera)]
             if let action = actions[op], let id = np.entries.last?.id { main.browsers.performNowPlaying(id, action) }
+            // The window owns Show and Mute. Exercise the same dispatch as the card,
+            // including the owning profile when the tab is a background Favorite.
+            if let entry = np.entries.last, op == "show" || op == "mute" {
+                np.perform(entry.id, op == "show" ? .show : .toggleMute)
+                let muted = store.item(entry.id)?.tab?.muted == true
+                CraLog.note("player target\(label) favorite=\(store.isFavorite(entry.id)) muted=\(muted)")
+            }
             // open and fold: the stack as a hover opens and folds it.
             if op == "open" || op == "fold" {
                 (main.shell.sidebarHost as? SidebarView)?.debugSetPlayerOpen(op == "open")

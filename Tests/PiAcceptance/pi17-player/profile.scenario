@@ -1,0 +1,65 @@
+home
+arg --mute-audio
+arg --use-fake-device-for-media-stream
+budget rss=1600 stalls50=60
+pace 0.4
+seed settings.json {"hasSeenImportPrompt":true,"toolbarDefaultMigrated":true,"searchSuggestions":false,"nowPlayingStyle":"island","autoPictureInPicture":false}
+cra://open?url=${ORIGIN}/now-playing.html&space=A0000000-0000-0000-0000-000000000001
+expect-log loaded 127\.0\.0\.1 \(HTTP 200\)
+wait 1
+cra://action/favoriteTab
+wait 1
+cra://debug?cdp=Runtime.evaluate&params={"userGesture":true,"returnByValue":true,"awaitPromise":true,"expression":"(async()=>{window.marker='kept';window.steps=[];const m=navigator.mediaSession;m.metadata=new MediaMetadata({title:'Profile One'});for(const a of ['nexttrack','previoustrack'])m.setActionHandler(a,()=>steps.push(a));window.movie=document.createElement('video');movie.src=URL.createObjectURL(await (await fetch('pi-player.mp4')).blob());movie.playsInline=true;document.body.append(movie);await movie.play();return 'movie:playing'})()"}
+expect-log "value":"movie:playing"
+wait 2
+cra://open?url=${ORIGIN}/call.html&space=A0000000-0000-0000-0000-000000000002
+wait 2
+cra://debug?currentSpace=second
+expect-log current space second: Random profile=
+cra://debug?nowPlaying=state&label=background
+expect-log Cra nowPlaying\[background\] media 127\.0\.0\.1 .* pos=[0-9]+ dur=60
+cra://debug?nowPlaying=skip&seconds=15
+wait 1
+cra://debug?nowPlaying=state&label=skipped
+expect-log Cra nowPlaying\[skipped\] media 127\.0\.0\.1 .* pos=(1[5-9]|[23][0-9]) dur=60
+cra://debug?nowPlaying=next
+cra://debug?nowPlaying=previous
+cra://debug?nowPlaying=mute&label=silenced
+expect-log player target\[silenced\] favorite=true muted=true
+cra://debug?nowPlaying=mute&label=restored
+expect-log player target\[restored\] favorite=true muted=false
+cra://debug?cdp=Runtime.evaluate&params={"userGesture":true,"returnByValue":true,"expression":"join();'calling'"}
+expect-log "value":"calling"
+wait 2
+cra://debug?permissionCard=Allow
+expect-log permission card: .*; pressed Allow
+expect-log tab \S+ uses the camera or microphone
+wait 2
+cra://open?url=${PAGE}?n=away
+wait 2
+cra://debug?pageMarks=active-call
+expect-log page marks active-call: main0 capturing=http://127.*call.html
+cra://debug?nowPlaying=state&label=joined
+expect-log Cra nowPlaying\[joined\] 127\.0\.0\.1 .*call=mic:on,camera:on
+cra://debug?nowPlaying=mic
+wait 1
+cra://debug?nowPlaying=camera
+wait 1
+cra://debug?nowPlaying=state&label=private
+expect-log Cra nowPlaying\[private\] 127\.0\.0\.1 .*call=mic:off,camera:off
+cra://action/closeTab
+wait 1
+cra://debug?cdp=Runtime.evaluate&params={"returnByValue":true,"expression":"document.title+' '+hangUp()"}
+expect-log "value":"Call joined mic=off camera=off ended"
+expect-log tab \S+ stopped using the camera and microphone
+wait 2
+cra://debug?pageMarks=ended
+expect-log page marks ended: main0 capturing= audible=
+cra://debug?nowPlaying=show&label=return
+expect-log player target\[return\] favorite=true muted=false
+wait 2
+cra://debug?currentSpace=returned
+expect-log current space returned: Personal profile=
+cra://debug?cdp=Runtime.evaluate&params={"returnByValue":true,"expression":"[marker,steps.join(','),movie.currentTime>=15,!movie.paused].join('|')"}
+expect-log "value":"kept\|nexttrack,previoustrack\|true\|true"
+reject-log fault:
