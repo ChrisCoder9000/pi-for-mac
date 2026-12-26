@@ -76,7 +76,14 @@ final class MCPClientChannel {
     private var activeSources = 0
     private var lines = MCPLines()
     private var readBuffer = [UInt8](repeating: 0, count: 16384)
-    private var writeQueue: [Data] = []
+    // Count whole frames until released, including the partially written head.
+    private let writeBudget: Int
+    private let stallTimeout: TimeInterval
+    private var stallTimer: DispatchSourceTimer?
+    private var writeFailed = false
+    private var writeQueue: [Data?] = []
+    private var head = 0
+    private(set) var queuedBytes = 0
     private var writeOffset = 0
     private(set) var inFlight = 0
     private var eofReached = false
@@ -84,11 +91,15 @@ final class MCPClientChannel {
 
     init(fd: Int32,
          inFlightLimit: Int = MCPProtocol.inFlightLimit,
+         writeBudget: Int = 8 * (MCPProtocol.messageLimit + 1),
+         stallTimeout: TimeInterval = 30,
          onLine: @escaping (MCPClientChannel, Data, Any?) -> Void,
          onCancel: @escaping (String) -> Void = { _ in },
          onEOF: @escaping () -> Void = {},
          onDisconnected: @escaping () -> Void) {
         self.fd = fd
+        self.writeBudget = writeBudget
+        self.stallTimeout = stallTimeout
         self.inFlightLimit = inFlightLimit
         self.onLine = onLine
         self.onCancel = onCancel
@@ -114,17 +125,24 @@ final class MCPClientChannel {
     }
 
     private func enqueueWrite(_ line: Data) {
-        guard !finished else { return }
+        guard !finished, !writeFailed else { return }
+        // A dropped reply would leave the peer waiting. Close the stream so it can
+        // report all unanswered requests as uncertain without repeating actions.
+        guard line.count < writeBudget - queuedBytes, writeQueue.count - head < 1024 else {
+            failWrites()
+            return
+        }
         var framed = Data(capacity: line.count + 1)
         framed.append(line)
         framed.append(10)
+        queuedBytes += framed.count
         writeQueue.append(framed)
         flushWrites()
     }
 
     private func flushWrites() {
-        while !writeQueue.isEmpty {
-            let chunk = writeQueue[0]
+        while head < writeQueue.count {
+            let chunk = writeQueue[head]!
             let written = chunk.withUnsafeBytes { bytes -> Int in
                 guard let base = bytes.baseAddress else { return 0 }
                 while true {
@@ -134,9 +152,16 @@ final class MCPClientChannel {
                 }
             }
             if written > 0 {
+                stallTimer?.schedule(deadline: .now() + stallTimeout)
                 writeOffset += written
                 if writeOffset >= chunk.count {
-                    writeQueue.removeFirst()
+                    queuedBytes -= chunk.count
+                    writeQueue[head] = nil
+                    head += 1
+                    if head >= 64 && head * 2 >= writeQueue.count {
+                        writeQueue.removeFirst(head)
+                        head = 0
+                    }
                     writeOffset = 0
                 }
                 continue
@@ -145,20 +170,37 @@ final class MCPClientChannel {
                 armWriteSource()
                 return
             }
-            // Write failed (broken pipe / peer closed): stop writing and mark EOF.
-            writeQueue.removeAll()
-            writeOffset = 0
-            disarmWriteSource()
-            shutdown(fd, SHUT_RDWR)
-            markEOF()
+            failWrites()
             return
         }
+        writeQueue.removeAll()
+        head = 0
         disarmWriteSource()
         checkDrain()
     }
 
+    private func failWrites() {
+        guard !finished, !writeFailed else { return }
+        writeFailed = true
+        writeQueue.removeAll()
+        queuedBytes = 0
+        head = 0
+        writeOffset = 0
+        disarmWriteSource()
+        shutdown(fd, SHUT_RDWR)
+        markEOF()
+        checkDrain() // EOF may already have arrived via a half-close.
+    }
+
     private func armWriteSource() {
         guard writeSource == nil else { return }
+        let timer = DispatchSource.makeTimerSource(queue: .main)
+        timer.setEventHandler { [weak self] in
+            self?.failWrites()
+        }
+        timer.schedule(deadline: .now() + stallTimeout)
+        stallTimer = timer
+        timer.resume()
         let source = DispatchSource.makeWriteSource(fileDescriptor: fd, queue: .main)
         activeSources += 1
         source.setEventHandler { [weak self] in self?.flushWrites() }
@@ -171,12 +213,16 @@ final class MCPClientChannel {
 
     private func disarmWriteSource() {
         guard let source = writeSource else { return }
+        stallTimer?.cancel()
+        stallTimer = nil
         writeSource = nil
         source.cancel()
     }
 
     private func handleReadable() {
-        while !eofReached {
+        // A continuously readable peer must yield to other clients and UI events.
+        for _ in 0..<4 {
+            guard !eofReached else { return }
             let n = readBuffer.withUnsafeMutableBytes { buf -> Int in
                 while true {
                     let r = Darwin.read(fd, buf.baseAddress!, buf.count)
