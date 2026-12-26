@@ -22,14 +22,31 @@ enum ShinyToast { enum Action {} }
     }
 }
 
-@MainActor enum SavePageFormat {
-    static var title = ""
+enum AppPaths {
+    static func file(_ path: String) -> URL { preconditionFailure("unexpected test override") }
+}
+
+// Keep the real format selector. Supply only the sheet's response.
+@MainActor final class FixturePanel {
+    var accessoryView: NSView?
+    var canCreateDirectories = false
+    var nameFieldStringValue = ""
+    var url: URL?
+    static var name = ""
     static var count = 0
     static var answer: ((PageExportFormat, URL?) -> Void)!
-    static func choose(title: String, over window: NSWindow, completion: @escaping (PageExportFormat, URL?) -> Void) {
-        count += 1
-        self.title = title
-        answer = completion
+    func beginSheetModal(for window: NSWindow, completionHandler: @escaping (NSApplication.ModalResponse) -> Void) {
+        Self.count += 1
+        Self.name = nameFieldStringValue
+        let popup = (accessoryView as! NSStackView).arrangedSubviews.last as! NSPopUpButton
+        precondition(canCreateDirectories && popup.numberOfItems == 2 && popup.indexOfSelectedItem == 0)
+        Self.answer = { [self] format, destination in
+            popup.selectItem(at: format == .singleFile ? 0 : 1)
+            precondition(popup.sendAction(popup.action!, to: popup.target))
+            precondition(nameFieldStringValue.hasSuffix(format == .singleFile ? ".mhtml" : ".html"))
+            url = destination
+            completionHandler(destination == nil ? .cancel : .OK)
+        }
     }
 }
 
@@ -67,12 +84,12 @@ enum ShinyToast { enum Action {} }
         precondition(left.pending.count == 1)
         host.commandBrowser = right
         left.take()(html, nil)
-        precondition(SavePageFormat.count == 0)
+        precondition(FixturePanel.count == 0)
         PageCommands.savePageAs(host)
         host.commandBrowser = left
         host.commandBrowser = right
         right.take()(pdf, nil)
-        precondition(right.pending.isEmpty && SavePageFormat.count == 0)
+        precondition(right.pending.isEmpty && FixturePanel.count == 0)
         PageCommands.savePageAs(host)
         right.navigationStarts += 1
         right.take()(pdf, nil)
@@ -82,28 +99,28 @@ enum ShinyToast { enum Action {} }
         func choose() {
             PageCommands.savePageAs(host)
             let probe = right.take()
-            let count = SavePageFormat.count
+            let count = FixturePanel.count
             probe(html, nil)
             probe(html, nil)
-            precondition(SavePageFormat.title == "Right" && SavePageFormat.count == count + 1)
+            precondition(FixturePanel.name == "Right.mhtml" && FixturePanel.count == count + 1)
         }
         choose()
-        SavePageFormat.answer(.htmlOnly, nil)
-        SavePageFormat.answer(.htmlOnly, file)
+        FixturePanel.answer(.htmlOnly, nil)
+        FixturePanel.answer(.htmlOnly, file)
         precondition(right.pending.isEmpty && host.messages.isEmpty)
         choose()
         host.commandBrowser = left
-        SavePageFormat.answer(.htmlOnly, file)
+        FixturePanel.answer(.htmlOnly, file)
         precondition(right.pending.isEmpty && left.pending.isEmpty)
         host.commandBrowser = right
         choose()
-        SavePageFormat.answer(.htmlOnly, file)
+        FixturePanel.answer(.htmlOnly, file)
         right.navigationStarts += 1
         right.take()(snapshot, nil)
         precondition(!FileManager.default.fileExists(atPath: file.path))
         choose()
-        SavePageFormat.answer(.htmlOnly, file)
-        SavePageFormat.answer(.htmlOnly, file)
+        FixturePanel.answer(.htmlOnly, file)
+        FixturePanel.answer(.htmlOnly, file)
         let write = right.take()
         write(snapshot, nil)
         write(html, nil)
@@ -112,16 +129,16 @@ enum ShinyToast { enum Action {} }
         print("PASS cancel, retry, stale sheet and export, duplicate callback suppression, exact HTML bytes")
 
         choose()
-        SavePageFormat.answer(.htmlOnly, file.appendingPathComponent("missing"))
+        FixturePanel.answer(.htmlOnly, file.appendingPathComponent("missing"))
         right.take()(snapshot, nil)
         precondition(host.messages.count == 2 && host.messages[1] != host.messages[0])
         choose()
-        SavePageFormat.answer(.singleFile, file)
+        FixturePanel.answer(.singleFile, file)
         right.take("Page.captureSnapshot")(nil, "not available")
         let original = try String(contentsOf: file, encoding: .utf8)
         precondition(original == saved && host.messages[2] == host.messages[1])
         choose()
-        SavePageFormat.answer(.singleFile, file)
+        FixturePanel.answer(.singleFile, file)
         right.take("Page.captureSnapshot")(#"{"data":"MIME-Version: 1.0"}"#, nil)
         let archive = try String(contentsOf: file, encoding: .utf8)
         precondition(archive == "MIME-Version: 1.0")
@@ -130,6 +147,19 @@ enum ShinyToast { enum Action {} }
         precondition(right.pending.count == 1)
         right.take()(nil, nil)
         print("PASS destination failure, failed export preserves old bytes, MHTML, PDF dispatch")
+
+        if getuid() != 0 {
+            let locked = root.appendingPathComponent("read-only")
+            try FileManager.default.createDirectory(at: locked, withIntermediateDirectories: false)
+            precondition(chmod(locked.path, 0o500) == 0)
+            defer { chmod(locked.path, 0o700) }
+            choose()
+            FixturePanel.answer(.htmlOnly, locked.appendingPathComponent("blocked.html"))
+            right.take()(snapshot, nil)
+            let files = try FileManager.default.contentsOfDirectory(atPath: locked.path)
+            precondition(files.isEmpty && host.messages.last == host.messages[1])
+            print("PASS permission denial leaves no output or partial file")
+        }
 
         let selection = #"{"result":{"value":"selected text"}}"#
         board.clearContents()

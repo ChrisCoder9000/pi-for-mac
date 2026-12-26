@@ -8,6 +8,11 @@ let replies = log.components(separatedBy: "\n").compactMap { line -> String? in
     return String(line[start.upperBound...])
 }
 precondition(replies.count == 2, "one PDF per pane")
+let checkPanel = CommandLine.arguments.dropFirst(2).first == "--cancel"
+if checkPanel {
+    _ = NSApplication.shared
+    NSApp.setActivationPolicy(.prohibited)
+}
 for (i, title) in ["Left", "Right"].enumerated() {
     let response = try JSONDecoder().decode([String: String].self, from: Data(replies[i].utf8))
     guard let data = response["data"].flatMap({ Data(base64Encoded: $0) }),
@@ -21,4 +26,27 @@ for (i, title) in ["Left", "Right"].enumerated() {
         precondition(abs(size.width - 420) < 3 && abs(size.height - 595) < 3, "expected A5")
     }
     print("PASS \(title) exported \(document.pageCount) ordered A5 sheets, \(data.count) bytes")
+    if checkPanel {
+        // A separate AppKit integration check. Exercise only the native
+        // panel, never run the operation or submit a job.
+        let settings = NSPrintInfo()
+        settings.jobDisposition = .cancel
+        guard let operation = document.printOperation(for: settings, scalingMode: .pageScaleNone, autoRotate: false)
+        else { fatalError("cannot construct print operation") }
+        var cancelled = false
+        let timer = Timer(timeInterval: 0.1, repeats: true) { timer in
+            MainActor.assumeIsolated {
+                guard NSApp.modalWindow != nil else { return }
+                timer.invalidate()
+                cancelled = true
+                NSApp.stopModal(withCode: .cancel)
+            }
+        }
+        RunLoop.main.add(timer, forMode: .modalPanel)
+        let result = operation.printPanel.runModal(with: operation.printInfo)
+        timer.invalidate()
+        precondition(cancelled && result == NSApplication.ModalResponse.cancel.rawValue)
+        precondition(NSApp.modalWindow == nil)
+        print("PASS standalone \(title) print panel cancelled with no remaining modal")
+    }
 }
