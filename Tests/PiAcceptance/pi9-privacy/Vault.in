@@ -30,7 +30,8 @@ enum Fixture {
     }
     static func update(_ cf: CFDictionary, _ attrs: CFDictionary) -> OSStatus {
         let key = account(cf)
-        guard !denied, vault[key] != nil else { return errSecItemNotFound }
+        if denied { return errSecMissingEntitlement }
+        guard vault[key] != nil else { return errSecItemNotFound }
         vault[key] = secret(attrs)
         return errSecSuccess
     }
@@ -90,7 +91,7 @@ actor FailOnSend: PiAITransport {
         restored.keyAction("Forget")
         restored.enabled = true
         restored.keyAction("Load")
-        precondition(restored.key.isEmpty && restored.message == PiAIError.credentials.localizedDescription)
+        precondition(restored.key.isEmpty && restored.message == PiAIError.missingKey.localizedDescription)
         for p in [PiAIProvider.openAI,.gemini] {
             restored.provider = p
             restored.enabled = true
@@ -99,9 +100,9 @@ actor FailOnSend: PiAITransport {
         }
         Fixture.denied = true
         restored.keyAction("Save")
-        precondition(restored.message == PiAIError.credentials.localizedDescription)
+        precondition(restored.message == PiAIError.keychainEntitlement.localizedDescription)
         restored.keyAction("Forget")
-        precondition(restored.key.isEmpty && !restored.enabled && restored.message == PiAIError.credentials.localizedDescription && Fixture.vault.count == 2)
+        precondition(restored.key.isEmpty && !restored.enabled && restored.message == PiAIError.keychainEntitlement.localizedDescription && Fixture.vault.count == 2)
         print("PASS S32 All three provider accounts, device-only flags, disabled startup, update, independent removal, invalidation of pending approval, idempotent removal and missing entitlement using fake storage.")
     }
 }

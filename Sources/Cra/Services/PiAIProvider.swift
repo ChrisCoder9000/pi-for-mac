@@ -21,7 +21,7 @@ enum PiAIProvider: String, CaseIterable, Identifiable, Sendable {
 }
 
 enum PiAIError: LocalizedError {
-    case permission, invalidKey, invalidModel, invalidText, unavailable, credentials, rateLimit, rejected, offline, tooLarge, noAnswer, blocked, timedOut, modelUnavailable
+    case permission, invalidKey, invalidModel, invalidText, unavailable, credentials, keychainEntitlement, missingKey, rateLimit, rejected, offline, tooLarge, noAnswer, blocked, timedOut, modelUnavailable
     var errorDescription: String? {
         switch self {
         case .permission: return "Review this request again before sending."
@@ -29,7 +29,9 @@ enum PiAIError: LocalizedError {
         case .invalidModel: return "Enter a valid model ID for your API account."
         case .invalidText: return "Enter a question. Keep the question, excerpt and instructions under 32 KB combined."
         case .unavailable: return "The on-device model is unavailable. Check Apple Intelligence in System Settings or try a shorter question."
-        case .credentials: return "This build cannot use the device-only Keychain item. Enter a key for this window instead."
+        case .credentials: return "Pi could not access the device Keychain. Check that this Mac is unlocked and try again."
+        case .keychainEntitlement: return "This build can only use an API key for the current window. Pi cannot save or remove keys on this Mac."
+        case .missingKey: return "There is no saved API key for this provider."
         case .rateLimit: return "The provider reported a limit. Check your API usage or billing before trying again."
         case .rejected: return "The provider declined this request. Check the model, key permissions and request length."
         case .offline: return "The request failed or timed out. Pi will not retry automatically."
@@ -222,6 +224,20 @@ final class PiAIApproval {
 /// A retained key requires an explicit Save. Loading and removal also require a
 /// user action. A build lacking keychain entitlements never falls back to disk.
 enum PiAIKeys {
+    /// Inspect our own signature without attempting a Keychain lookup on startup.
+    /// A Developer ID signature alone does not grant a data protection access group.
+    static let canPersist: Bool = {
+        guard let task = SecTaskCreateFromSelf(nil) else { return false }
+        let identifier = SecTaskCopyValueForEntitlement(task, "com.apple.application-identifier" as CFString, nil) as? String
+        let groups = SecTaskCopyValueForEntitlement(task, "keychain-access-groups" as CFString, nil) as? [String]
+        return identifier?.isEmpty == false || groups?.contains(where: { !$0.isEmpty }) == true
+    }()
+
+    private static func requireSuccess(_ status: OSStatus) throws {
+        if status == errSecMissingEntitlement { throw PiAIError.keychainEntitlement }
+        if status != errSecSuccess { throw PiAIError.credentials }
+    }
+
     private static func query(_ provider: PiAIProvider) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
          kSecAttrService as String: (Bundle.main.bundleIdentifier ?? "pi.local") + ".optional-ai",
@@ -236,21 +252,25 @@ enum PiAIKeys {
         let item = query(provider)
         let status = SecItemAdd(item.merging(attributes) { _, rhs in rhs } as CFDictionary, nil)
         if status == errSecDuplicateItem {
-            guard SecItemUpdate(item as CFDictionary, attributes as CFDictionary) == errSecSuccess else { throw PiAIError.credentials }
-        } else if status != errSecSuccess { throw PiAIError.credentials }
+            try requireSuccess(SecItemUpdate(item as CFDictionary, attributes as CFDictionary))
+        } else { try requireSuccess(status) }
     }
 
     static func load(_ provider: PiAIProvider) throws -> String {
+        guard provider != .apple else { throw PiAIError.invalidKey }
         var item = query(provider)
         item[kSecReturnData as String] = true
         var result: CFTypeRef?
-        guard SecItemCopyMatching(item as CFDictionary, &result) == errSecSuccess,
-              let data = result as? Data, let key = String(data: data, encoding: .utf8) else { throw PiAIError.credentials }
+        let status = SecItemCopyMatching(item as CFDictionary, &result)
+        if status == errSecItemNotFound { throw PiAIError.missingKey }
+        try requireSuccess(status)
+        guard let data = result as? Data, let key = String(data: data, encoding: .utf8) else { throw PiAIError.credentials }
         return key
     }
 
     static func remove(_ provider: PiAIProvider) throws {
+        guard provider != .apple else { throw PiAIError.invalidKey }
         let status = SecItemDelete(query(provider) as CFDictionary)
-        guard status == errSecSuccess || status == errSecItemNotFound else { throw PiAIError.credentials }
+        if status != errSecItemNotFound { try requireSuccess(status) }
     }
 }

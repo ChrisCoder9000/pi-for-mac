@@ -358,14 +358,19 @@ private struct PiAIQuestion: View {
             if model.enabled && model.review == nil {
                 TextField("Model ID from your provider", text: $model.model)
                 SecureField("API key for this window", text: $model.key)
-                HStack {
-                    Button("Load from Keychain") { model.keyAction("Load") }
-                    Button("Save to Keychain") { model.keyAction("Save") }.disabled(model.key.isEmpty)
-                    Button("Forget Saved Key") { model.keyAction("Forget") }
+                if PiAIKeys.canPersist {
+                    HStack {
+                        Button("Load from Keychain") { model.keyAction("Load") }
+                        Button("Save to Keychain") { model.keyAction("Save") }.disabled(model.key.isEmpty)
+                        Button("Forget Saved Key") { model.keyAction("Forget") }
+                    }
+                    .controlSize(.small)
+                    .disabled(model.busy)
+                } else {
+                    Text("This build keeps API keys in memory for this window only. Turning off access, switching providers or closing the window clears the key.")
+                        .font(.callout).foregroundStyle(.secondary)
                 }
-                .controlSize(.small)
-                .disabled(model.busy)
-            } else if !model.enabled {
+            } else if !model.enabled && PiAIKeys.canPersist {
                 Button("Forget Saved Key") { model.keyAction("Forget") }.controlSize(.small)
             }
         }.padding(12)
