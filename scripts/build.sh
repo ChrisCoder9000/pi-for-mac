@@ -173,6 +173,10 @@ if [ "$EXE" = Pi ]; then
   cp "$icons/mono.png" "$APP/Contents/Resources/brand/cra-mark-mono.png"
 fi
 [ -d resources/licenses ] && cp -R resources/licenses "$APP/Contents/Resources/licenses"
+if [ -f LICENSE ]; then
+  mkdir -p "$APP/Contents/Resources/licenses"
+  cp LICENSE "$APP/Contents/Resources/licenses/Pi-and-Cra.txt"
+fi
 # Cra's own text in other languages (#240): every language's file, shipped or not (shipped.txt says which).
 cp -R resources/l10n "$APP/Contents/Resources/l10n"
 # macOS asks for a permission in the words of <language>.lproj/InfoPlist.strings, which it reads itself.

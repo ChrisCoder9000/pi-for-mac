@@ -4239,15 +4239,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     @objc private func showAbout() {
-        let info = Bundle.main.infoDictionary
-        let version = info?["CFBundleShortVersionString"] as? String ?? ""
-        let build = info?["CFBundleVersion"] as? String ?? ""
-        NSApp.orderFrontStandardAboutPanel(options: [
-            .applicationName: "Pi",
-            .credits: NSAttributedString(string: "Built with Cra and Chromium · Local preview"),
-            .applicationVersion: version,
-            .version: "\(build) · Chromium \(CraEngineRuntime.chromiumVersion())",
-        ])
+        PiAboutPanel.shared.show(chromium: CraEngineRuntime.chromiumVersion())
     }
 }
 
