@@ -244,11 +244,19 @@ enum SQLite {
     }
 
     static func rows(_ db: OpaquePointer?, _ sql: String) -> [[String: Any]] {
+        completeRows(db, sql) ?? []
+    }
+
+    /// A migration may record success only after the entire query reached SQLITE_DONE.
+    static func completeRows(_ db: OpaquePointer?, _ sql: String) -> [[String: Any]]? {
         var stmt: OpaquePointer?
-        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return [] }
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return nil }
         defer { sqlite3_finalize(stmt) }
         var out: [[String: Any]] = []
-        while sqlite3_step(stmt) == SQLITE_ROW {
+        while true {
+            let status = sqlite3_step(stmt)
+            if status == SQLITE_DONE { return out }
+            guard status == SQLITE_ROW else { return nil }
             var row: [String: Any] = [:]
             for i in 0..<sqlite3_column_count(stmt) {
                 let name = String(cString: sqlite3_column_name(stmt, i))
@@ -264,7 +272,6 @@ enum SQLite {
             }
             out.append(row)
         }
-        return out
     }
 
     /// Binds Int64, Int, Bool, Double, String and Data; anything else is NULL.
@@ -495,7 +502,11 @@ enum CredentialImport {
         if fm.fileExists(atPath: marker.path) { return }
         guard let db = open(profileDir.appendingPathComponent("Cookies")) else { return }
         defer { sqlite3_close(db) }
-        guard !SQLite.rows(db, "SELECT 1 FROM cookies WHERE top_frame_site_key = '' AND has_cross_site_ancestor = 0 LIMIT 1").isEmpty else {
+        guard let matches = SQLite.completeRows(db, "SELECT 1 FROM cookies WHERE top_frame_site_key = '' AND has_cross_site_ancestor = 0 LIMIT 1") else {
+            NSLog("Cra: could not check imported cookies")
+            return
+        }
+        if matches.isEmpty {
             fm.createFile(atPath: marker.path, contents: Data())
             return
         }
@@ -526,7 +537,8 @@ enum CredentialImport {
         guard !fm.fileExists(atPath: marker.path), let db = open(profileDir.appendingPathComponent("Login Data")) else { return }
         defer { sqlite3_close(db) }
         let ok = transaction(db) {
-            for row in SQLite.rows(db, "SELECT rowid AS row, scheme, signon_realm FROM logins WHERE scheme = \(SavedLoginScheme.form)") {
+            guard let rows = SQLite.completeRows(db, "SELECT rowid AS row, scheme, signon_realm FROM logins WHERE scheme = \(SavedLoginScheme.form)") else { return false }
+            for row in rows {
                 guard let id = row["row"] as? Int64, let scheme = row["scheme"] as? Int64, let realm = row["signon_realm"] as? String,
                       SavedLoginScheme.needsRepair(scheme: scheme, realm: realm) else { continue }
                 let sql = "UPDATE logins SET scheme = \(SavedLoginScheme.basic) WHERE rowid = \(id)"
