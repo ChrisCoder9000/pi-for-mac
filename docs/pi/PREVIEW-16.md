@@ -12,7 +12,16 @@ In Sync settings choose **Use a Folder…**. Pick the same categories on both Ma
 
 Each combination uses a separate folder. Changing your choices leaves previous copies in place. Review the first merge before accepting it. Pi checks the pictures before publishing a new manifest. A provider may receive some files even when a transfer stops. Stopping sync prevents future transfers and leaves earlier files alone.
 
+## Clear one profile’s data
+
+A time-limited history clear now removes matching address suggestions and archived tabs for the selected profile. If two profiles visited the same address, the other profile keeps its own title, typed count and last visit. Agent history searches honor the profiles the user has allowed. Pi records the last visit for each address and profile in its suggestions, so clearing the latest visit does not restore an older suggestion.
+
+In Privacy settings, check which extension controls the current profile’s proxy. Secure DNS settings indicate when the engine can’t support a change, when an organization manages it and when a requested change didn’t take effect. You can retry or restore the default on an unmanaged profile.
+
 ## Work across windows
+
+Detaching Developer Tools a second time gives the inspector keyboard focus. Press ⌘W there to dismiss the inspector while keeping the page open. The same shortcut works in Little Pi.
+
 
 The floating sidebar stays open while you rename or drag a tab. When you return to Pi after an unexpected stop, the last ordinary window you used receives browser commands. With window restoration off, only that window reopens. Private windows stay out of the saved session.
 
@@ -36,7 +45,7 @@ The optional [local viewer](LOCAL-VIEWER.md) serves published titles and text on
 
 ## Extensions and live content
 
-Pi checks the manifest and saves the approved profile assignment before moving an imported extension into place. Settings shows the registration state. Review the options and site permissions after restarting. Pi skips an existing installation during import. A registration record alone cannot prove that a background worker started.
+Pi rechecks the approved profile, source path, identifier and manifest before installing an imported extension. A successful import preserves the selected profile’s toolbar pins in order. Settings shows the registration state. Review the options and site permissions after restarting. Pi skips an existing installation during import. A registration record alone cannot prove that a background worker started.
 
 Live folders and Favorite previews discard stale results and stop follow-up requests when their access ends. A request already sent to a provider may finish.
 
@@ -50,6 +59,11 @@ bash Tests/PiAcceptance/pi12-sync/run.sh
 bash Tests/PiAcceptance/pi9-folder/run.sh
 bash Tests/PiAcceptance/pi12-ui/run.sh
 bash Tests/PiAcceptance/pi16-viewer/run.sh
+bash Tests/PiAcceptance/pi16-clearing/run.sh
+bash Tests/PiAcceptance/pi16-agent-history/run.sh
+bash Tests/PiAcceptance/pi16-network/run.sh
+bash Tests/PiAcceptance/pi16-activation/run.sh
+bash Tests/PiAcceptance/pi16-upload/run.sh
 python3 -IS Tests/PiAcceptance/pi16-windows/session.py
 bash scripts/test-pi-document-transaction.sh
 bash Tests/PiAcceptance/pi16-recovery/run.sh
