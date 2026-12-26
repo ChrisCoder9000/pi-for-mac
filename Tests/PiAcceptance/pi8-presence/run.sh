@@ -12,6 +12,6 @@ cat Sources/Cra/UI/Settings/PiSharedDocuments.swift "$fixture/Checks.in" > "$tmp
 sed 's,URL(fileURLWithPath: "/tmp/unused"),URL(fileURLWithPath: ProcessInfo.processInfo.environment["PI_DATA_DIR"]!),g' \
    Tests/PiSharedDocumentWindowTypes.swift > "$tmp/Types.swift"
 xcrun swiftc -swift-version 5 -parse-as-library "${CRACORE[@]}" \
-   Sources/Cra/Services/{PiDocumentArchive,PiSharedDocument}.swift \
+   Sources/Cra/Services/{PiDocumentArchive,PiViewer,PiSharedDocument}.swift \
    Sources/Cra/UI/Notes/PiNoteStore.swift "$tmp/Types.swift" "$tmp/Checks.swift" -o "$tmp/t"
 "$tmp/t"

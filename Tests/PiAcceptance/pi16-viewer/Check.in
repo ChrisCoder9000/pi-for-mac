@@ -1,0 +1,139 @@
+@main private struct ViewerCheck {
+    static func reject<T>(_ operation: () throws -> T) {
+        do { _ = try operation(); fatalError("Unexpected action succeeded") } catch {}
+    }
+
+    @MainActor static func main() throws {
+        NSApplication.shared.setActivationPolicy(.prohibited)
+        let root = AppPaths.supportDir
+        precondition(root.path.contains("pi-viewer."))
+        let panel = PiDocumentPanel(profile: nil), clipboard = NSPasteboard.general
+        panel.reload()
+        let url = root.appendingPathComponent("copied-link")
+        let marker = root.appendingPathComponent("fixed-link")
+        let body = "Original π <img src='forbidden'> https://example.invalid/path?secret=review"
+        NSAlert.answer = { _ in fatalError("A prompt should not appear") }
+        switch CommandLine.arguments[1] {
+        case "prepare":
+            let book = try PiShareBook(.note("Original", body))
+            try panel.put(book, "Prepared")
+            let snapshot = try panel.viewer.excerpt(book).link()
+            try Data(snapshot.utf8).write(to: marker)
+            panel.publishViewer()
+            precondition(panel.viewerLabel == "Local export only" && panel.message.contains("unavailable"))
+            precondition(!FileManager.default.fileExists(atPath: panel.viewer.directory.path))
+            print("PASS No host leaves only the local and fixed exports. No publication or clipboard change.")
+        case "publish":
+            let book = panel.book!
+            let text = try panel.viewer.excerpt(book)
+            precondition(panel.viewerLabel == "Viewer ready")
+            var external = book
+            for role in [PiShareRole.viewer, .editor, .revoked] {
+                external.role = role
+                reject { try panel.viewer.publish(external, expected: panel.viewerStatus, reviewed: text) }
+            }
+            external.role = .owner
+            try external.queue()
+            reject { try panel.viewer.excerpt(external) }
+            let privateText = try PiShareBook(.note("Local", "file:///Users/Private/Note"))
+            reject { try panel.viewer.excerpt(privateText) }
+            let tooBig = try PiShareBook(.note("Long", String(repeating: "abc", count: 100_000)))
+            reject { try panel.viewer.excerpt(tooBig) }
+            let other = PiDocumentPanel(profile: UUID())
+            precondition(other.viewer.status(book.id) == .offline)
+            print("PASS Only local owners can publish. Other profiles, unsafe addresses, queued and oversized documents refused.")
+            var approved = false
+            NSAlert.answer = { alert in
+                let review = (alert.accessoryView as! NSScrollView).documentView as! NSTextView
+                precondition(alert.actions.last == "Publish on This Mac")
+                precondition(alert.informativeText.contains("Anyone with the link on this Mac"))
+                precondition(alert.informativeText.contains("parameters") && alert.informativeText.contains("omitted"))
+                precondition(review.string == "Original\n\n" + body)
+                return approved
+            }
+            panel.publishViewer()
+            precondition(panel.viewerStatus.publication == nil && clipboard.writes == 0)
+            approved = true
+            panel.publishViewer()
+            precondition(panel.viewerStatus.active && panel.viewerLabel == "Live on this Mac")
+            precondition(clipboard.writes == 0 && panel.viewerStatus.blocksRemoval)
+            print("PASS Explicit audience and query review. Cancel left the clipboard untouched. Publishing alone copies nothing.")
+            approved = false
+            NSAlert.answer = { alert in
+                precondition(alert.actions.last == "Copy Viewer Link")
+                return approved
+            }
+            panel.copyViewer()
+            precondition(clipboard.writes == 0)
+            approved = true
+            panel.copyViewer()
+            precondition(clipboard.writes == 2 && !clipboard.value.contains(book.id.uuidString))
+            try Data(clipboard.value.utf8).write(to: url)
+            print("PASS Clipboard only changes on explicit copy. Link carries no title, book ID or content.")
+        case "save":
+            let original = panel.viewerStatus
+            panel.title = "Updated"
+            panel.text = "Updated π"
+            panel.publishViewer()
+            precondition(panel.dirty && panel.viewerStatus == original)
+            panel.save()
+            precondition(!panel.dirty && panel.viewerLabel == "Earlier version live" && panel.viewerStatus == original)
+            NSAlert.answer = { _ in false }
+            panel.publishViewer()
+            panel.revokeViewer()
+            precondition(panel.viewerStatus == original)
+            print("PASS Draft, ordinary revision save, canceled update and canceled revocation left the published version unchanged.")
+        case "update":
+            let state = panel.viewerStatus
+            NSAlert.answer = { $0.actions.last == "Update Viewer" }
+            panel.publishViewer()
+            precondition(panel.viewerStatus.publication?.content.title == "Updated")
+            let link = try panel.viewer.link(panel.book!.id, expected: panel.viewerStatus)
+            let previous = try String(contentsOf: url, encoding: .utf8)
+            precondition(link.absoluteString == previous)
+            reject { try panel.viewer.revoke(panel.book!.id, expected: state) }
+            reject { try panel.viewer.publish(panel.book!, expected: panel.viewerStatus, reviewed: state.publication!.content) }
+            print("PASS An approved saved update reused the viewer address after restart. Stale confirmations failed closed.")
+        case "unavailable":
+            precondition(panel.viewerLabel == "Viewer offline · link retained" && panel.viewerStatus.blocksRemoval)
+            panel.copyViewer()
+            panel.publishViewer()
+            precondition(clipboard.writes == 0 && panel.viewerStatus.publication?.content.title == "Updated")
+            print("PASS Stale port marker did not authorize copying or publishing with a stopped host.")
+        case "damaged":
+            precondition(panel.viewerStatus.damaged && panel.viewerStatus.blocksRemoval)
+            panel.publishViewer()
+            panel.copyViewer()
+            panel.revokeViewer()
+            precondition(panel.viewerStatus.damaged && clipboard.writes == 0)
+            print("PASS Damaged, redirected or non-private publication did not allow copy, publish or removal.")
+        case "revoke":
+            NSAlert.answer = { $0.actions.last == "Revoke Link" }
+            panel.revokeViewer()
+            precondition(!panel.viewerStatus.blocksRemoval && panel.book?.history.count == 2)
+            let snapshot = try PiSnapshot.read(String(contentsOf: marker, encoding: .utf8))
+            precondition(snapshot.title == "Original" && snapshot.text == body)
+            print("PASS Revocation kept the fixed export and local revisions intact.")
+        case "republish":
+            NSAlert.answer = { _ in true }
+            panel.publishViewer()
+            panel.copyViewer()
+            let previous = try String(contentsOf: url, encoding: .utf8)
+            precondition(clipboard.value != previous && clipboard.writes == 2)
+            try Data(clipboard.value.utf8).write(to: root.appendingPathComponent("second-link"))
+            print("PASS Re-publication used a new viewer credential.")
+        case "easel":
+            let easel = Easel(title: "Board")
+            let copy = try PiShareBook(PiShareContent(title: easel.title, easel: easel))
+            try panel.put(copy, "Local")
+            NSAlert.answer = { _ in true }
+            panel.publishViewer()
+            panel.copyViewer()
+            precondition(panel.viewerStatus.publication?.content.kind == "Easel" && clipboard.writes == 2)
+            try Data(clipboard.value.utf8).write(to: root.appendingPathComponent("easel-link"))
+            print("PASS Easels publish their text summary independently of Note links.")
+        default: fatalError()
+        }
+        precondition(PiSharedCloud.server.writes == 0 && PiSharedCloud.server.reads == 0)
+    }
+}

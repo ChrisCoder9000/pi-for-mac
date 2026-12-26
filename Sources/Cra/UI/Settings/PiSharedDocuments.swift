@@ -44,6 +44,8 @@ final class PiSharedDocuments: NSObject, NSWindowDelegate {
 @MainActor private final class PiDocumentPanel: ObservableObject {
     let profile: UUID?
     let library: PiShareLibrary
+    let viewer: PiViewer
+    @Published private(set) var viewerStatus = PiViewer.Status.offline
     var notes: PiNoteStore { PiNoteStore(root: AppPaths.supportDir, profile: profile) }
     @Published var books: [PiShareBook] = []
     @Published var selected: UUID?
@@ -65,6 +67,7 @@ final class PiSharedDocuments: NSObject, NSWindowDelegate {
     init(profile: UUID?, accessLifetime: Duration = .seconds(60)) {
         self.profile = profile
         self.accessLifetime = accessLifetime
+        viewer = PiViewer(directory: AppPaths.supportDir.appendingPathComponent("ViewerLinks-" + (profile?.uuidString ?? "Default"), isDirectory: true))
         library = PiShareLibrary(folder: AppPaths.supportDir.appendingPathComponent("SharedCopies-" + (profile?.uuidString ?? "Default")))
     }
 
@@ -95,6 +98,7 @@ final class PiSharedDocuments: NSObject, NSWindowDelegate {
         perform {
             books = try library.list()
             if selected == nil, let first = books.first { select(first) }
+            refreshViewer()
         }
     }
 
@@ -131,6 +135,7 @@ final class PiSharedDocuments: NSObject, NSWindowDelegate {
         if selected != item.id || item.role == .revoked { clearAccess() }
         selected = item.id
         version = row.id
+        refreshViewer()
         title = row.content.title
         text = row.content.body
         message = ""
@@ -439,6 +444,82 @@ final class PiSharedDocuments: NSObject, NSWindowDelegate {
         message = "Private link copied. Only invited Apple Accounts can open it in Pi."
     }
 
+    func refreshViewer() {
+        let next = selected.map(viewer.status) ?? .offline
+        if viewerStatus != next { viewerStatus = next }
+    }
+
+    var viewerLabel: String {
+        if viewerStatus.damaged { return "Check viewer file" }
+        if let pub = viewerStatus.publication {
+            if !viewerStatus.active { return "Viewer offline · link retained" }
+            return pub.revision == book?.head ? "Live on this Mac" : "Earlier version live"
+        }
+        return viewerStatus.port == nil ? "Local export only" : "Viewer ready"
+    }
+
+    func viewerSetup() {
+        guard confirm("Optional local viewer",
+            "From the Pi source folder, run python3 -I scripts/pi-viewer.py with the quoted folder path below. Only browsers on this Mac can use a link. Stopping the viewer pauses access. Restarting on the same port restores it. Revoke a link to end future access.",
+            "Copy Folder Path", review: viewer.directory.path) else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(viewer.directory.path, forType: .string)
+        message = "Copied the private viewer folder path. Keep it outside shared or synced folders."
+    }
+
+    func publishViewer() {
+        guard !busy, !dirty, let item = book, version == item.head else { return }
+        defer { refreshViewer() }
+        perform {
+            let state = viewer.status(item.id)
+            guard !state.damaged else { throw PiViewer.Issue.damaged }
+            guard state.port != nil else { throw PiViewer.Issue.unavailable }
+            guard state.publication == nil || state.active else { throw PiViewer.Issue.changed }
+            let excerpt = try viewer.excerpt(item)
+            let warning = excerpt.hasSensitiveText ? "Review link parameters, addresses and tokens carefully. " : ""
+            let action = state.active ? "Update Viewer" : "Publish on This Mac"
+            guard confirm(state.active ? "Replace the published text?" : "Create a viewer link?",
+                warning + "Anyone with the link on this Mac can read and save the title and text below, including links. Pictures, drawings and layout are omitted. The viewer must be running. This link changes only when you update it. Revocation can’t remove saved copies.",
+                action, review: excerpt.title + "\n\n" + excerpt.text) else { return }
+            guard selected == item.id, version == item.head, book?.head == item.head, !dirty else { throw PiViewer.Issue.changed }
+            try viewer.publish(item, expected: state, reviewed: excerpt)
+            message = state.active ? "Viewer updated. Open the same link again to see the new version." :
+                "Published locally. Use Viewer Link to copy the address. Anyone with the link on this Mac can read it."
+        }
+    }
+
+    func copyViewer() {
+        guard !busy, let item = book, item.role == .owner else { return }
+        defer { refreshViewer() }
+        perform {
+            let state = viewer.status(item.id)
+            guard state.active, let excerpt = state.publication?.content else { throw PiViewer.Issue.unavailable }
+            guard confirm("Copy the published version’s link?",
+                "Anyone with this link on this Mac can read the published text and future updates. The link can appear in the clipboard and browser history. The viewer must be running.",
+                "Copy Viewer Link", review: excerpt.title + "\n\n" + excerpt.text) else { return }
+            guard selected == item.id else { return }
+            let link = try viewer.link(item.id, expected: state)
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(link.absoluteString, forType: .string)
+            message = "Viewer link copied. Only browsers on this Mac can use it while the viewer runs."
+        }
+    }
+
+    func revokeViewer() {
+        guard !busy, let item = book else { return }
+        defer { refreshViewer() }
+        perform {
+            let state = viewer.status(item.id)
+            guard let excerpt = state.publication?.content else { throw PiViewer.Issue.changed }
+            guard confirm("Revoke this viewer link?",
+                "The old link will stop serving text, even after the viewer restarts. Already open pages and saved copies may still show it. Local history and private invitations stay intact.",
+                "Revoke Link", review: excerpt.title + "\n\n" + excerpt.text) else { return }
+            guard selected == item.id else { return }
+            try viewer.revoke(item.id, expected: state)
+            message = "Link revoked. Publishing again creates a different link."
+        }
+    }
+
     func manage(_ item: PiShareBook, role: PiShareRole?) {
         let action = role.map { "Invite as " + $0.rawValue } ?? "Revoke Access"
         guard let email = field(action, "Apple Account email for “\(item.current.content.title)”. This sends the address to Apple. Saved exports remain available after revocation.", action) else { return }
@@ -497,6 +578,9 @@ final class PiSharedDocuments: NSObject, NSWindowDelegate {
                 Spacer()
             }.padding(14)
         }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            model.refreshViewer()
+        }
     }
 
     private var sidebar: some View {
@@ -531,7 +615,7 @@ final class PiSharedDocuments: NSObject, NSWindowDelegate {
                 Text("Private iCloud links are limited to invited Apple Accounts with Pi.").font(.callout)
                 Button("Review Invitation…") { model.accept() }.disabled(model.dirty)
             } else {
-                Label("Local export only", systemImage: "icloud.slash").font(.headline)
+                Label("iCloud unavailable", systemImage: "icloud.slash").font(.headline)
                 Text("Private iCloud sharing is unavailable. You can save revisions, copy public text links and export snapshots.")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
@@ -579,6 +663,33 @@ final class PiSharedDocuments: NSObject, NSWindowDelegate {
                     }
                 }
                 Text("\(row.content.pictures.count) attached images. Captures are static.").foregroundStyle(.secondary)
+            }
+            if book.role == .owner || model.viewerStatus.blocksRemoval {
+                HStack {
+                    Label(model.viewerLabel, systemImage: model.viewerStatus.active ? "link" : "desktopcomputer")
+                        .font(.callout).lineLimit(1)
+                    if model.viewerStatus.active {
+                        Text("Anyone with the link on this Mac").font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Menu("Viewer Link") {
+                        if model.viewerStatus.port != nil && !model.viewerStatus.damaged {
+                            if !model.viewerStatus.blocksRemoval || model.viewerStatus.active {
+                                Button(model.viewerStatus.active ? "Review Update…" : "Review & Publish…") { model.publishViewer() }
+                                    .disabled(!editable || model.dirty || book.role != .owner)
+                            }
+                            if model.viewerStatus.active && book.role == .owner {
+                                Button("Copy Viewer Link…") { model.copyViewer() }
+                            }
+                        }
+                        if model.viewerStatus.publication != nil {
+                            Button("Revoke Link…", role: .destructive) { model.revokeViewer() }
+                        }
+                        Divider()
+                        Button("Check Viewer Status") { model.refreshViewer() }
+                        Button("Set Up Local Viewer…") { model.viewerSetup() }
+                    }.fixedSize()
+                }
             }
             if !model.people.isEmpty {
                 Text("Last checked access · " + model.people.joined(separator: "   /   "))
@@ -634,11 +745,13 @@ final class PiSharedDocuments: NSObject, NSWindowDelegate {
                 Button("Remove Local Copy…") {
                     guard model.confirm("Remove local history?", "This removes the local copy, all local revisions and any queued edits. A shared document stays available to participants.", "Remove Local Copy") else { return }
                     model.perform {
+                        guard !model.viewer.status(book.id).blocksRemoval else { throw PiViewer.Issue.changed }
                         try model.library.remove(book.id)
                         model.selected = nil
                         model.reload()
                     }
-                }.disabled(book.role == .owner && book.remote != nil)
+                }.disabled((book.role == .owner && book.remote != nil) || model.viewerStatus.blocksRemoval)
+                    .help("Revoke any viewer link before removing this local copy.")
             }.fixedSize().disabled(model.dirty)
         }
     }
