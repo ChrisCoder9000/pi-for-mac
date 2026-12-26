@@ -437,7 +437,7 @@ extension SidebarStore {
         splitSharedFavorites(doc.favoritesContainerID)
         // Lists as the setting has them, also in a file an older Cra or a hand edit wrote.
         settings.sharedFavorites ? shareFavorites() : unshareFavorites()
-        tabsAtLaunch = Set(allTabs().map(\.id))
+        tabsAtLaunch = Set(items.values.lazy.filter(\.isTab).map(\.id))
 
         if settings != rawSettings { scheduleSettingsSave() }
         if !loadedPrefs.windows.isEmpty && prefs.withoutIncognito != loadedPrefs.withoutIncognito {
