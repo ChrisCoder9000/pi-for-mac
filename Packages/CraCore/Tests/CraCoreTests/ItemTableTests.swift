@@ -7,6 +7,21 @@ import Testing
 struct ItemTableTests {
     final class Fired: @unchecked Sendable { var value = false }
 
+    @Test func initialRowsAllocateSignalsOnlyWhenRead() {
+        let table = ItemTable()
+        var tab = SidebarItem.tab("https://example.test", parent: nil)
+        var rows = Array(repeating: tab, count: 2)
+        rows[1].title = "last"
+        table.loadInitialItems(rows)
+        #expect(table.signalCount == 0 && table.tabCount == 1)
+        #expect(table[tab.id]?.title == "last")
+        let fired = Fired()
+        _ = withObservationTracking { table[tab.id] } onChange: { fired.value = true }
+        tab.title = "changed"
+        table[tab.id] = tab
+        #expect(fired.value && table.signalCount == 1)
+    }
+
     /// Why ItemTable exists: a row that read one item doesn't redraw when another changes.
     @Test func readersOfOneItemIgnoreOthers() {
         let table = ItemTable()

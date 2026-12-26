@@ -3222,6 +3222,17 @@ enum StoreTests {
         let store = AppComposition(clock: ManualScheduler()).store
         let space = store.space(store.spaceOrder[0])!
         let pinned = space.pinnedContainerID, today = space.todayContainerID
+        var stale = SidebarItem.container(.today(spaceID: UUID()), id: UUID())
+        let live = tab("live", pinned)
+        let gone = tab("gone", stale.id)
+        stale.children = [stale.id, gone.id, live.id]
+        store.items[stale.id] = stale
+        store.items[gone.id] = gone
+        store.items[live.id] = live
+        store.items[pinned]?.children.append(live.id)
+        store.repair()
+        expect(store.item(stale.id) == nil && store.item(gone.id) == nil, "remove cyclic stale container")
+        expect(store.item(live.id) != nil, "a stale child link cannot delete a live tab")
         let pinnedBefore = store.item(pinned)!.children, todayBefore = store.item(today)!.children
         func tab(_ name: String, _ parent: UUID?) -> SidebarItem { .tab("https://example.com/\(name)", parent: parent) }
 
