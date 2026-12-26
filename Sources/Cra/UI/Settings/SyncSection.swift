@@ -50,7 +50,7 @@ struct SyncSection: View {
                     .piSheetFocus(presented: showsSelection)
             }
         }
-        SettingsFootnote("Selected copies are one-way and separate. Full sync below transfers all regular Spaces, settings, shortcuts and Easels in both directions. Exclusions above do not limit full sync.")
+        SettingsFootnote("Selected copies are one-way. For two-way folder sync, choose the same categories on both Macs. iCloud sync includes all regular Spaces, settings, shortcuts and Easels.")
         SettingsFeatureCard {
             SettingsPlainRow(SettingsTab.syncSwitch,
                                detail: sync.iCloudAvailable
@@ -89,8 +89,10 @@ struct SyncSection: View {
                 SettingsCardRow {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(L10n.tr("Sync folder")).font(.system(size: 13))
-                        Text((path as NSString).abbreviatingWithTildeInPath)
+                        Text(((sync.folder?.path ?? path) as NSString).abbreviatingWithTildeInPath)
                             .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                        Text(sync.folderCategories.description)
+                            .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                 } trailing: {
                     Button(L10n.tr("Stop Syncing")) { sync.disable() }
@@ -152,7 +154,10 @@ struct SyncSection: View {
 
     private var status: String {
         if let error = sync.error { return error }
-        if sync.awaitingDownload { return L10n.tr("Waiting for iCloud to download your other Mac’s sidebar…") }
+        if sync.awaitingDownload {
+            return sync.location == .iCloud ? L10n.tr("Waiting for iCloud to download your other Mac’s sidebar…")
+                : "Waiting for all selected files to arrive…"
+        }
         if sync.pendingChoice != nil { return L10n.tr("Waiting for your choice") }
         // CloudKit: "Synced" only once every change here is in iCloud (CloudSyncProgress).
         if sync.location == .iCloud, let line = sync.cloudProgress?.line { return line }
@@ -171,7 +176,8 @@ struct SyncSection: View {
         if case .failed(let reason) = sync.enableICloud() { notice = reason }
     }
 
-    private func confirm(_ destination: String, once: Bool = false, archive: Bool = false) -> Bool {
+    private func confirm(_ destination: String, once: Bool = false, archive: Bool = false,
+                         categories: SettingsSyncService.FolderCategories = .all) -> Bool {
         let alert = NSAlert()
         alert.messageText = once ? "Export a copy of your Pi data?" : "Keep this Mac in sync?"
         let scope = archive ? " and archived tabs" : ""
@@ -184,6 +190,18 @@ struct SyncSection: View {
 
         Full sync and export ignore selected-copy exclusions. A folder provider may upload files. Anyone with access may read private links, including tokens in addresses. \(mode)
         """
+        if categories != .all {
+            let count = categories.contains(.sidebar) ? " Includes all \(sync.syncSpaceCount) regular Spaces." : ""
+            alert.informativeText = """
+            \(destination)
+
+            \(categories.description).\(count)
+
+            Only the selected categories will transfer in both directions. Choose the same categories and parent folder on the other Mac. Different selections use separate folders. Earlier copies remain at their destinations.
+
+            A provider can upload these files. Anyone with access can read them, including private links. Changes can replace local data.
+            """
+        }
         alert.addButton(withTitle: "Cancel")
         alert.addButton(withTitle: once ? "Export Copy" : "Allow Sync on This Mac")
         return alert.runModal() == .alertSecondButtonReturn
@@ -201,11 +219,16 @@ struct SyncSection: View {
     }
 
     private func chooseFolder() {
-        let panel = folderPanel(prompt: L10n.tr("Sync Here"), message: "Choose a shared folder. Pi keeps its files in a folder named “Pi”.")
+        let panel = folderPanel(prompt: L10n.tr("Sync Here"), message: "Choose a shared folder and the same categories on both Macs. Pi keeps each selection in its own folder under Pi.")
+        let picker = PiFolderCategoryPicker()
+        panel.accessoryView = picker.view
+        panel.isAccessoryViewDisclosed = true
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        guard confirm(SettingsSyncService.bundleFolder(in: url).path) else { return }
+        let categories = picker.selection
+        guard categories.isValid else { notice = "Select at least one category to sync."; return }
+        guard confirm(SettingsSyncService.bundleFolder(in: url, categories: categories).path, categories: categories) else { return }
         notice = nil
-        if case .failed(let reason) = sync.enable(folder: url) { notice = reason }
+        if case .failed(let reason) = sync.enable(folder: url, categories: categories) { notice = reason }
     }
 
     private func exportBundle() {
@@ -222,6 +245,35 @@ struct SyncSection: View {
         sync.summary(ofBundleIn: url) { summary in
             if let summary { importing = (url, summary) } else { notice = "This folder contains no Pi settings." }
         }
+    }
+}
+
+@MainActor
+private struct PiFolderCategoryPicker {
+    typealias Categories = SettingsSyncService.FolderCategories
+    let view: NSStackView
+    let buttons: [NSButton]
+
+    init() {
+        let header = NSTextField(labelWithString: "Sync in both directions")
+        header.font = .systemFont(ofSize: 13, weight: .semibold)
+        buttons = Categories.choices.map { _, name in
+            let check = NSButton(checkboxWithTitle: name, target: nil, action: nil)
+            check.state = .on
+            return check
+        }
+        view = NSStackView(views: [header] + buttons.map { $0 as NSView })
+        view.orientation = .vertical
+        view.alignment = .leading
+        view.spacing = 6
+        view.edgeInsets = NSEdgeInsets(top: 8, left: 16, bottom: 8, right: 16)
+        view.setFrameSize(view.fittingSize)
+    }
+
+    var selection: Categories {
+        var scope = Categories()
+        for ((key, _), button) in zip(Categories.choices, buttons) where button.state == .on { scope.insert(key) }
+        return scope
     }
 }
 
@@ -380,7 +432,7 @@ private struct PiPairingReview: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Label("Review full sync", systemImage: "arrow.triangle.2.circlepath")
+            Label(sync.folderCategories == .all ? "Review full sync" : "Review folder sync", systemImage: "arrow.triangle.2.circlepath")
                 .font(.title2.bold())
             Text("From \(summary.device) · \(summary.writtenAt.formatted(date: .abbreviated, time: .shortened))")
                 .foregroundStyle(.primary.opacity(0.82))
@@ -393,17 +445,37 @@ private struct PiPairingReview: View {
                     Text("Merged")
                 }.font(.callout.weight(.semibold)).foregroundStyle(.primary.opacity(0.82))
                 Divider()
-                row("Spaces", preview.localSpaces, preview.remoteSpaces, preview.mergedSpaces)
-                row("Tabs", preview.localTabs, preview.remoteTabs, preview.mergedTabs)
-                row("Easels", preview.localEasels, preview.remoteEasels, preview.mergedEasels)
-                row("Custom shortcuts", preview.localShortcuts, preview.remoteShortcuts, preview.mergedShortcuts)
+                if sync.folderCategories.contains(.sidebar) {
+                    row("Spaces", preview.localSpaces, preview.remoteSpaces, preview.mergedSpaces)
+                    row("Tabs", preview.localTabs, preview.remoteTabs, preview.mergedTabs)
+                }
+                if sync.folderCategories.contains(.easels) {
+                    row("Easels", preview.localEasels, preview.remoteEasels, preview.mergedEasels)
+                }
+                if sync.folderCategories.contains(.shortcuts) {
+                    row("Custom shortcuts", preview.localShortcuts, preview.remoteShortcuts, preview.mergedShortcuts)
+                }
+                if sync.folderCategories != .all && sync.folderCategories.contains(.settings) {
+                    GridRow {
+                        Text("Browser settings")
+                        Text("Included").gridCellColumns(3)
+                    }
+                }
             }
             .monospacedDigit()
             .padding(14)
             .background(.quaternary, in: RoundedRectangle(cornerRadius: 12))
-            Text("Keep Spaces from both Macs. Incoming edits to shared items and settings take priority. If both Macs customized the same shortcut, Pi keeps this Mac’s choice.")
-            Text("Full sync includes all regular Spaces, even those excluded from selected copies. Notes, logins and history stay on this Mac.")
-                .foregroundStyle(.primary.opacity(0.82))
+            if sync.folderCategories == .all {
+                Text("Keep Spaces from both Macs. Incoming edits to shared items and settings take priority. If both Macs customized the same shortcut, Pi keeps this Mac’s choice.")
+                Text("Full sync includes all regular Spaces, even those excluded from selected copies. Notes, logins and history stay on this Mac.")
+                    .foregroundStyle(.primary.opacity(0.82))
+            } else {
+                Text(sync.folderCategories.description)
+                Text(sync.folderCategories.contains(.shortcuts)
+                     ? "Only these categories transfer. This Mac’s custom shortcuts win conflicts. Notes, logins and history stay on this Mac."
+                     : "Only these categories transfer. Incoming edits take priority for shared items. Notes, logins and history stay on this Mac.")
+                    .foregroundStyle(.primary.opacity(0.82))
+            }
             if let error = sync.error {
                 Label(error, systemImage: "exclamationmark.triangle.fill").accessibilityLabel("Sync paused. \(error)")
             } else if preview.mergedShortcuts == nil {
@@ -411,12 +483,14 @@ private struct PiPairingReview: View {
             }
             Divider()
             HStack {
-                Menu("Replace…") {
-                    Button("Replace This Mac’s Sidebar…") { replacing = .useRemote }
-                    Button("Replace the Sync Folder…") { replacing = .useLocal }
+                if sync.folderCategories == .all {
+                    Menu("Replace…") {
+                        Button("Replace This Mac’s Sidebar…") { replacing = .useRemote }
+                        Button("Replace the Sync Folder…") { replacing = .useLocal }
+                    }
+                    .fixedSize()
+                    .disabled(sync.pairingBusy)
                 }
-                .fixedSize()
-                .disabled(sync.pairingBusy)
                 Spacer()
                 if sync.pairingBusy { ProgressView().controlSize(.small) }
                 Button("Cancel", role: .cancel) { sync.disable() }.keyboardShortcut(.cancelAction)

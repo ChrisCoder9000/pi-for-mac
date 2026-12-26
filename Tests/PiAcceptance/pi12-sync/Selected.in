@@ -1,0 +1,333 @@
+// Included with Pairing.swift by run.sh to reuse its two-device fixtures.
+private extension Pairing {
+    struct Packet: Decodable {
+        let categories: Int
+        let manifest: SyncManifest
+        let files: [String: Data]
+        let boards: [String: Data]
+    }
+
+    static func selected(_ sync: Sync, store: SidebarStore, clock: ManualScheduler, host: URL, device: String,
+                         step: String, mask: Int) throws {
+        let choices = Sync.FolderCategories(rawValue: mask)
+        let root = Sync.bundleFolder(in: host, categories: choices)
+        let commit = root.appendingPathComponent(SettingsSync.manifestName)
+        let keys = AppPaths.file(SettingsSync.keybindingsName)
+        let boards = AppPaths.file(SettingsSync.easelsName)
+        let studio = device == "Studio"
+        let publishing = step == "selectedPublish"
+        let pairing = step == "selectedPair"
+        let localTitle = studio ? "Studio" : "Laptop"
+        let otherTitle = studio ? "Laptop" : "Studio"
+        if publishing || pairing {
+            try seed(store, device: device)
+            if studio { store.settings.showToolbar = true }
+            else {
+                let board = Easel(title: "Laptop only")
+                try fs.createDirectory(at: boards, withIntermediateDirectories: true)
+                try encoder.encode(board).write(to: boards.appendingPathComponent(board.id.uuidString + ".json"))
+            }
+            if !choices.contains(.easels) {
+                _ = store.createTab(url: "easel://" + UUID().uuidString, title: "Private easel", in: store.orderedSpaces.last!.id)
+            }
+            store.flushSaves()
+        }
+        let priorKeys = try Data(contentsOf: keys)
+        let priorBoards = try snapshot(boards)
+        let originalSpaces = store.document
+        let toolbar = store.settings.showToolbar
+        var notifications = 0
+        sync.keybindingsChanged = { notifications += 1 }
+        func noLeaks() throws {
+            let packet = try read(Packet.self, root, SettingsSync.manifestName)
+            check(packet.categories == mask && Set(packet.files.keys) == choices.files, "Only approved categories published")
+            check(packet.manifest.files == packet.files.mapValues(Sync.hash), "All JSON hashes")
+            check(packet.manifest.easels?.isEmpty == !choices.contains(.easels), "Easel scope")
+            check(packet.boards.isEmpty == !choices.contains(.easels), "No embedded board if unselected")
+            for (name, hash) in packet.manifest.easels ?? [:] {
+                let bytes = try packet.boards[name] ?? Data(contentsOf: root.appendingPathComponent(name))
+                check(Sync.hash(bytes) == hash, "Attachment hash")
+            }
+            if let bytes = packet.files[SettingsSync.sidebarName] {
+                let text = String(decoding: bytes, as: UTF8.self)
+                check(!text.contains("Private easel") && !text.contains("pinote:") && !text.contains("Laptop only"),
+                      "No private tab reached the folder")
+            }
+            if !choices.contains(.easels) {
+                check(!fs.fileExists(atPath: root.appendingPathComponent(SettingsSync.easelsName).path), "No picture folder")
+            }
+        }
+        if step == "selectedEdit" || step == "selectedConfirm" {
+            clock.advance(by: studio ? 150 : 100)
+            sync.start()
+            sync.poll()
+            func edit(_ categories: Sync.FolderCategories) throws {
+                if categories.contains(.sidebar) { _ = store.createSpace(title: "After review", emoji: "⭐") }
+                if categories.contains(.settings) { store.settings.showToolbar = false }
+                if categories.contains(.shortcuts) {
+                    var updates = try decoder.decode(KeyBindingOverrides.self, from: Data(contentsOf: keys))
+                    updates.shortcuts["find"] = [chord("y")]
+                    try encoder.encode(updates).write(to: keys, options: .atomic)
+                }
+                if categories.contains(.easels) {
+                    let board = Easel(title: "After review")
+                    try encoder.encode(board).write(to: boards.appendingPathComponent(board.id.uuidString + ".json"))
+                }
+                store.flushSaves()
+                sync.changedHere()
+                clock.advance(by: 10)
+                sync.poll()
+            }
+            if !studio {
+                let approved = try snapshot(root)
+                try edit(.all.subtracting(choices))
+                try check(snapshot(root) == approved && sync.error == nil, "Disabled changes left the approved revision intact")
+                try edit(choices)
+                try check(snapshot(root) != approved && sync.error == nil, "Enabled edits published")
+            } else {
+                check(store.orderedSpaces.contains { $0.title == "After review" } == choices.contains(.sidebar),
+                      "Received only approved changes to Spaces")
+                check(store.settings.showToolbar == !choices.contains(.settings), "Received only approved settings")
+                let saved = try decoder.decode(KeyBindingOverrides.self, from: Data(contentsOf: keys))
+                check((saved.shortcuts["find"] == [chord("y")]) == choices.contains(.shortcuts),
+                      "Received only approved shortcut changes")
+                let json = try snapshot(boards).keys.filter { $0.hasSuffix(".json") }
+                check(json.count == (choices.contains(.easels) ? 3 : 1), "Received only approved board changes")
+                check(sync.error == nil && store.integrityProblems().isEmpty, "Valid sidebar after changes")
+                print("PASS  mask \(mask)  edits after approval on both devices")
+            }
+            try noLeaks()
+            return
+        }
+        if publishing {
+            guard case .failed = sync.enable(folder: host, categories: []) else { fatalError("Empty approval") }
+            check(sync.location == nil && !fs.fileExists(atPath: host.path), "No destination for empty selection")
+            if mask == 4 {
+                let backup = keys.deletingLastPathComponent().appendingPathComponent("Original")
+                try fs.moveItem(at: keys, to: backup)
+                try fs.createDirectory(at: keys, withIntermediateDirectories: false)
+                guard case .failed = sync.enable(folder: host, categories: choices) else { fatalError("Unreadable shortcuts published") }
+                check(!fs.fileExists(atPath: commit.path), "Unreadable shortcuts cannot become an empty approval")
+                sync.disable()
+                try fs.removeItem(at: keys)
+                try fs.moveItem(at: backup, to: keys)
+                print("PASS  Unreadable local shortcuts blocked publication")
+            }
+            if mask == 8 {
+                for switching in [false, true] {
+                    var delayed: (() -> Void)?
+                    sync.runPictures = { task, done in
+                        delayed = {
+                            let old = task.run()
+                            check(old.failed != nil && old.sent.isEmpty, "A cancelled upload must stop")
+                            done(old)
+                        }
+                    }
+                    _ = sync.enable(folder: host, categories: choices)
+                    guard let delayed else { fatalError("No upload to hold") }
+                    if switching {
+                        _ = sync.enable(folder: host, categories: .settings)
+                    } else { sync.disable() }
+                    delayed()
+                    try check(snapshot(root).isEmpty, "No stale picture or manifest reached the old folder")
+                    sync.disable()
+                }
+                var cancelledAfterStaging = false
+                sync.runPictures = { task, done in
+                    let stopped = task.run { _ in
+                        sync.disable()
+                        cancelledAfterStaging = true
+                    }
+                    check(stopped.failed != nil && stopped.sent.isEmpty, "Cancellation checked before provider install")
+                    done(stopped)
+                }
+                _ = sync.enable(folder: host, categories: choices)
+                try check(cancelledAfterStaging && snapshot(root).isEmpty, "Disable during staging cancels the write")
+                print("PASS  Disabled and switched selections cancel held and staged uploads")
+            }
+            if choices.contains(.easels) {
+                var staged = false
+                sync.runPictures = { task, done in
+                    // Simulate losing a second local file once the first is staged.
+                    // A partial send would leak a picture even without the commit.
+                    if mask == 8, case let .send(source, path, target, _)? = task.steps.first {
+                        let name = UUID().uuidString + ".png"
+                        let second = source.deletingLastPathComponent().appendingPathComponent(name)
+                        let otherPath = ((path as NSString).deletingLastPathComponent as NSString).appendingPathComponent(name)
+                        try! fs.copyItem(at: source, to: second)
+                        var batch = task
+                        batch.steps.append(.send(second, to: otherPath, in: target, onItsWay: false))
+                        let interrupted = batch.run { count in
+                            check(count == 1, "Only the first file could be staged")
+                            try! fs.removeItem(at: second)
+                        }
+                        check(interrupted.failed != nil && interrupted.sent.isEmpty &&
+                              !fs.fileExists(atPath: target.appendingPathComponent(path).path) &&
+                              !fs.fileExists(atPath: commit.path), "Interrupted send left the provider untouched")
+                        print("PASS  Outbound interruption before the second picture")
+                    }
+                    let result = task.run { _ in
+                        staged = true
+                        check(!fs.fileExists(atPath: commit.path), "No manifest until picture staging finishes")
+                    }
+                    check(result.failed == nil && !fs.fileExists(atPath: commit.path), "No partial picture publication")
+                    done(result)
+                }
+                check(sync.enable(folder: host, categories: choices) == .synced && staged, "Staged before publish")
+            } else {
+                check(sync.enable(folder: host, categories: choices) == .synced, "Publish only enabled choices")
+            }
+            try noLeaks()
+            return
+        }
+        clock.advance(by: studio ? 20 : 10)
+        if pairing {
+            let originalCommit = try Data(contentsOf: commit)
+            if mask == 8 {
+                // A provider can deliver an incorrect stream or deliver the commit before
+                // its attachment. Neither permits a write, even on an additional poll.
+                var packet = try JSONSerialization.jsonObject(with: originalCommit) as! [String: Any]
+                packet["categories"] = 15
+                let foreign = try JSONSerialization.data(withJSONObject: packet)
+                try foreign.write(to: commit, options: .atomic)
+                guard case .failed = sync.enable(folder: host, categories: choices) else { fatalError("Wrong scope approved") }
+                sync.poll()
+                try check(sync.pairingPreview == nil && Data(contentsOf: commit) == foreign && store.document == originalSpaces &&
+                          Data(contentsOf: keys) == priorKeys && snapshot(boards) == priorBoards, "Wrong stream never applied")
+                sync.disable()
+                try originalCommit.write(to: commit, options: .atomic)
+                let valid = try read(Packet.self, root, SettingsSync.manifestName)
+                let picture = root.appendingPathComponent(valid.manifest.easels!.keys.first { $0.hasSuffix(".png") }!)
+                let delayed = host.appendingPathComponent("Delayed.png")
+                try fs.moveItem(at: picture, to: delayed)
+                guard case .downloading = sync.enable(folder: host, categories: choices) else { fatalError("Incomplete bundle approved") }
+                sync.poll()
+                try check(sync.pairingPreview == nil && Data(contentsOf: commit) == originalCommit && store.document == originalSpaces &&
+                          Data(contentsOf: keys) == priorKeys && snapshot(boards) == priorBoards, "Missing picture did not trigger a write")
+                sync.disable()
+                try fs.moveItem(at: delayed, to: picture)
+                print("PASS  Mismatched selection and a missing provider picture both refused")
+
+                guard case .bundleFound = sync.enable(folder: host, categories: choices), let review = sync.pairingPreview else {
+                    fatalError("No preview before the held transfer")
+                }
+                var delayedWork: Sync.PictureWork?
+                var resume: ((Sync.PictureWork.Result) -> Void)?
+                sync.runPictures = { task, done in delayedWork = task; resume = done }
+                sync.mergeBoth(review.id)
+                guard let delayedWork, let resume else { fatalError("No installation to hold") }
+                sync.disable()
+                let stale = delayedWork.run()
+                resume(stale)
+                try check(stale.failed != nil && snapshot(boards) == priorBoards, "A cancelled take must not land locally")
+                sync.runPictures = { task, done in done(task.run()) }
+                print("PASS  Disabled sync cancels a held incoming picture")
+
+                let remotePath = valid.manifest.easels!.keys.first { $0.hasSuffix(".png") }!
+                let local = AppPaths.supportDir.appendingPathComponent(remotePath)
+                let other = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8gAAAMDAQGOkjhwAAAAAElFTkSuQmCC")!
+                try fs.createDirectory(at: local.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try other.write(to: local, options: .withoutOverwriting)
+                guard case .bundleFound = sync.enable(folder: host, categories: choices), let conflict = sync.pairingPreview else {
+                    fatalError("No review for an existing local picture")
+                }
+                sync.mergeBoth(conflict.id)
+                try check(sync.error != nil && sync.pairingPreview?.id == conflict.id && Data(contentsOf: local) == other &&
+                          Data(contentsOf: commit) == originalCommit, "Existing picture conflict kept both originals")
+                try fs.removeItem(at: local)
+                sync.runPictures = { task, done in
+                    let raced = task.run { _ in try! other.write(to: local, options: .withoutOverwriting) }
+                    check(raced.failed != nil, "An install racing a local write must fail")
+                    done(raced)
+                }
+                sync.mergeBoth(conflict.id)
+                try check(sync.error != nil && sync.pairingPreview?.id == conflict.id && Data(contentsOf: local) == other &&
+                          Data(contentsOf: commit) == originalCommit, "Racing local picture was not replaced")
+                try fs.removeItem(at: local)
+                sync.disable()
+                sync.runPictures = { task, done in done(task.run()) }
+                print("PASS  Existing and newly arrived conflicting PNGs preserved on both sides")
+
+                let canonical = try Data(contentsOf: picture)
+                let withMetadata = canonical + Data("Synthetic private trailer".utf8)
+                try withMetadata.write(to: local, options: .withoutOverwriting)
+                let verify = Sync.PictureWork(steps: [.take(remotePath, in: root, to: local, hash: Sync.hash(canonical))], known: [:])
+                let checked = verify.run()
+                try check(checked.failed == nil && checked.verified[local.path]?.hash == Sync.hash(canonical) &&
+                          Data(contentsOf: local) == withMetadata && Data(contentsOf: picture) == canonical,
+                          "Sanitized bytes match without removing private local metadata")
+                try fs.removeItem(at: local)
+                print("PASS  Receiver accepts matching sanitized PNG content without changing the original")
+            }
+            guard case .bundleFound = sync.enable(folder: host, categories: choices), let preview = sync.pairingPreview else {
+                fatalError("Selection did not trigger a review: \(sync.error ?? "no error")")
+            }
+            check(preview.remoteSpaces == (choices.contains(.sidebar) ? 2 : 0), "Pairing includes only approved Spaces")
+            check(preview.remoteEasels == (choices.contains(.easels) ? 1 : 0), "Only approved Easels in review")
+            check(preview.remoteShortcuts == (choices.contains(.shortcuts) ? 2 : 0), "Only approved shortcuts in review")
+            sync.resolvePairing(preview.id, .useRemote)
+            sync.resolvePairing(preview.id, .useLocal)
+            try check(sync.pairingPreview?.id == preview.id && Data(contentsOf: commit) == originalCommit &&
+                      store.document == originalSpaces && Data(contentsOf: keys) == priorKeys && snapshot(boards) == priorBoards,
+                      "Selective approvals permit merge only")
+            if choices.contains(.easels) {
+                var held = false
+                sync.runPictures = { task, done in
+                    for action in task.steps {
+                        if case let .take(path, folder, _, _) = action {
+                            let picture = folder.appendingPathComponent(path)
+                            let saved = host.appendingPathComponent("Held.png")
+                            try! fs.moveItem(at: picture, to: saved)
+                            let result = task.run()
+                            try! fs.moveItem(at: saved, to: picture)
+                            check(result.failed != nil, "Simulated interruption")
+                            held = true
+                            done(result)
+                            return
+                        }
+                    }
+                    done(task.run())
+                }
+                sync.mergeBoth(preview.id)
+                try check(held && sync.pairingPreview?.id == preview.id && Data(contentsOf: commit) == originalCommit &&
+                          store.document == originalSpaces && Data(contentsOf: keys) == priorKeys && snapshot(boards) == priorBoards,
+                          "Interrupted review retained both devices")
+                sync.runPictures = { task, done in done(task.run()) }
+            }
+            sync.mergeBoth(preview.id)
+            check(sync.isEnabled && sync.error == nil, "Reviewed on second Mac")
+        } else {
+            check(sync.folderCategories == choices && sync.folder == root, "Only the approved scope survives restart")
+            let persisted = try read(SyncState.self, AppPaths.supportDir, "sync.json")
+            check(persisted.location == nil && persisted.selectedFolder?.categories == mask, "No legacy full-sync approval")
+            check(persisted.authorized(on: otherTitle).selectedFolder == nil, "A copied approval is invalid on another Mac")
+            sync.start()
+        }
+        sync.poll()
+        let before = try snapshot(root)
+        let updates = sync.bundleWrites
+        for _ in 0..<3 { sync.poll() }
+        try check(sync.bundleWrites == updates && snapshot(root) == before && sync.error == nil, "No duplicates or re-publication")
+        try noLeaks()
+        let spaces = store.orderedSpaces.map(\.title)
+        check(spaces.contains(localTitle) && spaces.contains(otherTitle) == choices.contains(.sidebar), "Independent Space selections")
+        check(spaces.count == (choices.contains(.sidebar) ? 4 : 2), "Local and merged Space IDs")
+        if !choices.contains(.sidebar) { check(store.document == originalSpaces, "Unrelated local sidebar unchanged") }
+        if !choices.contains(.shortcuts) {
+            try check(notifications == 0 && Data(contentsOf: keys) == priorKeys, "No change to the shortcut file")
+        } else {
+            let saved = try decoder.decode(KeyBindingOverrides.self, from: Data(contentsOf: keys))
+            check(saved.shortcuts.count == 3 && saved.shortcuts["newTab"] == [], "Merged shortcuts")
+        }
+        if !choices.contains(.easels) {
+            try check(snapshot(boards) == priorBoards, "Unselected boards byte-identical")
+            check(store.document.items.contains { $0.tab?.url.hasPrefix("easel:") == true }, "Private Easel row retained")
+        } else {
+            let json = try snapshot(boards).keys.filter { $0.hasSuffix(".json") }
+            check(json.count == 2, "Both Easels retained")
+        }
+        check(store.settings.showToolbar == (choices.contains(.settings) ? true : toolbar), "Only approved browser settings applied")
+        check(store.integrityProblems().isEmpty, "Valid sidebar after replay")
+        if step == "selectedReplay" { print("PASS  mask \(mask)  \(choices.description)  both devices and restart") }
+    }
+}

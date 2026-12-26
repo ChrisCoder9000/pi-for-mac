@@ -11,6 +11,11 @@ trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/home"
 {
     cat "$suite/Render.in"
+    echo 'extension SettingsSyncService {'
+    sed -n '/^    struct FolderCategories: /,/^    }$/p' "$sources/Services/SettingsSyncService.swift"
+    echo '}'
+    echo '@MainActor'
+    sed -n '/^private struct PiFolderCategoryPicker {/,/^}$/p' "$sources/UI/Settings/SyncSection.swift"
     echo
     sed -n '/^struct PiArcPreview: /,/^}$/p' "$sources/Services/Import/BrowserSources.swift"
     sed -n '/^private struct ArcPreviewPicker: View {/,/^}$/p' "$sources/UI/Onboarding/ImportFlowViews.swift"

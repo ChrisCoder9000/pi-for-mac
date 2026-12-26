@@ -185,15 +185,39 @@ import CraCore
         case "replay":
             let hash = digest(manifestURL)
             try completed()
-            sync.runPictures = { job, done in
-                for step in job.steps {
-                    if case .take = step { preconditionFailure("repeat downloaded an existing image") }
+            struct Identity: Equatable {
+                let inode: UInt64
+                let modified: Date
+            }
+            func identities() throws -> [Identity] {
+                try localPictures.map { url in
+                    let attrs = try fm.attributesOfItem(atPath: url.path)
+                    guard let inode = attrs[.systemFileNumber] as? NSNumber, let date = attrs[.modificationDate] as? Date else {
+                        fatalError("Missing picture identity")
+                    }
+                    return Identity(inode: inode.uint64Value, modified: date)
                 }
-                done(job.run())
+            }
+            let original = try identities()
+            var verified = Set<String>()
+            sync.runPictures = { job, done in
+                // A fresh process verifies existing local pixels on the worker.
+                // A real upload or download must first stage the bytes.
+                let result = job.run { _ in preconditionFailure("replay staged a picture transfer") }
+                precondition(result.failed == nil)
+                for step in job.steps {
+                    guard case let .take(_, _, target, hash) = step else { continue }
+                    precondition(result.verified[target.path]?.hash == hash, "existing picture did not match the manifest")
+                    verified.insert(target.path)
+                }
+                done(result)
             }
             _ = sync.enable(folder: host)
             if sync.pendingChoice != nil { sync.useRemote() }
             try completed()
+            let after = try identities()
+            precondition(sync.error == nil && original == after, "replay replaced a picture")
+            precondition(verified == Set(localPictures.map(\.path)), "both original pictures must be verified")
             precondition(hash == digest(manifestURL))
             store.flushSaves()
             print("PASS replay retained a single tab, Space and board without a second image transfer")

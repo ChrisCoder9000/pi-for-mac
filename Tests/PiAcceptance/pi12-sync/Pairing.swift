@@ -139,6 +139,11 @@ import CraCore
             store.flushSaves()
             sync.flushSaves()
         }
+        if step.hasPrefix("selected") {
+            try selected(sync, store: store, clock: clock, host: host, device: device,
+                         step: step, mask: Int(args[4])!)
+            return
+        }
         switch step {
         case "publish":
             try seed(store, device: device)

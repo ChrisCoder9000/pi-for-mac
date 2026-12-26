@@ -13,6 +13,17 @@ public enum SyncLocation: Codable, Equatable, Sendable {
 /// Cra's file reads in an older one.
 public struct SyncState: Codable, Equatable {
     public var location: SyncLocation?
+    /// Selective two-way sync uses a separate local consent. Leave location
+    /// nil so a build without category support cannot enable full sync.
+    public struct SelectedFolder: Codable, Equatable {
+        public var path: String
+        public var categories: Int
+        public init(path: String, categories: Int) {
+            self.path = path
+            self.categories = categories
+        }
+    }
+    public var selectedFolder: SelectedFolder?
     /// Consent is only valid on the Mac that enabled sync. Never included in the exported bundle.
     public var approvedDeviceID: String?
     public var lastApplied: SyncManifest?
