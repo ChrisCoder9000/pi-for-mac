@@ -162,6 +162,12 @@ final class PictureInPictureChrome {
         overlay.takePlaybackFocus()
     }
 
+    /// Back to Tab from a different desktop. Only withdraw our focused player.
+    func releaseDesktopFocus() {
+        guard let window = NSApp.keyWindow, overlays.values.contains(where: { $0 === window }) else { return }
+        window.orderOut(nil)
+    }
+
     /// Back to the video's tab (a double click, or the Back to Tab button): the user is going into Cra, so the window
     /// stops being the focused one before the tab's window takes the keys, and a window manager follows them there.
     func backToTab() {

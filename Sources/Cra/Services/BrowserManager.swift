@@ -1926,8 +1926,17 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
     /// bring its window up and put the video back in the page (also when the tab was already selected).
     private func bringToFront(_ tabID: UUID) {
         store.selectTab(tabID, in: runtimes[tabID]?.pictureInPictureSpaceID, window: windowID)
-        container.window?.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        if let owner = container.window, !owner.isOnActiveSpace {
+            // The nonactivating player can hold the keyboard while another app owns
+            // the desktop. Release it during the Back to Tab click, before asking
+            // macOS to activate the window on its original Space.
+            PictureInPictureChrome.shared.releaseDesktopFocus()
+            owner.makeKeyAndOrderFront(nil)
+            NSRunningApplication.current.activate(options: [])
+        } else {
+            container.window?.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+        }
         runtimes[tabID]?.browser.exitPictureInPicture()
     }
 

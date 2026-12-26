@@ -395,6 +395,7 @@ final class PictureInPictureChrome {
     var address = ""
     /// Whether Chromium's video window is up (#2210): a test puts one up or takes it away.
     var windowUp = false
+    func releaseDesktopFocus() {}
     func videoEntered() {}
     func videoLeft() {}
 }

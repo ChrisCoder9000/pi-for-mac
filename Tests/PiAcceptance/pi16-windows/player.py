@@ -95,6 +95,11 @@ def run(base):
         app.wait("key window behind: app says none, window says not key")
         app.wait("window state behind: main0 fullscreen=0 visible=1 onSpace=0")
         x, y = map(int, re.findall(r"pip point: ([-0-9]+) ([-0-9]+)", app.log.read_text())[-1])
+        pointer(x, y, 1)
+        time.sleep(1)
+        state("single")
+        app.wait("window state single: main0 fullscreen=0 visible=1 onSpace=0")
+        assert helper.poll() is None
         pointer(x, y, 2)
         time.sleep(3)
         state("returned")
@@ -114,13 +119,10 @@ def run(base):
         app.wait("key window desktop: app says main, window says key")
         app.wait("window state desktop: main0 fullscreen=0 visible=1 onSpace=1")
         assert panels() == [origin], "Unexpected floating player or changed desktop window"
-        print(
-            "PASS floating video stayed above the host, returned inline on double click and the original window regained focus after host exit",
-            flush=True,
-        )
         assert direct, (
             "Video returned inline but Pi did not switch to the tab’s Space before host exit"
         )
+        print("PASS single click stayed on the host desktop, double click returned inline and focused the original tab before host exit", flush=True)
     finally:
         if helper and helper.poll() is None:
             (base / "check").touch()
