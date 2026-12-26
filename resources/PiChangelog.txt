@@ -1,13 +1,11 @@
-Preview 16
+Preview 17
 
-Restore selected Spaces, Notes, Easels and Boosts together. Resume an interrupted restore or undo unchanged copies in Document Recovery. Review counts across import tools before saving a private summary.
+Double-click a floating video to return to its original desktop, even when another app is in full screen. A single click keeps you where you are.
 
-Keep the floating sidebar open while renaming or dragging. After a restart, return to the last ordinary window you used. Detaching Developer Tools again gives the inspector keyboard focus.
+Keep drawings and text aligned when the capture editor moves between displays. Switch tabs during Save Page As or Copy as Quote without applying the action to the wrong page.
 
-Choose which categories to sync through a folder. Review pictures before saving a fixed offline snapshot, or use the optional local viewer for updatable text links on this Mac.
+Downloads handle retries, name collisions and folder changes more reliably. If two profiles share a download ID, use the Downloads page for the matching profile.
 
-Extension imports check the selected profiles again before installing. Pi preserves the reviewed toolbar pin order for successful imports. Live folders and Favorite previews stop follow-up requests when access ends.
+Review cards, quotes and shared documents before sharing. Inspect the files in a diagnostic report before saving it. The AI panel now explains when API keys can only be used in the current window.
 
-Clearing browsing history in Chromium now respects the selected profile in Pi’s address suggestions and archive. Privacy settings show when an extension controls the proxy or your organization manages Secure DNS.
-
-This preview also includes community fixes for sidebar startup and MCP connections.
+Open About Pi to find the browser and engine versions, source code and licenses.
