@@ -1,0 +1,31 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Synthetic upload recipient</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<label>Files <input type="file" id="many" multiple></label>
+<label>Folder <input type="file" id="tree" webkitdirectory multiple></label>
+<script>
+const recipient = location.pathname.split('/').pop();
+const receipts = [];
+async function record(type, input, files, trusted) {
+  const values = await Promise.all(Array.from(files, async f => [f.name, f.webkitRelativePath, await f.text()]));
+  receipts.push({recipient, type, input, values, trusted, focus:document.activeElement.id});
+}
+for (const input of document.querySelectorAll('input')) {
+  for (const kind of ['change', 'cancel']) {
+    input.addEventListener(kind, event => record(kind, input.id, input.files, event.isTrusted));
+  }
+}
+document.addEventListener('dragover', event => event.preventDefault());
+document.addEventListener('drop', event => {
+  event.preventDefault();
+  record('drop', 'page', event.dataTransfer.files, event.isTrusted);
+});
+function state() {
+  const selected = {};
+  for (const id of ['many', 'tree']) {
+    selected[id] = Array.from(document.getElementById(id).files, f => f.webkitRelativePath || f.name).sort();
+  }
+  return {recipient, receipts, selected, focus:document.activeElement.id, active:document.hasFocus(), visible:document.visibilityState};
+}
+</script>

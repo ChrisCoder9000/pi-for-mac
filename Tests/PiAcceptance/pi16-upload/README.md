@@ -1,0 +1,13 @@
+# Browser file inputs in two windows
+
+Run on a signed-in test Mac with an ad hoc local Pi build. Set `CRA_APP` to an absolute path to the development app if it isn't at `build/Pi.app`.
+
+```sh
+bash Tests/PiAcceptance/pi16-upload/run.sh
+```
+
+The test creates a fresh browser home and two synthetic profiles. The two recipient pages are local HTML files with no upload endpoint and a policy blocking outside resources. It uses no Finder automation or physical clicks. The development app opens real native sheets and cancels them through Pi’s isolated test command file.
+
+Each window has a different file tree with the same names. The sibling folders `Drafts` and `Drafts-old` both contain nested `same.txt` files with unique marker text. Chromium’s test protocol supplies only the chosen paths to the actual multiple-file and folder inputs. The page reads the files and reports the receiving window, trusted events, relative paths, count, contents, input focus and document focus. A cancellation must preserve other inputs. Every operation must leave the other window untouched.
+
+The suite also cancels the File System Access file and directory pickers, then routes two files through Pi’s page drag handlers. A separate AppKit test checks cleanup of a stale file promise on a unique test pasteboard. It does not exercise clicking **Open** in the native chooser, physically dragging from Finder or receiving a promised file from another application.

@@ -1,0 +1,250 @@
+"""Two disposable browser windows with local-only synthetic file recipients."""
+
+import json
+import os
+import re
+import runpy
+import shutil
+import subprocess
+import tempfile
+import time
+from pathlib import Path
+
+suite = Path(__file__).resolve().parent
+session = runpy.run_path(str(suite.parent / "pi16-windows/session.py"))
+
+
+def check(base):
+    store = base / "profile"
+    shutil.copytree(session["seed"], store)
+    (store / "settings.json").write_text(
+        json.dumps(
+            {
+                "hasSeenImportPrompt": True,
+                "toolbarDefaultMigrated": True,
+                "showToolbar": False,
+                "autoArchiveEnabled": False,
+                "searchSuggestions": False,
+            }
+        )
+    )
+    env = session["environment"](base, store, False)
+    commands, log = base / "commands", base / "browser.log"
+    commands.touch()
+    env.update(
+        CRA_TEST_SCREEN=os.environ.get("CRA_TEST_SCREEN", "Built-in Retina Display"),
+        CRA_COMMAND_FILE=str(commands),
+        CRA_HITCH_LOG=str(base / "hitch.log"),
+    )
+
+    recipients = []
+    trees = []
+    for owner in ("North", "South"):
+        page = base / (owner + ".html")
+        shutil.copyfile(suite / "recipient.html", page)
+        recipients.append(page)
+        tree = base / owner / "Drafts"
+        trees.append(tree)
+        for folder in (tree, tree.with_name("Drafts-old")):
+            for name in ("tag.txt", "Notes/same.txt", "Notes/Next/same.txt"):
+                path = folder / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(f"{owner}/{folder.name}/{name}")
+
+    def send(command):
+        start = log.stat().st_size
+        with commands.open("a") as f:
+            print("cra://" + command, file=f)
+        time.sleep(0.15)
+        return start
+
+    def wait(start, pattern, seconds=7):
+        end = time.monotonic() + seconds
+        while child.poll() is None and time.monotonic() < end:
+            lines = log.read_bytes()[start:].decode(errors="replace")
+            match = re.search(pattern, lines, re.MULTILINE)
+            if match:
+                return match
+            time.sleep(0.08)
+        raise AssertionError("no new log matched " + pattern)
+
+    def cdp(index, method, **payload):
+        raw = json.dumps(payload, separators=(",", ":")).replace("&", "%26")
+        start = send(f"debug?cdp={method}&window={index}&params={raw}")
+        result = wait(start, r"Cra cdp " + re.escape(method) + r" → (.+)$").group(1)
+        if result.startswith("error:"):
+            raise AssertionError(method + " " + result[:135])
+        return json.loads(result)
+
+    def evaluate(index, expression):
+        r = cdp(
+            index, "Runtime.evaluate", expression=expression, returnByValue=True, userGesture=True
+        )
+        assert not r.get("exceptionDetails"), r.get("exceptionDetails", {}).get("text")
+        return r["result"].get("value")
+
+    def status(index):
+        value = evaluate(index, "state()")
+        assert value["recipient"] == recipients[index].name
+        return value
+
+    def launch(index):
+        if index:
+            send("action/newWindow")
+            time.sleep(1.3)
+            send("action/nextSpace")
+            time.sleep(0.7)
+        send("debug?windowSize=1100x760")
+        send("open?url=" + recipients[index].as_uri())
+        time.sleep(2)
+        page = status(index)
+        assert page["visible"] == "visible" and page["receipts"] == []
+        print("PASS", page["recipient"], "opened in main" + str(index))
+
+    def sheet(index, control, up):
+        label = f"sheet{index}{control}{int(up)}"
+        for attempt in range(10):
+            start = send(f"debug?windowState={label}")
+            line = wait(start, f"window state {label}: main{index} .* sheet=([01])")
+            wait(start, f"window state {label}: main{1 - index} .* sheet=0")
+            if int(line.group(1)) == int(up):
+                return
+            time.sleep(0.15)
+        raise AssertionError(f"Native panel mismatch {index}, {control}, {up}")
+
+    def expect_receipt(index, previous, kind, control, values):
+        for attempt in range(15):
+            after = status(index)
+            if len(after["receipts"]) > len(previous["receipts"]):
+                break
+        assert after["receipts"][:-1] == previous["receipts"], "Unexpected event count"
+        event = after["receipts"][-1]
+        assert event["type"] == kind and event["input"] == control and event["trusted"], event
+        assert event["recipient"] == previous["recipient"]
+        assert sorted(event["values"]) == sorted(values), event
+        if control != "page":
+            assert event["focus"] == after["focus"] == control, after["focus"]
+            assert after["active"] == previous["active"]
+        expected = dict(previous["selected"])
+        if kind == "change":
+            expected[control] = sorted(path or name for name, path, _ in values)
+        assert after["selected"] == expected, "unrelated input changed"
+        print(
+            "PASS",
+            event["recipient"],
+            kind,
+            control,
+            "files",
+            len(values),
+            "focus",
+            after["focus"],
+            "names",
+            sorted(path or name for name, path, _ in values),
+        )
+
+    def cancel(index, control):
+        initial = status(index)
+        other = status(1 - index)
+        assert (
+            evaluate(index, f"({control}.focus(),{control}.click(),document.activeElement.id)")
+            == control
+        )
+        sheet(index, control, True)
+        send("debug?endSheets=1")
+        sheet(index, control, False)
+        expect_receipt(index, initial, "cancel", control, [])
+        assert other == status(1 - index), "Cancel affected the other recipient"
+
+    def cancel_api(index, control):
+        initial = status(index)
+        other = status(1 - index)
+        operation = (
+            "showDirectoryPicker()" if control == "tree" else "showOpenFilePicker({multiple:true})"
+        )
+        result = evaluate(
+            index,
+            f"({control}.focus(),window.pick='waiting',{operation}.then(()=>pick='picked',e=>pick=e.name),pick)",
+        )
+        assert result == "waiting"
+        sheet(index, control, True)
+        send("debug?endSheets=1")
+        sheet(index, control, False)
+        assert evaluate(index, "pick") == "AbortError"
+        after = status(index)
+        assert after["focus"] == control and after["receipts"] == initial["receipts"]
+        assert after["selected"] == initial["selected"]
+        assert after["active"] == initial["active"]
+        assert other == status(1 - index)
+        print(
+            "PASS", after["recipient"], "File System Access", control, "AbortError and no delivery"
+        )
+
+    def assign(index, control):
+        tree = trees[index]
+        # The same basenames in both trees have different synthetic contents.
+        # The sibling Drafts-old folder must never appear in these results.
+        files = [tree / "Notes/same.txt", tree / "tag.txt"] if control == "many" else [tree]
+        initial = status(index)
+        other = status(1 - index)
+        assert evaluate(index, f"({control}.focus(),document.activeElement.id)") == control
+        obj = cdp(index, "Runtime.evaluate", expression=control)["result"]["objectId"]
+        cdp(index, "DOM.setFileInputFiles", objectId=obj, files=list(map(str, files)))
+        source = (
+            files
+            if control == "many"
+            else [tree / "tag.txt", tree / "Notes/same.txt", tree / "Notes/Next/same.txt"]
+        )
+        expected = [
+            [p.name, "" if control == "many" else str(p.relative_to(tree.parent)), p.read_text()]
+            for p in source
+        ]
+        expect_receipt(index, initial, "change", control, expected)
+        assert other == status(1 - index), "Selection affected the other recipient"
+        sheet(index, control, False)
+
+    def drop(index, path):
+        initial = status(index)
+        other = status(1 - index)
+        start = send(f"debug?dropFile={path}")
+        wait(start, "dropFile: entered=.* performed=true")
+        expect_receipt(index, initial, "drop", "page", [[path.name, "", path.read_text()]])
+        assert other == status(1 - index), "Drop affected the other recipient"
+
+    with log.open("wb") as stdout:
+        child = subprocess.Popen(
+            [session["exe"]], cwd=base, env=env, stdout=stdout, stderr=subprocess.STDOUT
+        )
+    try:
+        wait(0, f"pid {child.pid} reads commands from CRA_COMMAND_FILE", 15)
+        time.sleep(2)
+        launch(0)
+        launch(1)
+        for index in (0, 1):
+            for control in ("many", "tree"):
+                cancel(index, control)
+        for control in ("many", "tree"):
+            for index in (1, 0):
+                assign(index, control)
+        for index in (0, 1):
+            for control in ("many", "tree"):
+                cancel_api(index, control)
+        drop(1, trees[1] / "Notes/same.txt")
+        drop(1, trees[1] / "Notes/Next/same.txt")
+        send("debug?quit=1")
+        assert child.wait(timeout=15) == 0
+        assert "fault:" not in log.read_text(errors="replace")
+        print("PASS two-window browser exited cleanly")
+    except Exception:
+        for line in log.read_text(errors="replace").splitlines():
+            if re.search("window state .*: main|Cra cdp |fault:|reads commands", line):
+                print(line[:200])
+        raise
+    finally:
+        if child.poll() is None:
+            child.kill()
+            child.wait()
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory(dir="/tmp", prefix="pi-picker.") as temp:
+        check(Path(temp))
