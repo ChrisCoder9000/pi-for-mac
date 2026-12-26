@@ -1,0 +1,113 @@
+import AppKit
+
+private struct Reference: Decodable {
+    let title: String, key: String, action: String
+    let mask: UInt
+
+    // Independent US ANSI virtual key positions, including shifted symbols.
+    var event: NSEvent {
+        let codes: [String: UInt16] = [
+            "a":0,"s":1,"d":2,"f":3,"h":4,"g":5,"z":6,"x":7,"c":8,"v":9,"b":11,"q":12,"w":13,
+            "e":14,"r":15,"y":16,"t":17,"1":18,"2":19,"3":20,"4":21,"6":22,"5":23,"9":25,"7":26,"8":28,"=":24,"+":24,"0":29,"-":27,"]":30,"o":31,
+            "u":32,"[":33,"i":34,"p":35,"l":37,"j":38,"k":40,":":41,";":41,",":43,"n":45,
+            "m":46,".":47,"\t":48,"\u{19}":48," ":49,"\u{8}":51,"\u{1b}":53,"\u{f70f}":111,
+            "\u{f702}":123,"\u{f703}":124,"\u{f701}":125,"\u{f700}":126
+        ]
+        let code = codes[key.lowercased()]!
+        var flags = NSEvent.ModifierFlags(rawValue: mask)
+        if key == "+" || key == ":" { flags.insert(.shift) }
+        if code >= 123 { flags.formUnion([.numericPad, .function]) }
+        if code == 111 { flags.insert(.function) }
+        let shifted = ["1":"!", "2":"@", "3":"#", "4":"$", "=":"+", "-":"_", "[":"{", "]":"}", "\t":"\u{19}"]
+        let typed = code == 51 ? "\u{7f}" : (flags.contains(.shift) ? shifted[key] ?? key.uppercased() : key)
+        return NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
+            windowNumber: 0, context: nil, characters: typed, charactersIgnoringModifiers: typed,
+            isARepeat: false, keyCode: code)!
+    }
+}
+
+@main @MainActor private final class Check: NSObject {
+    private var result: String?
+    @objc func record(_ item: NSMenuItem) {
+        precondition(result == nil)
+        result = item.representedObject as? String
+    }
+
+    private func test(_ refs: [Reference], classic: Bool) -> Int {
+        let registry = KeyBindingRegistry.shared
+        if registry.usesNoteKeys != classic { precondition(registry.setNoteKeys(classic)) }
+        let menu = NSMenu(title: "Native shortcuts")
+        var rows = Native().make()
+        func collect(_ menu: NSMenu) {
+            for item in menu.items {
+                if let child = item.submenu { collect(child) }
+                else { rows["editing:" + item.title] = item }
+            }
+        }
+        let editing = NSMenu()
+        PiClassicEditing.install(in: editing, registry: registry)
+        collect(editing)
+        precondition(rows.count == 18)
+        for (command, item) in rows {
+            item.menu?.removeItem(item)
+            item.representedObject = command
+            item.target = self
+            item.action = #selector(record)
+            menu.addItem(item)
+        }
+
+        var native = 0, registered = 0, failures = 0
+        for row in refs {
+            result = nil
+            let event = row.event
+            let command = registry.isExit(event) ? "exit" : registry.action(for: event)?.id
+            let appkit = menu.performKeyEquivalent(with: event)
+            precondition(appkit == (result != nil))
+            let status: String
+            if row.action == "newFolder", command == "newIncognitoWindow", !appkit {
+                status = "STATIC_CONFLICT"
+            } else if !classic && ["piNewNote", "piNewNoteSplit"].contains(row.action), command == nil, !appkit {
+                status = "OPT_IN"
+            } else if command == row.action && !appkit {
+                registered += 1
+                status = "REGISTRY"
+            } else if command == nil && result == row.action {
+                native += 1
+                status = "NATIVE"
+            } else {
+                status = "FAIL"
+                failures += 1
+            }
+            print(status, classic ? "Classic" : "Default", row.title, row.action, event.keyCode,
+                  command ?? "-", result ?? "-", separator: "\t")
+        }
+        var total = 0
+        for action in registry.actions {
+            for shortcut in action.shortcuts {
+                let event = Reference(title: action.name, key: shortcut.key, action: action.id, mask: shortcut.modifiers).event
+                let route = registry.isExit(event) ? "exit" : registry.action(for: event)?.id
+                result = nil
+                let overlap = menu.performKeyEquivalent(with: event)
+                if route != action.id || overlap || result != nil {
+                    failures += 1
+                    print("FAIL Pi", action.id, shortcut.display, route ?? "-", result ?? "-")
+                }
+                total += 1
+            }
+        }
+        precondition(total == (classic ? 111 : 109))
+        print("Checked \(total) Pi registry shortcuts across all \(registry.actions.count) actions including secondary chords.")
+        print("Checked \(refs.count) distinct pairs in \(classic ? "Classic" : "Default") mode. \(registered) registry, \(native) native, \(failures) unexpected.")
+        return failures
+    }
+
+    static func main() throws {
+        NSApplication.shared.setActivationPolicy(.prohibited)
+        precondition(NSHomeDirectory().contains("/pi-menu."))
+        let data = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))
+        let refs = try JSONDecoder().decode([Reference].self, from: data)
+        let check = Check()
+        let failures = check.test(refs, classic: false) + check.test(refs, classic: true)
+        if failures > 0 { exit(1) }
+    }
+}
