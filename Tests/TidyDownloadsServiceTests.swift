@@ -140,6 +140,8 @@ enum TidyDownloadsServiceTests {
         try downloadWatchdog(root)
         pausedBins()
         if CommandLine.arguments.contains("--watchdog") { return }
+        try await DownloadTransferTests.run(root)
+        if CommandLine.arguments.contains("--transfers") { return }
         try await replacementDuringEligibility(root)
         try await replacementDuringInference(root)
         try await destinationCallbackOwnership(root)

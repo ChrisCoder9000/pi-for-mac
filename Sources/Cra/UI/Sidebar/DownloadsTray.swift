@@ -91,7 +91,8 @@ final class DownloadsTrayView: NSView {
 
     private func observe() {
         let (entries, open, _) = withObservationTracking {
-            (DownloadHistory.shared.recent(incognito: ui.isIncognito), ui.downloadsListOpen, DownloadHistory.shared.thumbnails.count)
+            _ = DownloadHistory.shared.controlRevision
+            return (DownloadHistory.shared.recent(incognito: ui.isIncognito), ui.downloadsListOpen, DownloadHistory.shared.thumbnails.count)
         } onChange: { [weak self] in
             Task { @MainActor in self?.observe() }
         }

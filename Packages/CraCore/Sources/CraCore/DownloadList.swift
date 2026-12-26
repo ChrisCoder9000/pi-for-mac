@@ -83,10 +83,12 @@ public enum DownloadList {
     public static func progress(_ live: [Live]) -> Double? {
         let running = live.filter(\.running)
         guard !running.isEmpty else { return nil }
-        let total = running.reduce(Int64(0)) { $0 + max(0, $1.total) }
+        // Content lengths come from independent servers. Their sum need not
+        // fit in an Int64, even though each individual length does.
+        let total = running.reduce(0.0) { $0 + Double(max(0, $1.total)) }
         guard total > 0 else { return 0 }
-        let received = running.reduce(Int64(0)) { $0 + ($1.total > 0 ? min($1.received, $1.total) : 0) }
-        return min(1, Double(received) / Double(total))
+        let received = running.reduce(0.0) { $0 + Double(max(0, min($1.received, $1.total))) }
+        return min(1, received / total)
     }
 
     /// How long a running download can go without receiving a byte before the bin stops waiting
@@ -122,7 +124,8 @@ public enum DownloadList {
     public static func quietEnding(total: Int64, partialBesideIt: Bool, size: Int64?) -> Ending? {
         if partialBesideIt { return nil }
         guard let size else { return nil }
-        return total > 0 && size >= total ? .complete : nil
+        // A larger file may be an older copy awaiting replacement.
+        return total > 0 && size == total ? .complete : nil
     }
 
     /// A row in either list.

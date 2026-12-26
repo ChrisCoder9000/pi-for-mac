@@ -63,6 +63,26 @@ enum DownloadDestinations {
         }
     }
 
+    // Two profiles can ask for the same name before either engine has started
+    // writing. Keep the name while the asynchronous file preparation runs.
+    private static var preparing = Set<String>()
+
+    private static func occupied(_ path: String) -> Bool {
+        var info = stat()
+        return preparing.contains(path)
+            || lstat(path, &info) == 0
+            || lstat(path + ".crdownload", &info) == 0
+            || DownloadHistory.shared.live.contains { $0.running && $0.path == path }
+    }
+
+    private static func prepareAutomatic(_ file: URL, completion: @escaping @MainActor (URL?) -> Void) {
+        preparing.insert(file.path)
+        prepare(file, replacing: false) { result in
+            defer { preparing.remove(file.path) }
+            completion(result)
+        }
+    }
+
     /// The file to save as, or nil when the user cancelled the save panel. A name with folders, an extension's
     /// chrome.downloads.download filename (#1982), is saved in them below the download folder, made as needed; the save
     /// panel gets its file's name. `saveAs`, a download the page's menu asked a place for (Save Image As…), opens the
@@ -73,20 +93,19 @@ enum DownloadDestinations {
         let folder = folder(profileID: id)
         guard location(profileID: id).asksWhereToSave(saveAs: saveAs) else {
             if holdsAnswers { held.append { _ in completion(nil) }; return }
-            let file = DownloadFileName.unique(relative: suggestedName, in: folder) { FileManager.default.fileExists(atPath: $0) }
+            let file = DownloadFileName.unique(relative: suggestedName, in: folder, exists: occupied)
             let dir = file.deletingLastPathComponent()
             if dir.standardizedFileURL != folder.standardizedFileURL {
                 do {
                     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
                 } catch {
                     CraLog.note("download folders couldn't be made: \(error.localizedDescription)")
-                    prepare(DownloadFileName.unique(DownloadFileName.relativeParts(suggestedName).name, in: folder) {
-                        FileManager.default.fileExists(atPath: $0)
-                    }, replacing: false, completion: completion)
+                    let name = DownloadFileName.relativeParts(suggestedName).name
+                    prepareAutomatic(DownloadFileName.unique(name, in: folder, exists: occupied), completion: completion)
                     return
                 }
             }
-            prepare(file, replacing: false, completion: completion)
+            prepareAutomatic(file, completion: completion)
             return
         }
         // Chrome and Arc open the panel where the last download was saved (#1091).

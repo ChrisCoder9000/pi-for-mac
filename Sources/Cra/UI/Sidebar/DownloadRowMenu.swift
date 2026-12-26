@@ -23,7 +23,8 @@ enum DownloadRowMenu {
                 let profile = app.store.profiles.first { $0.directoryName == directory }
                 let label = profile?.name ?? "Default"
                 MenuItems.add(menu, "Manage Downloads in \(label)…") { [weak app] in
-                    guard let app, hasSpace(in: app.store, directory: directory),
+                    guard let app, history.transfers.managementProfile(for: transfer.id) == directory,
+                          hasSpace(in: app.store, directory: directory),
                           profile.map({ app.store.profile($0.id)?.directoryName == directory }) ?? (directory == "Default")
                     else { return }
                     app.openProfilePage("chrome://downloads/", profileID: profile?.id).showWindow(nil)

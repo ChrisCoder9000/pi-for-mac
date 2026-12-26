@@ -21,10 +21,10 @@ final class DownloadsFolderWatcher {
     /// read lands after the hover began).
     static let changed = Notification.Name("CraDownloadsFolderChanged")
 
-    func start(store: SidebarStore, scheduler: Scheduler = LiveScheduler.shared) {
+    func start(store: SidebarStore, scheduler: Scheduler? = nil) {
         guard self.store == nil else { return }
         self.store = store
-        self.scheduler = scheduler
+        self.scheduler = scheduler ?? LiveScheduler.shared
         // Hide from Cra keeps a file off the list, here as on Library ▸ Media: read again without it.
         observeChanges(of: { [weak store] in store?.settings.mediaHidden ?? [] }) { [weak self] _ in
             if self?.watched != nil { self?.read() }
@@ -36,25 +36,36 @@ final class DownloadsFolderWatcher {
     func wanted() {
         let folder = DownloadsFolder.current
         guard store != nil else { return }
-        if watched?.path != folder.path { watch(folder) }
+        if source == nil || watched?.path != folder.path { watch(folder) }
         read()
     }
 
     private func watch(_ folder: URL) {
+        pending?.cancel()
+        pending = nil
         source?.cancel()
         source = nil
         watched = folder
-        let fd = open(folder.path, O_EVTONLY)
+        let fd = open(folder.path, O_EVTONLY | O_DIRECTORY | O_CLOEXEC)
         guard fd >= 0 else {
             CraLog.note("downloads folder: can't watch \(folder.path) (\(String(cString: strerror(errno))))")
             return
         }
-        let s = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: [.write, .rename, .delete], queue: .main)
+        let s = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: [.write, .rename, .delete, .revoke], queue: .main)
         s.setEventHandler { [weak self] in
             MainActor.assumeIsolated {
+                guard let self, let current = self.source, current.handle == fd else { return }
+                // A file descriptor follows a renamed folder. Reopen the original path
+                // after the burst, or try again on the next hover if it is still gone.
+                if !current.data.isDisjoint(with: [.rename, .delete, .revoke]) {
+                    current.cancel()
+                    self.source = nil
+                    self.watched = nil
+                    self.publish([])
+                }
                 // A download or a copy writes in bursts: one read once it settles.
-                self?.pending?.cancel()
-                self?.pending = self?.scheduler.after(0.3) { [weak self] in self?.read() }
+                self.pending?.cancel()
+                self.pending = self.scheduler.after(0.3) { [weak self] in self?.wanted() }
             }
         }
         s.setCancelHandler { close(fd) }
@@ -67,14 +78,14 @@ final class DownloadsFolderWatcher {
         if reading { readAgain = true; return }
         reading = true
         let hidden = Set(store.settings.mediaHidden)
-        Task.detached(priority: .utility) {
-            let files = Self.newest(in: folder.path, hidden: hidden)
-            await MainActor.run {
-                let watcher = DownloadsFolderWatcher.shared
-                watcher.reading = false
-                watcher.publish(files)
-                if watcher.readAgain { watcher.readAgain = false; watcher.read() }
-            }
+        let scan = Task.detached(priority: .utility) { Self.newest(in: folder.path, hidden: hidden) }
+        Task {
+            let files = await scan.value
+            reading = false
+            // Don't restore a hidden row or publish a stale scan after a folder swap.
+            if readAgain { readAgain = false; read(); return }
+            guard watched == folder, hidden == Set(store.settings.mediaHidden) else { return }
+            publish(files)
         }
     }
 

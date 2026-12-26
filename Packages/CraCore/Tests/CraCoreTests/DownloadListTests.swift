@@ -94,6 +94,19 @@ struct DownloadListTests {
         #expect(DownloadList.quietEnding(total: 257_100_000, partialBesideIt: false, size: 257_100_000) == .complete)
         #expect(DownloadList.quietEnding(total: 257_100_000, partialBesideIt: true, size: 257_100_000) == nil)
         #expect(DownloadList.quietEnding(total: 257_100_000, partialBesideIt: false, size: 1_000) == nil)
+        #expect(DownloadList.quietEnding(total: 257_100_000, partialBesideIt: false, size: 257_100_001) == nil)
+    }
+
+    @Test func progressOfIndependentLargeTransfersStaysInRange() {
+        var first = live(1, "one", at: 0), second = live(2, "two", at: 0)
+        first.total = .max
+        first.received = .max
+        second.total = .max
+        second.received = -1
+        #expect(DownloadList.progress([first, second]) == 0.5)
+        #expect(DownloadList.progress([second]) == 0)
+        second.received = .max
+        #expect(DownloadList.progress([first, second]) == 1)
     }
 
     /// A file deleted and then downloaded again under the same name is one row, the new one, in Library ▸

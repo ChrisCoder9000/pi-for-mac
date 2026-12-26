@@ -18,6 +18,7 @@ struct PiTransferIndex {
     private var origins: [UInt32: Origin] = [:]
     private var active: [UInt32: Set<UInt32>] = [:]
     private var spare: UInt32 = .max
+    private(set) var controlRevision: UInt64 = 0
 
     mutating func record(_ origin: Origin, running: Bool) -> UInt32 {
         let raw = origin.rawID
@@ -37,12 +38,14 @@ struct PiTransferIndex {
         // Unplaced downloads waiting on the save sheet count too. The engine
         // controls the first in-progress match across *all* loaded profiles.
         if !origin.webKit {
+            let conflicted = (active[raw]?.count ?? 0) > 1
             if running {
                 active[raw, default: []].insert(row)
             } else {
                 active[raw]?.remove(row)
                 if active[raw]?.isEmpty == true { active[raw] = nil }
             }
+            if conflicted != ((active[raw]?.count ?? 0) > 1) { controlRevision &+= 1 }
         }
         return row
     }
@@ -94,7 +97,16 @@ final class DownloadHistory {
 
     private(set) var live: [Live] = []
 
-    @ObservationIgnored var transfers = PiTransferIndex()
+    // A second profile's save sheet can block (or unblock) an existing
+    // cancel button without ever adding a row. Refresh just on those edges.
+    private(set) var controlRevision: UInt64 = 0
+    @ObservationIgnored var transfers = PiTransferIndex() {
+        didSet {
+            if controlRevision != transfers.controlRevision { controlRevision = transfers.controlRevision }
+        }
+    }
+
+    static let quietInterval: TimeInterval = 5
 
     func canControl(_ row: UInt32) -> Bool { transfers.controlID(for: row) != nil }
 
@@ -211,6 +223,13 @@ extension DownloadHistory {
         l.incognito = incognito
         if let host = URL(string: url)?.host, !host.isEmpty { l.host = host }
         if !url.isEmpty { l.url = url }
+        // A retry can reuse both the ID and the byte count after minutes offline.
+        // Never blend the gap (or bytes from a discarded partial) into the new ETA.
+        let retrying = !l.running && !failed && !cancelled
+        if retrying || received < l.received || now.timeIntervalSince(l.moved) > Self.quietInterval {
+            l.bytesPerSecond = nil
+            l.sampleAt = .distantPast
+        }
         if l.sampleAt == .distantPast {
             (l.sampleBytes, l.sampleAt) = (received, now)
         } else if let speed = DownloadRow.speed(fromBytes: l.sampleBytes, at: l.sampleAt, toBytes: received, at: now) {
@@ -220,8 +239,8 @@ extension DownloadHistory {
         }
         l.updated = now
         // Paused or resumed: the wait for bytes starts again.
-        if received != l.received || (paused && !failed && !cancelled) != l.paused { l.moved = now }
-        l.name = name
+        if retrying || received != l.received || (paused && !failed && !cancelled) != l.paused { l.moved = now }
+        if !name.isEmpty { l.name = name }
         if !path.isEmpty { l.path = path }
         l.received = received
         l.total = total
@@ -229,8 +248,7 @@ extension DownloadHistory {
         l.failed = failed
         l.cancelled = cancelled
         l.paused = paused && !failed && !cancelled
-        // A paused download has no speed; it starts measuring again when it resumes.
-        if l.paused { (l.bytesPerSecond, l.sampleAt) = (nil, .distantPast) }
+        if l.paused || !l.running { (l.bytesPerSecond, l.sampleAt) = (nil, .distantPast) }
         if let i = live.firstIndex(where: { $0.id == id }) { live[i] = l } else { live.append(l) }
     }
 
@@ -248,7 +266,7 @@ extension DownloadHistory {
     func control(_ id: UInt32, _ action: CraDownloadControl) {
         // A menu can stay open while a second profile starts a transfer.
         // Recheck the target at dispatch even when the action was enabled.
-        guard let engineID = transfers.controlID(for: id) else {
+        guard let engineID = transfers.controlID(for: id), live.contains(where: { $0.id == id && $0.running }) else {
             CraLog.note("download control: no unique active target")
             return
         }
@@ -264,6 +282,11 @@ extension DownloadHistory {
 
     /// Arc's Hide from Arc: the row leaves both lists, the file stays where it is.
     func hide(_ row: Listed) {
+        // An interrupted download can resume while its old menu is still open.
+        // It must keep its progress, quit confirmation and watchdog.
+        if case .live(let l) = row {
+            guard !l.running, live.contains(where: { $0.id == l.id && !$0.running }) else { return }
+        }
         defer { NotificationCenter.default.post(name: Self.hidRow, object: row) }
         switch row {
         case .finished(let e) where isScreenshot(e):
@@ -452,16 +475,20 @@ final class DownloadWatchdog {
     /// finished file counts: a missing file may still be "Unconfirmed <n>.crdownload" (#895).
     private func check() {
         let now = history.clock.now
-        let fm = FileManager.default
         var watching = false
         for t in history.live where watches(t) {
             if now.timeIntervalSince(t.moved) >= DownloadList.stuckAfter, stuck.insert(t.id).inserted {
                 CraLog.note("Download \(t.id) stuck for \(Int(DownloadList.stuckAfter)) s: \(t.path.isEmpty ? "no file name yet" : "has its file name"), \(t.received) of \(t.total) bytes")
             }
-            if !t.path.isEmpty, now.timeIntervalSince(t.updated) > 5,
-               let size = (try? fm.attributesOfItem(atPath: t.path))?[.size] as? Int64,
-               let ending = DownloadList.quietEnding(total: t.total, partialBesideIt: fm.fileExists(atPath: t.path + ".crdownload"), size: size) {
-                ended(t, ending, size)
+            // Only Chromium can confirm ambiguous targets (a partial name, link,
+            // directory, or an inaccessible neighbouring file).
+            var file = stat(), partial = stat()
+            if !t.path.isEmpty, now.timeIntervalSince(t.updated) > DownloadHistory.quietInterval,
+               (t.path as NSString).pathExtension.lowercased() != "crdownload",
+               lstat(t.path, &file) == 0, file.st_mode & S_IFMT == S_IFREG,
+               lstat(t.path + ".crdownload", &partial) != 0, errno == ENOENT,
+               let ending = DownloadList.quietEnding(total: t.total, partialBesideIt: false, size: file.st_size) {
+                ended(t, ending, file.st_size)
             } else {
                 watching = true
             }
