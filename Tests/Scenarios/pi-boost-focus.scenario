@@ -1,6 +1,7 @@
 requires screen
 home
-env CRA_TEST_BACKGROUND=0
+# Keep the disposable test storage backend. The explicit activate steps and
+# the screen runner bring this window forward before the focus assertions.
 # promise: #478
 # The Boost editor's Code panel takes typing: a click in the editor gives it the keyboard and what is
 # typed goes into the boost's CSS. On 0.1.45 the editor was a borderless panel, which can't become
