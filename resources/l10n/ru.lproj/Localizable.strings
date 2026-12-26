@@ -3297,3 +3297,12 @@
 
 /* Поделиться Cra */
 "Here’s a link to download Cra, the browser I was telling you about!" = "Вот где можно скачать Cra — тот самый браузер, о котором мы говорили!";
+
+/* Connection security */
+"Proxy extensions" = "Расширения прокси";
+"Proxy extension for %@ — %@." = "Расширение прокси для профиля «%@» — %@.";
+"No proxy extension detected for %@." = "Для профиля «%@» не обнаружено расширений прокси.";
+"System and managed proxy settings aren’t shown." = "Системные настройки прокси и настройки организации не отображаются.";
+"Secure DNS is unavailable right now." = "Безопасный DNS сейчас недоступен.";
+"Pi can’t edit this DNS mode." = "Pi не может изменить этот режим DNS.";
+"Pi couldn’t apply the DNS change. Check the current setting and try again." = "Pi не удалось изменить настройки DNS. Проверьте текущие настройки и повторите попытку.";

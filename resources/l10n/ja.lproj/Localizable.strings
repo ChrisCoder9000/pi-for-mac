@@ -1095,3 +1095,12 @@
 "trigger.viewSource" = "ソースコード HTML ページのソース";
 "trigger.zoomIn" = "ズームイン 大きく 文字を大きく";
 "trigger.zoomOut" = "ズームアウト 小さく 文字を小さく";
+
+/* Connection security */
+"Proxy extensions" = "プロキシ拡張機能";
+"Proxy extension for %@ — %@." = "%@ のプロキシ拡張機能は %@ です。";
+"No proxy extension detected for %@." = "%@ のプロキシ拡張機能は見つかりませんでした。";
+"System and managed proxy settings aren’t shown." = "システムおよび組織が管理するプロキシ設定は表示されません。";
+"Secure DNS is unavailable right now." = "現在、セキュア DNS を利用できません。";
+"Pi can’t edit this DNS mode." = "この DNS モードは Pi では編集できません。";
+"Pi couldn’t apply the DNS change. Check the current setting and try again." = "Pi は DNS の変更を適用できませんでした。現在の設定を確認してからもう一度お試しください。";

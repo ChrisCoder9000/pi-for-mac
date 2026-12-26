@@ -132,12 +132,13 @@ final class PiClassicSplitButton: NSButton {
         self.open = open
         isHidden = true
         bezelStyle = .circular
-        image = NSImage(systemSymbolName: "rectangle.split.2x1", accessibilityDescription: "New Split")
+        let splitLabel = L10n.tr("New Split")
+        image = NSImage(systemSymbolName: "rectangle.split.2x1", accessibilityDescription: splitLabel)
         imagePosition = .imageOnly
         imageScaling = .scaleProportionallyDown
         controlSize = .regular
-        toolTip = "New Split"
-        setAccessibilityLabel("New Split")
+        toolTip = splitLabel
+        setAccessibilityLabel(splitLabel)
         target = self
         action = #selector(createSplit)
         observe()

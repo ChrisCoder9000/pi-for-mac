@@ -3202,3 +3202,12 @@
 "trigger.viewMedia" = "媒体 查看媒体 图片 视频";
 "trigger.zoomIn" = "放大 缩放";
 "trigger.zoomOut" = "缩小 缩放";
+
+/* Connection security */
+"Proxy extensions" = "代理扩展程序";
+"Proxy extension for %@ — %@." = "%@ 的代理扩展程序为 %@。";
+"No proxy extension detected for %@." = "未检测到 %@ 的代理扩展程序。";
+"System and managed proxy settings aren’t shown." = "不显示系统和组织管理的代理设置。";
+"Secure DNS is unavailable right now." = "安全 DNS 暂时不可用。";
+"Pi can’t edit this DNS mode." = "Pi 无法编辑此 DNS 模式。";
+"Pi couldn’t apply the DNS change. Check the current setting and try again." = "Pi 未能应用 DNS 更改。请检查当前设置并重试。";

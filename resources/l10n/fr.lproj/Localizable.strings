@@ -255,3 +255,12 @@
 "Archive Item" = "Archiver l’élément";
 "Separate from Split View" = "Détacher de la vue scindée";
 "Copy link as Markdown" = "Copier le lien au format Markdown";
+
+/* Connection security */
+"Proxy extensions" = "Extensions de proxy";
+"Proxy extension for %@ — %@." = "Extension de proxy pour %@ — %@.";
+"No proxy extension detected for %@." = "Aucune extension de proxy détectée pour %@.";
+"System and managed proxy settings aren’t shown." = "Les réglages de proxy du système et ceux gérés par votre organisation ne sont pas affichés.";
+"Secure DNS is unavailable right now." = "Le DNS sécurisé est actuellement indisponible.";
+"Pi can’t edit this DNS mode." = "Pi ne peut pas modifier ce mode DNS.";
+"Pi couldn’t apply the DNS change. Check the current setting and try again." = "Pi n’a pas pu appliquer la modification du DNS. Vérifiez le réglage actuel et réessayez.";

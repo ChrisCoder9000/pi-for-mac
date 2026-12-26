@@ -1,0 +1,45 @@
+import AppKit
+import SwiftUI
+
+@MainActor
+private enum CraEngineRuntime {
+    enum Response { case apply, refuse, unchanged, locked }
+    static var response = Response.apply
+    static var prefs: SecureDNSPrefs?
+    static var managed = false
+    static var writes: [SecureDNSPrefs] = []
+
+    static func secureDNSMode() -> String? { prefs?.mode }
+    static func secureDNSTemplates() -> String? { prefs?.templates }
+    static func secureDNSIsManaged() -> Bool { managed }
+    static func setSecureDNSMode(_ mode: String, templates: String) -> Bool {
+        let request = SecureDNSPrefs(mode: mode, templates: templates)
+        writes.append(request)
+        switch response {
+        case .apply: prefs = request
+        case .refuse: return false
+        case .unchanged: break
+        case .locked:
+            managed = true
+            prefs = SecureDNSPrefs(.off)
+            return false
+        }
+        return true
+    }
+}
+
+private struct FixtureStore {
+    struct Space { var id: String; var profileID: String }
+    var focusedSpace: Space
+    func profileDirectoryName(space id: String) -> String { "Profile " + id }
+    func profileName(_ profile: String) -> String { profile }
+}
+
+@MainActor
+private final class ExtensionStore {
+    struct Entry { let extensionID: String; let name: String }
+    static let shared = ExtensionStore()
+    var proxyControllers: [String: [ExtensionProxyControl.Controller]] = [:]
+    var names: [String: [Entry]] = [:]
+    func entries(inProfile profile: String) -> [Entry] { names[profile] ?? [] }
+}

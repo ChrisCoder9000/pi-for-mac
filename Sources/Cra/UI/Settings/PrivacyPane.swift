@@ -87,7 +87,9 @@ struct PrivacyPane: View {
                                   detail: "Load pages over HTTPS, with a warning when a site can’t.",
                                   isOn: $store.settings.httpsOnly)
                 SettingsCardDivider()
-                SecureDNSRows(error: $dnsError, footnote: dnsFootnote)
+                SecureDNSRows(error: $dnsError)
+                SettingsCardDivider()
+                SettingsPlainRow("Proxy extensions", detail: proxyDetail, trailing: { EmptyView() })
             }
             if let dnsError { SettingsFootnote(dnsError).foregroundStyle(.red) }
 
@@ -161,10 +163,31 @@ struct PrivacyPane: View {
     @State private var dnsError: String?
     private let passkeys = PasskeyAccessService.shared
 
-    private var dnsFootnote: String? {
-        let dns = SecureDNSSetting.shared
-        guard let summary = dns.inEffect?.summary, !summary.isEmpty else { return nil }
-        return dns.isManaged ? L10n.tr("Set by your organization. \(summary)") : summary
+    private var proxyDetail: String {
+        let space = store.focusedSpace
+        let folder = store.profileDirectoryName(space: space.id)
+        let extensions = ExtensionStore.shared
+        return ProxyOwnership.detail(profile: store.profileName(space.profileID),
+                                     controllers: extensions.proxyControllers[folder] ?? []) { id in
+            extensions.entries(inProfile: folder).first { $0.extensionID == id }?.name
+        }
+    }
+}
+
+/// Chromium exposes the extension preference order, but not effective macOS
+/// or enterprise proxy settings. Never expose a proxy or PAC URL here.
+private enum ProxyOwnership {
+    static func detail(profile: String, controllers: [ExtensionProxyControl.Controller],
+                       name: (String) -> String?) -> String {
+        let status: String
+        if let first = controllers.first {
+            let display = name(first.extensionID)?.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ") ?? ""
+            let owner = display.isEmpty ? first.extensionID : display
+            status = L10n.tr("Proxy extension for \(profile) — \(owner).")
+        } else {
+            status = L10n.tr("No proxy extension detected for \(profile).")
+        }
+        return status + " " + L10n.tr("System and managed proxy settings aren’t shown.")
     }
 }
 
@@ -172,22 +195,25 @@ struct PrivacyPane: View {
 /// secure connections": the lookup before the page (#133). Custom adds a row for the template.
 private struct SecureDNSRows: View {
     @Binding var error: String?
-    /// What the current setting does, or that the organization sets it.
-    let footnote: String?
     private let dns = SecureDNSSetting.shared
     @State private var editingCustom = false
     @State private var customText = ""
 
     var body: some View {
         SettingsPlainRow("DNS over HTTPS",
-                         detail: footnote ?? L10n.tr("Encrypted lookups of site addresses."),
+                         detail: dns.footnote,
                          trailing: { EmptyView() }) {
-            DNSProviderMenu(choice: choice)
-            .fixedSize()
-            .disabled(dns.prefs == nil || dns.isManaged)
-            .onAppear { dns.refresh() }
-            .onChange(of: liveCustom, initial: true) { if let liveCustom { customText = liveCustom } }
+            if dns.hasKnownMode {
+                DNSProviderMenu(choice: choice)
+                    .fixedSize()
+                    .disabled(!dns.canEdit)
+            } else if dns.prefs == nil && !dns.isManaged {
+                Button(L10n.tr("Try Again")) { dns.refresh() }
+            }
         }
+        .onAppear { dns.refresh() }
+        .onChange(of: dns.prefs, initial: true) { resetDraft() }
+        .onChange(of: dns.isManaged) { resetDraft() }
         if showsCustom {
             SettingsCardDivider()
             SettingsCardRow {
@@ -195,20 +221,27 @@ private struct SecureDNSRows: View {
                     .textFieldStyle(.roundedBorder)
                     .font(.system(size: 12))
                     .onSubmit(saveCustom)
-                    .disabled(dns.isManaged)
+                    .disabled(!dns.canEdit)
             } trailing: {
                 Button(L10n.tr("Use"), action: saveCustom)
-                    .disabled(dns.isManaged || customText.trimmingCharacters(in: .whitespacesAndNewlines) == liveCustom)
+                    .disabled(!dns.canEdit || customText.trimmingCharacters(in: .whitespacesAndNewlines) == liveCustom)
             }
         }
     }
 
     private var current: SecureDNSChoice { dns.prefs?.choice ?? .automatic }
     private var liveCustom: String? { current == .custom ? dns.prefs?.templates : nil }
-    private var showsCustom: Bool { editingCustom || current == .custom }
+    private var showsCustom: Bool { dns.hasKnownMode && (current == .custom || (editingCustom && dns.canEdit)) }
+
+    private func resetDraft() {
+        editingCustom = false
+        customText = liveCustom ?? ""
+        if !dns.canEdit { error = nil }
+    }
 
     private var choice: Binding<SecureDNSChoice> {
         Binding(get: { editingCustom ? .custom : current }, set: { new in
+            guard dns.canEdit else { return }
             error = nil
             if new == .custom {
                 if !showsCustom { customText = "" }
@@ -216,11 +249,12 @@ private struct SecureDNSRows: View {
                 return
             }
             editingCustom = false
-            if let prefs = SecureDNSPrefs(new), !dns.apply(prefs) { error = L10n.tr("Cra couldn’t change secure DNS.") }
+            if let prefs = SecureDNSPrefs(new), !dns.apply(prefs) { error = L10n.tr("Pi couldn’t apply the DNS change. Check the current setting and try again.") }
         })
     }
 
     private func saveCustom() {
+        guard dns.canEdit else { return }
         guard let prefs = SecureDNSPrefs(.custom, custom: customText) else {
             error = L10n.tr("Enter one or more https:// templates, like https://dns.example/dns-query{?dns}.")
             return
@@ -230,7 +264,7 @@ private struct SecureDNSRows: View {
             editingCustom = false
             customText = prefs.templates
         } else {
-            error = L10n.tr("Cra couldn’t change secure DNS.")
+            error = L10n.tr("Pi couldn’t apply the DNS change. Check the current setting and try again.")
         }
     }
 }

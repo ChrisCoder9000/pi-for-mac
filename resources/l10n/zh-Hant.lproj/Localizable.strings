@@ -3203,3 +3203,12 @@
 "trigger.toggleDarkWebsiteForSite" = "為此網站切換深色模式 單一網站深色";
 "trigger.toggleDeveloperMode" = "開發者模式 切換開發者模式";
 "trigger.viewArchive" = "歷史 歷史記錄 瀏覽記錄";
+
+/* Connection security */
+"Proxy extensions" = "代理伺服器擴充功能";
+"Proxy extension for %@ — %@." = "%@ 的代理伺服器擴充功能為 %@。";
+"No proxy extension detected for %@." = "未偵測到 %@ 的代理伺服器擴充功能。";
+"System and managed proxy settings aren’t shown." = "不會顯示系統和機構管理的代理伺服器設定。";
+"Secure DNS is unavailable right now." = "目前無法使用安全 DNS。";
+"Pi can’t edit this DNS mode." = "Pi 無法編輯此 DNS 模式。";
+"Pi couldn’t apply the DNS change. Check the current setting and try again." = "Pi 未能套用 DNS 變更。請檢查目前設定後再試一次。";

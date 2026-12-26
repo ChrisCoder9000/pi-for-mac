@@ -43,6 +43,7 @@ struct DNSProviderMenu: NSViewRepresentable {
         init(_ selection: Binding<SecureDNSChoice>) { self.selection = selection }
 
         @objc func selectProvider(_ sender: NSPopUpButton) {
+            guard sender.isEnabled else { return }
             if let value = sender.selectedItem?.representedObject as? SecureDNSChoice {
                 selection.wrappedValue = value
             }

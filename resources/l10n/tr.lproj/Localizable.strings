@@ -3069,3 +3069,12 @@
 "Open All in New Tabs" = "Tümünü Yeni Sekmelerde Aç";
 "Open pinned tabs in Today" = "Sabitlenmiş sekmeleri günlük sekme olarak aç";
 "Clicking a pinned tab opens its saved page in a new Today tab. The pin stays unchanged." = "Sabitlenmiş bir sekmeye tıklayınca kayıtlı sayfası yeni bir günlük sekmede açılır. Sabitlenmiş sekme değişmez.";
+
+/* Connection security */
+"Proxy extensions" = "Proxy uzantıları";
+"Proxy extension for %@ — %@." = "%@ için proxy uzantısı — %@.";
+"No proxy extension detected for %@." = "%@ için proxy uzantısı algılanmadı.";
+"System and managed proxy settings aren’t shown." = "Sistemin ve kuruluşunuzun proxy ayarları gösterilmez.";
+"Secure DNS is unavailable right now." = "Güvenli DNS şu anda kullanılamıyor.";
+"Pi can’t edit this DNS mode." = "Pi bu DNS modunu düzenleyemiyor.";
+"Pi couldn’t apply the DNS change. Check the current setting and try again." = "Pi DNS değişikliğini uygulayamadı. Mevcut ayarı kontrol edip tekrar deneyin.";

@@ -1,0 +1,213 @@
+
+private typealias Engine = CraEngineRuntime
+
+@MainActor private func require(_ value: @autoclosure () -> Bool, _ why: String) {
+    if !value() { print("FAIL", why); exit(1) }
+}
+
+private struct NetworkCard: View {
+    @Binding var error: String?
+    var profile: FixtureStore
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SecureDNSRows(error: $error)
+            SettingsCardDivider()
+            SettingsPlainRow("Proxy extensions", detail: ProfileView(store: profile).proxyDetail, trailing: { EmptyView() })
+            if let error {
+                Text(error).font(.system(size: 11)).foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true).padding(10)
+            }
+        }
+        .background(Color(nsColor: SettingsPalette.card))
+        .frame(width: 556)
+        .padding(12)
+        .background(Color.settingsWindow)
+    }
+}
+
+@MainActor private final class Panel {
+    var error: String?
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 580, height: 240), styleMask: [.borderless],
+                          backing: .buffered, defer: false)
+    let profile: FixtureStore
+    let dark: Bool
+    lazy var host = NSHostingView(rootView: AnyView(view))
+
+    init(_ profile: FixtureStore, dark: Bool = false) {
+        self.profile = profile
+        self.dark = dark
+        window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        window.contentView = host
+        draw()
+    }
+
+    var view: some View {
+        NetworkCard(error: Binding(get: { [weak self] in self?.error }, set: { [weak self] in self?.error = $0 }),
+                    profile: profile)
+            .environment(\.colorScheme, dark ? .dark : .light)
+    }
+
+    func draw() {
+        host.rootView = AnyView(view)
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.06))
+        window.setContentSize(host.fittingSize)
+        host.layoutSubtreeIfNeeded()
+        require(!window.isVisible, "offscreen only")
+        require(host.fittingSize.width <= 581 && (70...400).contains(host.fittingSize.height), "card size")
+    }
+
+    private func all<V: NSView>(_ type: V.Type, in view: NSView) -> [V] {
+        if let item = view as? V { return [item] }
+        return view.subviews.flatMap { all(type, in: $0) }
+    }
+    var menu: NSPopUpButton? { all(NSPopUpButton.self, in: host).first }
+    var fields: [NSTextField] { all(NSTextField.self, in: host) }
+
+    func pick(_ target: SecureDNSChoice) {
+        guard let menu, let item = menu.itemArray.first(where: { ($0.representedObject as? SecureDNSChoice) == target })
+        else { print("FAIL missing provider"); exit(1) }
+        menu.select(item)
+        _ = menu.sendAction(menu.action!, to: menu.target)
+        draw()
+    }
+
+    func save(_ name: String) throws {
+        draw()
+        let box = host.bounds
+        guard let bitmap = host.bitmapImageRepForCachingDisplay(in: box) else { exit(2) }
+        host.cacheDisplay(in: box, to: bitmap)
+        guard let png = bitmap.representation(using: .png, properties: [:]), png.count > 1500 else { exit(3) }
+        let root = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
+        try png.write(to: root.appendingPathComponent(name + ".png"), options: .atomic)
+        print("PASS", name, Int(box.width), "×", Int(box.height), "pt")
+    }
+}
+
+@main struct Checks {
+    @MainActor static func main() throws {
+        _ = NSApplication.shared
+        let dns = SecureDNSSetting.shared
+        let off = SecureDNSPrefs(.off)!
+        let automatic = SecureDNSPrefs(.automatic)!
+        let custom = SecureDNSPrefs(.custom, custom: "https://resolver.example/private-profile/dns-query{?dns}")!
+        let invalid = SecureDNSPrefs(mode: "secure", templates: "http://insecure.example/")
+        let primary = FixtureStore(focusedSpace: .init(id: "1", profileID: "Studio"))
+        let second = FixtureStore(focusedSpace: .init(id: "2", profileID: "Home"))
+        let extensions = ExtensionStore.shared
+        let settings: [String: Any] = [
+            "base": ["last_update_time": "1", "preferences": ["proxy": ["mode": "direct"]]],
+            "active": ["last_update_time": "2", "regular_only_preferences": [
+                "proxy": ["mode": "pac_script", "pac_url": "https://pac.example/secret"]]],
+            "disabled": ["last_update_time": "3", "preferences": ["proxy": ["mode": "system"]]]
+        ]
+        extensions.proxyControllers["Profile 1"] = ExtensionProxyControl.controllers(settings: settings, enabled: ["base", "active"])
+        extensions.names["Profile 1"] = [.init(extensionID: "active", name: "Studio\nTunnel"), .init(extensionID: "base", name: "Direct")]
+        let proxy = ProfileView(store: primary).proxyDetail
+        require(proxy.contains("Studio Tunnel") && proxy.contains("managed proxy settings"), "owning extension and unavailable policies")
+        for value in ["secret", "pac.example", "Direct", "disabled"] {
+            require(!proxy.contains(value), "never display a losing extension or PAC data")
+        }
+        let secondProxy = ProfileView(store: second).proxyDetail
+        require(secondProxy.contains("No proxy extension detected for Home") && !secondProxy.contains("Studio"), "profile isolation")
+        extensions.proxyControllers["Profile 1"] = ExtensionProxyControl.controllers(settings: settings, enabled: ["base"])
+        require(ProfileView(store: primary).proxyDetail.contains("Direct"), "disable winning extension")
+        extensions.proxyControllers["Profile 1"] = ExtensionProxyControl.controllers(settings: settings, enabled: ["active"])
+        print("PASS proxy precedence, profile switch, disabled extension, PAC omission and explicit policy scope")
+
+        let panel = Panel(primary)
+        require(dns.prefs == nil && !dns.canEdit && panel.menu == nil, "unavailable menu")
+        require(!dns.apply(automatic) && Engine.writes.isEmpty, "no engine writes while unavailable")
+        try panel.save("unavailable")
+        Engine.prefs = .init(mode: "future", templates: "https://secret.example/")
+        dns.refresh()
+        panel.draw()
+        require(!dns.canEdit && panel.menu == nil && !dns.footnote.contains("secret"), "unrecognized mode")
+        require(!dns.apply(off) && Engine.writes.isEmpty, "unknown mode protected")
+        try panel.save("unsupported")
+        Engine.prefs = automatic
+        dns.refresh()
+        panel.draw()
+        require(panel.menu?.isEnabled == true, "provider menu restored")
+        for provider in SecureDNSProvider.all {
+            panel.pick(.provider(provider))
+            require(dns.prefs == SecureDNSPrefs(.provider(provider)), "provider applied")
+            require(panel.menu?.titleOfSelectedItem == provider.name, "menu follows engine")
+        }
+        panel.pick(.off)
+        require(Engine.prefs == off && dns.inEffect?.mode == "off", "off")
+        panel.pick(.automatic)
+        require(Engine.prefs == automatic && Engine.prefs?.templates == "", "default clears provider")
+        try panel.save("automatic")
+        let writes = Engine.writes.count
+        require(!dns.apply(invalid) && Engine.writes.count == writes, "insecure template rejected without write")
+        require(dns.apply(custom), "custom accepted")
+        panel.draw()
+        require(!dns.footnote.contains("private-profile"), "summary hides private path")
+        require(panel.fields.contains { $0.stringValue == custom.templates && $0.isEnabled }, "custom editor")
+        try panel.save("custom")
+        print("PASS all seven provider menu actions, off, default reset and custom validation")
+
+        Engine.response = .refuse
+        panel.pick(.off)
+        require(panel.error != nil && dns.prefs == custom, "provider write failure")
+        require(panel.menu?.titleOfSelectedItem == "Custom…", "rejected menu selection reverted")
+        try panel.save("refused")
+        Engine.response = .unchanged
+        panel.pick(.automatic)
+        require(panel.error != nil && dns.prefs == custom, "readback disagrees with reported success")
+        Engine.response = .apply
+        panel.pick(.automatic)
+        require(panel.error == nil && dns.prefs == automatic && panel.fields.isEmpty, "retry and reset")
+        print("PASS refused update and false success retained prior values, retry restored system DNS")
+
+        panel.pick(.custom)
+        require(!panel.fields.isEmpty, "draft visible")
+        Engine.managed = true
+        Engine.prefs = off
+        let before = Engine.writes.count
+        require(!dns.apply(custom) && Engine.writes.count == before, "policy race before submit")
+        panel.draw()
+        require(panel.menu?.isEnabled == false && panel.fields.isEmpty && dns.footnote.contains("organization"), "policy dismissed draft")
+        panel.pick(.automatic)
+        require(Engine.writes.count == before && Engine.prefs == off, "disabled menu cannot write")
+        Engine.prefs = custom
+        dns.refresh()
+        panel.draw()
+        require(panel.fields.contains { !$0.isEnabled }, "managed custom editor locked")
+        try panel.save("managed")
+        Engine.managed = false
+        dns.refresh()
+        panel.draw()
+        Engine.response = .locked
+        panel.pick(.automatic)
+        require(!dns.canEdit && dns.prefs == off && panel.menu?.isEnabled == false, "policy applied during write")
+        Engine.managed = false
+        Engine.response = .apply
+        dns.refresh()
+        panel.draw()
+        panel.pick(.automatic)
+        require(panel.menu?.isEnabled == true && dns.prefs == automatic, "policy removal restored editing")
+        print("PASS live policy arrival before submit and during writing, disabled action, managed custom field and unlocking")
+
+        let catalogs = URL(fileURLWithPath: "resources/l10n", isDirectory: true)
+        for language in ["fr", "ja", "ru", "tr", "zh-Hans", "zh-Hant"] {
+            let catalog = L10nCatalog.load(language: language, from: catalogs)
+            for key in ["Proxy extensions", "Proxy extension for %@ — %@.", "No proxy extension detected for %@.",
+                        "System and managed proxy settings aren’t shown.", "Secure DNS is unavailable right now.",
+                        "Pi can’t edit this DNS mode.", "Pi couldn’t apply the DNS change. Check the current setting and try again."] {
+                require(catalog.strings[key] != nil, "missing or invalid translation in " + language)
+            }
+            L10n.install(catalog)
+            let localized = ProfileView(store: primary).proxyDetail
+            require(localized.contains("Studio Tunnel") && localized != proxy, "localized owner")
+            Engine.prefs = off
+            Engine.managed = true
+            dns.refresh()
+            let local = Panel(primary, dark: true)
+            require(local.menu?.isEnabled == false, "localized policy lock")
+            try local.save("managed-" + language)
+        }
+        print("PASS six catalogs, 42 network strings, dark policy cards, no linked browser or system network client")
+    }
+}
