@@ -13,6 +13,19 @@ struct MCPLinesTests {
         }
     }
 
+    @Test func everyReadBoundaryPreservesLimitAndOversizeEnds() {
+        let exact = Data(repeating: 97, count: 512)
+        let large = Data((0...512).map { UInt8(65 + $0 % 26) })
+        let input = exact + Data([10]) + large + Data([10, 10])
+        let expected: [MCPLines.Piece] = [.line(exact), .oversize(head: Data(large.prefix(256)),
+                                                                 tail: Data(large.suffix(256))), .line(Data())]
+        for i in 0...input.count {
+            var lines = MCPLines(limit: 512)
+            let first = lines.feed(input.prefix(i))
+            #expect(first + lines.feed(input.dropFirst(i)) == expected)
+        }
+    }
+
     @Test func linesSplitAcrossReads() {
         var lines = MCPLines(limit: 100)
         #expect(text(lines.feed(Data("{\"a\":1}\n{\"b\"".utf8))) == ["{\"a\":1}"])
