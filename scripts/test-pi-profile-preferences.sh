@@ -23,7 +23,9 @@ begin = "        case NewDocumentApp.commandID:"
 assert app.count(begin) == 1
 arm = app[app.index(begin):app.index('        case "editTheme":', app.index(begin))]
 assert "store.createTab(" in arm
-lookup = download[download.index("    static var downloadsFolder:"):download.index("    static func destination(")]
+folder = download.index("    static func folder(profileID:")
+end = download.index("\n    }", folder) + len("\n    }")
+lookup = download[download.index("    static var downloadsFolder:"):end]
 assert "static func folder(profileID:" in lookup
 Path(sys.argv[1]).write_text("""
 import Foundation
