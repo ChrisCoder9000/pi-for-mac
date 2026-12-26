@@ -2621,6 +2621,16 @@ enum BrowserManagerLifecycleTests {
         let right = store.createTab(url: "https://example.test/right").id
         let hidden = store.createTab(url: "https://example.test/hidden", select: false).id
         manager.show([left, right], focused: left, focus: false)
+        // Save Page As and Copy URL as Quote use the same guard as Ask.
+        // Redrawing a split is harmless. Moving to the other pane and back
+        // invalidates a delayed reply even if the URL never changes.
+        let revision = manager.askOnPageFocusRevision
+        manager.show([left, right], focused: left, focus: false)
+        expect(manager.askOnPageFocusRevision == revision, "unchanged split focus preserves a pending page command")
+        manager.show([left, right], focused: right, focus: false)
+        expect(manager.askOnPageFocusRevision == revision + 1, "the second pane takes focus once")
+        manager.show([left, right], focused: left, focus: false)
+        expect(manager.askOnPageFocusRevision == revision + 2, "returning to the original pane invalidates the first reply")
         let leftPage = manager.runtime(for: left)!.browser, rightPage = manager.runtime(for: right)!.browser
         let hiddenPage = manager.ensureRuntime(for: hidden)!.browser
         func last() -> (message: String, tab: UUID?)? { observer.statuses.last }

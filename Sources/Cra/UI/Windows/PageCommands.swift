@@ -8,6 +8,7 @@ import CraEngine
 @MainActor
 protocol PageCommandHost: AnyObject {
     var commandBrowser: CraBrowser? { get }
+    var commandFocusRevision: UInt { get }
     /// The page's address and title; nil when the window shows no page.
     var commandPage: (url: String, title: String)? { get }
     var commandWindow: NSWindow? { get }
@@ -40,18 +41,60 @@ enum PageCommands {
         picker.show(relativeTo: anchor, of: content, preferredEdge: content.isFlipped ? .maxY : .minY)
     }
 
+    // A reply belongs to the document that initiated it, even if the same
+    // URL reloads or focus moves to another pane and back in the meantime.
+    @MainActor
+    private final class DocumentRequest {
+        private weak var host: PageCommandHost?
+        private weak var browser: CraBrowser?
+        let page: (url: String, title: String)
+        private let address: String
+        private let navigation: Int
+        private let focus: UInt
+        enum Step { case reading, choosing, exporting, done }
+        private var step = Step.reading
+
+        init?(_ host: PageCommandHost, browser: CraBrowser) {
+            guard !browser.isClosed, let page = host.commandPage else { return nil }
+            self.host = host
+            self.browser = browser
+            self.page = page
+            address = browser.currentURL
+            navigation = browser.navigationStarts
+            focus = host.commandFocusRevision
+        }
+
+        var current: Bool {
+            guard step != .done, let host, let browser, !browser.isClosed else { return false }
+            return browser === host.commandBrowser && host.commandFocusRevision == focus
+                && browser.navigationStarts == navigation && browser.currentURL == address
+                && host.commandPage?.url == page.url
+        }
+
+        func advance(_ expected: Step, to next: Step = .done) -> (PageCommandHost, CraBrowser)? {
+            guard step == expected, current, let host, let browser else { return nil }
+            step = next
+            return (host, browser)
+        }
+    }
+
+    // Keep rapid repeated shortcuts from opening a second sheet for one
+    // document. The outstanding callbacks own the request, never this map.
+    private static let saving = NSMapTable<CraBrowser, DocumentRequest>.weakToWeakObjects()
+
     /// Arc's Edit ▸ Copy URL as Quote (⌃⇧⌘C): the page's selection in quotes with a link that
     /// scrolls to it (CleanURL.quote; Arc's own link goes through arc.net).
     static func copyURLAsQuote(_ host: PageCommandHost) {
-        guard let b = host.commandBrowser, let url = host.commandPage?.url else { return }
-        b.sendDevToolsMethod("Runtime.evaluate", params: #"{"expression":"getSelection().toString()","returnByValue":true}"#) { [weak host] result, _ in
+        guard let b = host.commandBrowser, let request = DocumentRequest(host, browser: b) else { return }
+        b.sendDevToolsMethod("Runtime.evaluate", params: #"{"expression":"getSelection().toString()","returnByValue":true}"#) { result, _ in
             MainActor.assumeIsolated {
+                guard let (host, _) = request.advance(.reading) else { return }
                 let value = result.flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] }
                 let text = (value?["result"] as? [String: Any])?["value"] as? String ?? ""
-                guard let quote = CleanURL.quote(text, url: url) else { host?.showCommandToast(L10n.tr("Select Text to Copy as a Quote"), action: nil); return }
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(quote, forType: .string)
-                host?.showCommandToast(L10n.tr("Copied URL as Quote"), action: nil)
+                guard let quote = CleanURL.quote(text, url: request.page.url) else { host.showCommandToast(L10n.tr("Select Text to Copy as a Quote"), action: nil); return }
+                AppDelegate.pasteboard.clearContents()
+                AppDelegate.pasteboard.setString(quote, forType: .string)
+                host.showCommandToast(L10n.tr("Copied URL as Quote"), action: nil)
             }
         }
     }
@@ -59,40 +102,45 @@ enum PageCommands {
     /// Arc's File ▸ Save Page As (⇧⌘S): Chrome's two formats, a single-file web archive or the
     /// page's HTML. A PDF is saved as itself, downloaded from its address, as Arc does (GitHub #1699).
     static func savePageAs(_ host: PageCommandHost) {
-        guard let b = host.commandBrowser, host.commandPage != nil else { return }
-        b.sendDevToolsMethod(SavePageAs.probe.method, params: SavePageAs.probe.params) { [weak host, weak b] result, _ in
+        guard let b = host.commandBrowser, saving.object(forKey: b)?.current != true,
+              let request = DocumentRequest(host, browser: b) else { return }
+        saving.setObject(request, forKey: b)
+        b.sendDevToolsMethod(SavePageAs.probe.method, params: SavePageAs.probe.params) { result, _ in
             MainActor.assumeIsolated {
-                guard let host, let b else { return }
+                guard let (host, b) = request.advance(.reading, to: .choosing) else { return }
                 let type = SavePageAs.contentType(fromProbeReply: result)
                 switch SavePageAs.action(contentType: type) {
                 case .downloadDocument:
                     CraLog.note("save page as: \(type ?? "?") downloads itself")
                     b.sendDevToolsMethod(SavePageAs.download.method, params: SavePageAs.download.params) { _, error in
-                        guard let error else { return }
-                        NSLog("Cra: save PDF failed: %@", error)
-                        MainActor.assumeIsolated { host.showCommandToast(L10n.tr("Couldn’t Save the Page"), action: nil) }
+                        MainActor.assumeIsolated {
+                            guard let (host, _) = request.advance(.choosing), let error else { return }
+                            NSLog("Cra: save PDF failed: %@", error)
+                            host.showCommandToast(L10n.tr("Couldn’t Save the Page"), action: nil)
+                        }
                     }
                 case .chooseFormat:
-                    chooseFormatAndSave(host, b)
+                    guard let window = host.commandWindow else { return }
+                    chooseFormatAndSave(request, over: window)
                 }
             }
         }
     }
 
-    private static func chooseFormatAndSave(_ host: PageCommandHost, _ b: CraBrowser) {
-        guard let window = host.commandWindow, let page = host.commandPage else { return }
-        SavePageFormat.choose(title: page.title, over: window) { [weak host] selected, dest in
-            let request = selected.request
-            b.sendDevToolsMethod(request.method, params: request.params) { result, error in
+    private static func chooseFormatAndSave(_ request: DocumentRequest, over window: NSWindow) {
+        SavePageFormat.choose(title: request.page.title, over: window) { selected, dest in
+            guard let (_, b) = request.advance(.choosing, to: dest == nil ? .done : .exporting), let dest else { return }
+            b.sendDevToolsMethod(selected.request.method, params: selected.request.params) { result, error in
                 MainActor.assumeIsolated {
+                    guard let (host, _) = request.advance(.exporting) else { return }
                     let o = result.flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] }
                     let text = selected == .singleFile ? o?["data"] as? String : (o?["result"] as? [String: Any])?["value"] as? String
-                    guard let text, (try? Data(text.utf8).write(to: dest, options: .atomic)) != nil else {
+                    guard error == nil, let text, !text.isEmpty, (try? Data(text.utf8).write(to: dest, options: .atomic)) != nil else {
                         NSLog("Cra: save page failed: %@", error ?? "no data")
-                        host?.showCommandToast(L10n.tr("Couldn’t Save the Page"), action: nil)
+                        host.showCommandToast(L10n.tr("Couldn’t Save the Page"), action: nil)
                         return
                     }
-                    host?.showCommandToast(L10n.tr("Page Saved"), action: nil)
+                    host.showCommandToast(L10n.tr("Page Saved"), action: nil)
                 }
             }
         }
@@ -515,7 +563,7 @@ private final class SavePageFormat: NSObject {
     private weak var panel: NSSavePanel?
     var selected: PageExportFormat { popup.indexOfSelectedItem == 0 ? .singleFile : .htmlOnly }
 
-    static func choose(title: String, over window: NSWindow, completion: @escaping (PageExportFormat, URL) -> Void) {
+    static func choose(title: String, over window: NSWindow, completion: @escaping (PageExportFormat, URL?) -> Void) {
         // A scenario supplies the sheet's answer inside its own data folder.
         let env = ProcessInfo.processInfo.environment
         if env["CRA_TEST_SAVE_PAGE_HTML"] == "1", env["CRA_DATA_DIR"]?.isEmpty == false {
@@ -529,8 +577,7 @@ private final class SavePageFormat: NSObject {
         panel.nameFieldStringValue = (base.isEmpty ? L10n.tr("Page") : base) + ".mhtml"
         panel.canCreateDirectories = true
         panel.beginSheetModal(for: window) { response in
-            guard response == .OK, let dest = panel.url else { return }
-            completion(format.selected, dest)
+            completion(format.selected, response == .OK ? panel.url : nil)
         }
     }
 
@@ -555,6 +602,7 @@ private final class SavePageFormat: NSObject {
 
 extension MainWindowController: PageCommandHost {
     var commandBrowser: CraBrowser? { currentBrowser }
+    var commandFocusRevision: UInt { browsers.askOnPageFocusRevision }
     var commandPage: (url: String, title: String)? {
         guard let item = selectedTabID.flatMap({ store.item($0) }), let tab = item.tab else { return nil }
         return (tab.url, item.displayTitle)
@@ -567,6 +615,7 @@ extension MainWindowController: PageCommandHost {
 
 extension LittleWindowController: PageCommandHost {
     var commandBrowser: CraBrowser? { browser }
+    var commandFocusRevision: UInt { 0 }
     var commandPage: (url: String, title: String)? {
         hasPage ? (currentURL, browser?.currentTitle ?? state.title) : nil
     }
