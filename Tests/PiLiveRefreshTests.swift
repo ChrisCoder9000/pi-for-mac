@@ -7,6 +7,7 @@ import Foundation
     struct Entry { var presentation: LiveFolderPluginPresentation }
     var entries: [String:Entry] = [:]
     var loaded = false
+    func cancelInvalidSessions() {}
 }
 @MainActor final class FixtureFolders {
     struct Folder { let id: UUID; var liveFolder: LiveFolderData? }
@@ -18,6 +19,10 @@ import Foundation
     }
 }
 @MainActor final class RefreshProbe {
+    var signInChecks: [UUID: DispatchWorkItem] = [:]
+    var pendingRefresh: Set<UUID> = []
+    var inFlightRefreshes: [UUID: Task<Void, Never>] = [:]
+    var checksCaches: [String: Int] = [:]
     var observers: [NSObjectProtocol] = []
     var timer: ScheduledWork?
     var expiry: (at: Date, work: ScheduledWork)?

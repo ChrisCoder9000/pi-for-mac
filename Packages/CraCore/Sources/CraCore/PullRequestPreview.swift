@@ -47,6 +47,10 @@ public struct PullRequestChecksCache {
         entries[key] = .fetching
         return true
     }
+    /// Only completed calls count as answers. A cancelled hover can retry the same revision.
+    public mutating func cancel(_ key: Key) {
+        if case .fetching = entries[key] { entries[key] = nil }
+    }
     public mutating func finish(_ key: Key, checks: PullRequestChecks?) { entries[key] = .finished(checks) }
     public func reservesSlot(for key: Key) -> Bool {
         if case .finished(let checks) = entries[key] {

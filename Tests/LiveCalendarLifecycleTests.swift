@@ -73,7 +73,9 @@ struct LiveCalendarLifecycleTests {
         // 3. Join must notice a change even before another poll.
         favorites.append((other, nil))
         client.watch(favorite: other, profilePath: nil)
-        check(client.nextCall(now: now) == earlier, "adding the favorite back restores its call")
+        check(client.nextCall(now: now) == meeting, "adding a favorite back cannot restore stale meeting details")
+        client.setDemo([earlier], favorite: other, profilePath: nil)
+        check(client.nextCall(now: now) == earlier, "new data for the restored favorite is eligible")
         favorites = [(sameAccount, nil), (other, "Work")]
         check(client.nextCall(now: now) == meeting, "moving profiles drops the old profile's call immediately")
         client.setDemo([earlier], favorite: other, profilePath: "Work")
@@ -85,9 +87,11 @@ struct LiveCalendarLifecycleTests {
         client.watch(favorite: favorite, profilePath: "Work")
         enabled = false
         client.pollWatchedIfDue(now: later, secondsSinceInput: 1)
-        check(client.runningCount == 1 && client.nextCall(now: now) == nil, "disabled calendars neither poll nor offer Join")
+        check(client.runningCount == 0 && client.nextCall(now: now) == nil, "disabled calendars close pages and do not offer Join")
+        check(client.state(for: favorite, profilePath: "Work") == nil, "disabling clears previously watched data")
         enabled = true
         for (url, profile) in favorites { client.watch(favorite: url, profilePath: profile) }
+        client.setDemo([earlier], favorite: favorite, profilePath: "Work")
         client.pollWatchedIfDue(now: later, secondsSinceInput: 1)
         check(client.runningCount == 2 && client.nextCall(now: now) == earlier, "re-enabling resumes both profiles without stale watches")
 
@@ -106,6 +110,31 @@ struct LiveCalendarLifecycleTests {
         client.pollWatchedIfDue(now: now, secondsSinceInput: CalendarPreview.idleThreshold)
         check(client.runningCount == 4, "a calendar never read is read once a window shows, even while idle")
 
+        let before = reclaims
+        client.cancelPreview(favorite: favorite, profilePath: "New")
+        check(client.runningCount == 4 && reclaims == before, "hover dismissal preserves the independently watched calendar")
+        favorites.removeAll { $0.1 == "New" }
+        client.reconcileWatches(enabled: true)
+        check(client.runningCount == 2 && reclaims == before + 2, "changing profiles closes only the old profile's pages")
+        enabled = false
+        client.reconcileWatches(enabled: false)
+        check(client.runningCount == 0 && reclaims == before + 4, "disabling immediately closes all remaining watches")
+        client.refresh(favorite: favorite, profilePath: "Hover")
+        client.cancelPreview(favorite: favorite, profilePath: "Hover")
+        check(client.runningCount == 0 && reclaims == before + 5, "a hover-only calendar closes on dismissal")
+
+        let mail = "https://outlook.live.com/mail/1/"
+        let calendar = "https://outlook.live.com/calendar/1/"
+        let outlook = OutlookClient.shared
+        outlook.refresh(favorite: mail, profilePath: "Work")
+        outlook.refresh(favorite: calendar, profilePath: "Work")
+        outlook.refresh(favorite: mail, profilePath: "Home")
+        outlook.cancelPreview(favorite: calendar, profilePath: "Work")
+        check(reclaims == before + 6, "Outlook mail and calendar share one page per account")
+        outlook.forget(profilePath: "Work")
+        check(reclaims == before + 6, "revocation in Work leaves Home open")
+        outlook.forget(profilePath: "Home")
+        check(reclaims == before + 7, "revocation closes Home independently")
         HiddenPage.onClose = nil
         if failed > 0 { exit(1) }
         print("LiveCalendarLifecycleTests: all passed")

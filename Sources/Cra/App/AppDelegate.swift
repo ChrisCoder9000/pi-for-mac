@@ -172,6 +172,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             }
             return keys
         }
+        store.onChange.append { [weak store] in
+            guard let store else { return }
+            FavoritePreviewCard.shared.reconcileAuthorization()
+            LiveCalendarClient.shared.reconcileWatches(enabled: store.settings.liveCalendar)
+        }
         HiddenPage.onClose = { [weak self] in
             self?.mainWindows
                 .first { $0.browsers.runtimes.values.contains { $0.browser.isCreated && !$0.browser.isClosed } }?

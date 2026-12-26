@@ -86,11 +86,30 @@ final class LiveCalendarClient {
         }
     }
 
+    /// A pinned or Notion Calendar hover may own a page on its own. Preserve
+    /// any independent countdown watch or explicit refresh that uses this key.
+    func cancelPreview(favorite: String, profilePath: String?) {
+        guard let embed = CalendarPreview.embedURL(for: favorite) else { return }
+        let k = Self.key(embed, profilePath)
+        guard watched[k] == nil, waiting[k] == nil else { return }
+        running.removeValue(forKey: k)?.close()
+        lastAttempt[k] = nil
+    }
+
+    /// Reconcile while a request is live, even when a poll isn't due yet.
+    func reconcileWatches(enabled: Bool) {
+        guard !watched.isEmpty, !enabled || !running.isEmpty else { return }
+        pruneWatches()
+    }
+
     private func pruneWatches() {
         let current = favoriteKeys()
         for k in watched.keys where !current.contains(k) {
             watched[k] = nil
             lastAttempt[k] = nil
+            states[k] = nil
+            waiting[k] = nil
+            running.removeValue(forKey: k)?.close()
         }
         guard watched.isEmpty else { return }
         updateTimer()
@@ -241,8 +260,11 @@ final class HiddenPage: NSObject, @preconcurrency CraBrowserDelegate {
                 b.devToolsEventHandler = { [weak self] method, params in
                     MainActor.assumeIsolated { self?.networkEvent(method, params) }
                 }
-                b.sendDevToolsMethod("Network.enable", params: "{}") { [weak b] _, _ in
-                    DispatchQueue.main.async { b?.loadURL(url) }
+                b.sendDevToolsMethod("Network.enable", params: "{}") { [weak self, weak b] _, _ in
+                    DispatchQueue.main.async {
+                        guard let self, let b, self.browser === b else { return }
+                        b.loadURL(url)
+                    }
                 }
             }
         }

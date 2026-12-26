@@ -76,6 +76,7 @@ final class LiveFolderManager {
         let saved = permissions.saveNow(next)
         guard saved || !allowed else { return false }
         access = next
+        LiveFolderPluginStore.shared.cancelInvalidSessions()
         if let old {
             for (key, task) in inFlightRefreshes where key.grant == old.token { task.cancel() }
             checksCaches.removeValue(forKey: old.token.uuidString)
@@ -146,7 +147,7 @@ extension LiveFolderManager {
 
     /// Best effort, entirely separate from refresh: no folder state or error is written.
     func fetchChecks(for item: LiveFolderPluginItem, tab: UUID) {
-        guard let store, let folder = store.liveFolder(containing: tab), let configuration = folder.liveFolder?.plugin,
+        guard let store, store.settings.pullRequestPreviews, let folder = store.liveFolder(containing: tab), let configuration = folder.liveFolder?.plugin,
               let context = store.liveRequestContext(folder.id),
               LiveFolderPluginStore.shared.isEnabled(configuration.id),
               let entry = LiveFolderPluginStore.shared.entries[configuration.id] else { return }
@@ -169,11 +170,18 @@ extension LiveFolderManager {
                 let input = Input(url: item.url, revision: item.revision, settings: configuration.settings, state: configuration.state)
                 let data = try await LiveFolderPluginStore.shared.invoke(entry.package, method: "checks", input: JSONEncoder().encode(input),
                     origins: LiveFolderPluginStore.shared.origins(configuration, entry.package), profile: profile,
-                    isCurrent: { self.accessToken(folder.id) == token && store.liveRequestContext(folder.id) == context })
+                    isCurrent: { store.settings.pullRequestPreviews && self.accessToken(folder.id) == token &&
+                        store.liveRequestContext(folder.id) == context && store.liveFolder(containing: tab)?.id == folder.id })
                 checks = try JSONDecoder().decode(Output.self, from: data).checks
+            } catch is CancellationError {
+                checksCaches[scope]?.cancel(key)
+                return
             } catch { checks = nil }
-            guard accessToken(folder.id) == token else { return }
-            if store.liveRequestContext(folder.id) != context { checks = nil }
+            guard accessToken(folder.id) == token, store.liveRequestContext(folder.id) == context,
+                  store.settings.pullRequestPreviews, store.liveFolder(containing: tab)?.id == folder.id else {
+                checksCaches[scope]?.cancel(key)
+                return
+            }
             checksCaches[scope]?.finish(key, checks: checks)
             CraLog.note("pull request checks: \(checks == nil ? "empty" : "loaded")")
             NotificationCenter.default.post(name: Self.checksChanged, object: nil)
@@ -201,7 +209,11 @@ extension LiveFolderManager {
             self?.repositories[id] = nil
             self?.refresh(id, force: true)
         }
-        store.onChange.append { [weak self] in self?.updateTimer() }
+        store.onChange.append { [weak self, weak store] in
+            guard let self, let store, self.store === store else { return }
+            LiveFolderPluginStore.shared.cancelInvalidSessions()
+            self.updateTimer()
+        }
         observers.forEach(NotificationCenter.default.removeObserver)
         let nc = NotificationCenter.default
         observers = [
@@ -230,6 +242,13 @@ extension LiveFolderManager {
     }
 
     func stop() {
+        store = nil
+        LiveFolderPluginStore.shared.cancelInvalidSessions()
+        for work in signInChecks.values { work.cancel() }
+        signInChecks.removeAll()
+        pendingRefresh.removeAll()
+        for task in inFlightRefreshes.values { task.cancel() }
+        checksCaches.removeAll()
         observers.forEach(NotificationCenter.default.removeObserver)
         observers.removeAll()
         timer?.cancel()
@@ -461,6 +480,9 @@ extension LiveFolderManager {
                    !title.isEmpty, entry.presentation.namedByDefault(store.item(id)?.title) {
                     store.rename(id, to: title)
                 }
+            } catch is CancellationError {
+                // A cancelled request never represents a provider failure.
+                return
             } catch {
                 guard acceptsResponse(id, context: context, token: token) else { return }
                 consecutiveRetries[id, default: 0] += 1

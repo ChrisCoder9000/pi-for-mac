@@ -45,6 +45,18 @@ struct PullRequestPreviewTests {
         }
     }
 
+    @Test func cancelledCheckCanRetryWithoutEvictingAnAnswer() {
+        var cache = PullRequestChecksCache()
+        let key = PullRequestChecksCache.Key(.init(id: "pr", url: "https://github.com/a/b/pull/3", title: "PR"))
+        #expect({ cache.begin(key) }())
+        cache.cancel(key)
+        #expect({ cache.begin(key) }())
+        cache.finish(key, checks: .init(passed: 1))
+        cache.cancel(key)
+        #expect({ !cache.begin(key) }())
+        #expect(cache.checks(for: key)?.passed == 1)
+    }
+
     @Test func cacheFetchesOncePerKey() {
         var cache = PullRequestChecksCache()
         var item = LiveFolderPluginItem(id: "pr", url: "https://github.com/a/b/pull/3", title: "PR", updatedAt: now, revision: "one")

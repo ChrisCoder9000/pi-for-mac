@@ -47,6 +47,8 @@ final class FavoritePreviewCard {
     // A mail response belongs only to its own hover, even when a tile is reused
     // for the same account. Do not retain mailbox content across dismissals.
     private var mailRequest: UUID?
+    private var mailUnavailable = false
+    private var cancelProvider: (() -> Void)?
     private var inbox: GmailPreview.Inbox?
     private var observers: [NSObjectProtocol] = []
 
@@ -65,27 +67,43 @@ final class FavoritePreviewCard {
         closeWork?.cancel()
         if self.tile === tile, panel != nil, self.target?.favorite == target.favorite,
            self.target?.profilePath == target.profilePath { return }
-        if self.tile != nil || panel != nil { dismiss(animated: false) }
+        if self.target != nil || panel != nil { dismiss(animated: false) }
         self.tile = tile
         self.target = target
         wantsShow = false
         showWork?.cancel()
-        switch SidebarTabPreview.card(for: target.favorite) {
-        case .gmail: GmailPreview.feedURL(for: target.favorite).map { fetchMail($0, profilePath: target.profilePath, for: tile) }
-        case .calendar, .notionCalendar:
-            LiveCalendarClient.shared.refresh(favorite: Self.googleCalendar(target), profilePath: target.profilePath, ifOlderThan: 60)
-        case .outlookMail, .outlookCalendar: OutlookClient.shared.refresh(favorite: target.favorite, profilePath: target.profilePath, ifOlderThan: 60)
-        case .pullRequest:
-            if let item = target.pullRequest() { target.fetchChecks(item) }
-        case .recentPages, nil: break
-        }
         let work = DispatchWorkItem { [weak self, weak tile] in
             guard let self, let tile, self.tile === tile, tile.window != nil else { return }
+            guard let target = self.target, target.authorized() else { self.dismiss(animated: false); return }
             self.wantsShow = true
+            self.beginPreview(for: target, tile: tile)
             self.showIfReady()
         }
         showWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + FavoritePreviewMotion.showDelay, execute: work)
+    }
+
+    // Only read an account when the pointer has actually dwelled on its tile.
+    private func beginPreview(for target: Target, tile: NSView) {
+        switch SidebarTabPreview.card(for: target.favorite) {
+        case .gmail: GmailPreview.feedURL(for: target.favorite).map { fetchMail($0, profilePath: target.profilePath, for: tile) }
+        case .calendar, .notionCalendar:
+            cancelProvider = {
+                LiveCalendarClient.shared.cancelPreview(favorite: Self.googleCalendar(target), profilePath: target.profilePath)
+            }
+            LiveCalendarClient.shared.refresh(favorite: Self.googleCalendar(target), profilePath: target.profilePath, ifOlderThan: 60)
+        case .outlookMail, .outlookCalendar:
+            cancelProvider = { OutlookClient.shared.cancelPreview(favorite: target.favorite, profilePath: target.profilePath) }
+            OutlookClient.shared.refresh(favorite: target.favorite, profilePath: target.profilePath, ifOlderThan: 60)
+        case .pullRequest:
+            if let item = target.pullRequest() { target.fetchChecks(item) }
+        case .recentPages, nil: break
+        }
+    }
+
+    /// A settings change, new account or removed tab invalidates even a visible card.
+    func reconcileAuthorization() {
+        if let target, tile?.window == nil || !target.authorized() { dismiss(animated: false) }
     }
 
     func leave(_ tile: NSView) {
@@ -123,7 +141,11 @@ final class FavoritePreviewCard {
         tile = nil
         target = nil
         mailRequest = nil
+        mailUnavailable = false
         inbox = nil
+        let cancel = cancelProvider
+        cancelProvider = nil
+        cancel?()
         guard let p = panel else { return }
         panel = nil
         p.close(animated: animated)
@@ -146,7 +168,9 @@ final class FavoritePreviewCard {
         let request = UUID()
         mailRequest = request
         inbox = nil
-        CraEngineRuntime.fetchURL(feed, headers: nil, profilePath: profilePath) { [weak tile] status, _, _, body in
+        // The restricted bridge does not automatically follow a redirect to
+        // a login page after the card is dismissed or permission is withdrawn.
+        CraEngineRuntime.fetchPluginURL(feed, headers: nil, profilePath: profilePath) { [weak tile] status, _, _, body in
             MainActor.assumeIsolated {
                 guard let tile, self.tile === tile, self.mailRequest == request else { return }
                 guard self.target?.authorized() == true else { self.dismiss(animated: false); return }
@@ -154,6 +178,8 @@ final class FavoritePreviewCard {
                 // Arc shows its empty card when signed out. A failed request must
                 // never reuse messages from an earlier sign-in.
                 let parsed = status == 200 ? GmailPreview.parse(body) : nil
+                let signedOut = status == 401 || (300..<400).contains(status)
+                self.mailUnavailable = parsed == nil && !signedOut
                 self.inbox = parsed ?? GmailPreview.Inbox(unread: 0, mails: [])
                 if self.panel != nil { self.refreshPanel() } else { self.showIfReady() }
             }
@@ -196,6 +222,12 @@ final class FavoritePreviewCard {
         }
     }
 
+    private func unavailable(_ service: String, _ target: Target) -> AnyView {
+        AnyView(PreviewMessageCard(text: L10n.tr("\(service) preview is unavailable."), label: L10n.tr("Open Tab")) { [weak self] in
+            self?.open(target.favorite)
+        })
+    }
+
     private func content() -> AnyView? {
         guard let target, target.authorized() else { return nil }
         if let site = RecentPagesPreview.site(for: target.favorite) {
@@ -204,6 +236,7 @@ final class FavoritePreviewCard {
                                                   new: { [weak self] in self?.open(site.newURL) }))
         }
         if GmailPreview.feedURL(for: target.favorite) != nil {
+            if mailUnavailable { return unavailable("Gmail", target) }
             guard let inbox else { return nil }
             return AnyView(GmailPreviewView(inbox: inbox, now: Date(), open: { [weak self] in self?.open($0) },
                                             compose: { [weak self] in GmailPreview.composeURL(for: target.favorite).map { self?.open($0) } }))
@@ -212,7 +245,11 @@ final class FavoritePreviewCard {
         case .calendar, .notionCalendar, .outlookCalendar:
             // Arc's card shows its timeline whether or not the fetch worked; Cra waits for a first answer.
             guard let state = calendarState(target) else { return nil }
-            let service = SidebarTabPreview.card(for: target.favorite) == .outlookCalendar ? "Outlook" : "Google Calendar"
+            let card = SidebarTabPreview.card(for: target.favorite)
+            if state.failed {
+                return unavailable(card == .outlookCalendar ? "Outlook Calendar" : card == .notionCalendar ? "Notion Calendar" : "Google Calendar", target)
+            }
+            let service = card == .outlookCalendar ? "Outlook" : "Google Calendar"
             return AnyView(CalendarPreviewView(state: state, now: Date(), service: service, actions: calendarActions(target)))
         case .pullRequest:
             guard let item = target.pullRequest() else { return nil }
@@ -221,10 +258,11 @@ final class FavoritePreviewCard {
                                                   open: { [weak self] in self?.open(item.url) }))
         case .outlookMail:
             guard let state = OutlookClient.shared.state(for: target.favorite, profilePath: target.profilePath) else { return nil }
+            if state.failed { return unavailable("Outlook Mail", target) }
             if state.signedOut || state.inbox == nil {
                 // Arc's MailPreviewLoginView line; Cra's button opens the favorite to sign in there.
                 guard state.signedOut else { return nil }
-                return AnyView(SignInCard(text: L10n.tr("Sign in to your Email to see messages at a glance.")) { [weak self] in self?.open(target.favorite) })
+                return AnyView(PreviewMessageCard(text: L10n.tr("Sign in to your Email to see messages at a glance.")) { [weak self] in self?.open(target.favorite) })
             }
             return AnyView(GmailPreviewView(inbox: state.inbox!, now: Date(), open: { [weak self] in self?.open($0) },
                                             compose: { [weak self] in OutlookPreview.composeURL(for: target.favorite).map { self?.open($0) } }))
@@ -406,9 +444,10 @@ extension FavoritePreviewCard.Target {
         var t = Self(favorite: url, profilePath: store.profilePath(item: id), open: open, openNewTab: openNewTab,
                      turnOff: { SidebarTabPreview.card(for: url)?.turnOff(&store.settings) })
         let owner = store.profileID(item: id)
+        let page = store.item(id)?.tab?.url
         let path = t.profilePath
         t.authorized = { [weak store] in
-            guard let store, store.item(id) != nil, store.profileID(item: id) == owner,
+            guard let store, let page, store.item(id)?.tab?.url == page, store.profileID(item: id) == owner,
                   store.profilePath(item: id) == path,
                   let kind = SidebarTabPreview.kind(for: url, settings: store.settings) else { return false }
             return kind.allowed(in: store.prefs, profile: owner, isPrivate: store.isIncognito(item: id),
@@ -645,16 +684,17 @@ private enum CardStyle {
     }
 }
 
-/// A card for a preview whose site isn't signed in: a line and Sign In, which opens the tab.
-private struct SignInCard: View {
+/// A signed-out or unavailable provider can still open its original tab.
+private struct PreviewMessageCard: View {
     let text: String
-    let signIn: () -> Void
+    var label = L10n.tr("Sign In")
+    let action: () -> Void
 
     var body: some View {
         CardStyle.card(
             VStack(spacing: 8) {
                 Text(text).font(.system(size: 13)).multilineTextAlignment(.center).foregroundStyle(CardStyle.muted)
-                Button(L10n.tr("Sign In"), action: signIn).buttonStyle(.borderedProminent).controlSize(.small)
+                Button(label, action: action).buttonStyle(.borderedProminent).controlSize(.small)
             }
             .padding(.vertical, 14).padding(.horizontal, 16)
             .frame(width: FavoritePreviewMetrics.width))

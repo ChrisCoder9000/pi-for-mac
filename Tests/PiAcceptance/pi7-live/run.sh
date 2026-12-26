@@ -25,6 +25,10 @@ src=Sources/Cra/UI/Onboarding/ArcSidebarRestore.swift
   echo 'import Observation'
   sed -n '/^private struct SidebarSnapshot:/,/^}/p; /^struct PiSpaceFile: Codable {/,/^}/p' "$src"
   cat <<'STUB'
+@MainActor final class LiveFolderPluginStore {
+    static let shared = LiveFolderPluginStore()
+    func cancelInvalidSessions() {}
+}
 @MainActor @Observable final class AccessTest {
     var store: SidebarStore?
     var pendingRefresh: Set<UUID> = []

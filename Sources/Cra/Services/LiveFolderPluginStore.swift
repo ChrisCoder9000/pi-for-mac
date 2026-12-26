@@ -24,6 +24,16 @@ final class LiveFolderPluginStore {
     @ObservationIgnored private var reloadTask: Task<Void, Never>?
 
     @ObservationIgnored private var reloadAgain = false
+
+    // A single invocation can issue many session requests, including redirects.
+    // Revoke the whole invocation even if the user immediately grants access again.
+    @ObservationIgnored private var sessions: [UUID: PluginSession] = [:]
+
+    func cancelInvalidSessions(removing id: String? = nil) {
+        for session in sessions.values where session.pluginID == id || !session.isCurrent() {
+            session.cancel()
+        }
+    }
 }
 
 extension LiveFolderPluginStore {
@@ -51,6 +61,7 @@ extension LiveFolderPluginStore {
 
     func setEnabled(_ enabled: Bool, id: String) async {
         if enabled { disabled.remove(id) } else { disabled.insert(id) }
+        if !enabled { cancelInvalidSessions(removing: id) }
         disabledFile.saveNow(disabled.sorted())
         await reload()
         await LiveFolderManager.shared.migrateFolders()
@@ -84,6 +95,8 @@ extension LiveFolderPluginStore {
             throw LiveFolderPluginError.invalidManifest("Only installed user plugins can be removed")
         }
         try FileManager.default.trashItem(at: package.directory, resultingItemURL: nil)
+        entries[package.manifest.id] = nil
+        cancelInvalidSessions(removing: package.manifest.id)
         await reload()
     }
 
@@ -167,6 +180,7 @@ extension LiveFolderPluginStore {
             } catch { errors.append("\(package.manifest.id): \(error.localizedDescription)") }
         }
         entries = loadedEntries
+        cancelInvalidSessions()
         KeyBindingRegistry.shared.setPluginActions(loadedEntries.values.sorted { $0.package.manifest.name < $1.package.manifest.name }.map { entry in
             let manifest = entry.package.manifest
             return KeyAction(id: Self.commandID(entry), name: manifest.command?.title ?? L10n.tr("Add \(manifest.name) Live Folder"),
@@ -182,19 +196,36 @@ extension LiveFolderPluginStore {
         let executable = Self.executable
         let id = package.manifest.id
         let posts = isBundled(package) ? package.manifest.sessionPosts ?? [] : []
-        // The helper's pipe and each session request block their thread until the answer comes (up
-        // to the 30 s deadline): a queue of their own, not Swift's cooperative pool, which has a
-        // thread per core and stalls every other task in Cra while they are all waiting.
-        return try await withCheckedThrowingContinuation { continuation in
-            Self.queue.async {
-                continuation.resume(with: Result {
-                    try LiveFolderPluginProcess.invoke(executable: executable, script: package.script, method: method,
-                        input: input, origins: origins, posts: posts) { request in
-                            try Self.fetch(request, origins: origins, profile: profile, pluginID: id, isCurrent: isCurrent)
-                        }
-                })
-            }
+        let session = PluginSession(pluginID: id) { [weak self] in
+            guard let self, self.isEnabled(id), let current = self.entries[id]?.package,
+                  current.directory == package.directory, current.manifest == package.manifest, current.script == package.script else { return false }
+            return isCurrent()
         }
+        let key = UUID()
+        if !origins.isEmpty {
+            guard session.isCurrent() else { throw CancellationError() }
+            sessions[key] = session
+        }
+        defer { sessions[key] = nil }
+
+        // The helper blocks on a pipe and session replies. Never occupy a cooperative
+        // executor thread while waiting. Cancellation also wakes a blocked worker.
+        let result: Data = try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                Self.queue.async {
+                    continuation.resume(with: Result {
+                        try session.checkCancellation()
+                        return try LiveFolderPluginProcess.invoke(executable: executable, script: package.script, method: method,
+                            input: input, origins: origins, posts: posts) { request in
+                                try Self.fetch(request, origins: origins, profile: profile, session: session)
+                            }
+                    })
+                }
+            }
+        } onCancel: { session.cancel() }
+        try session.checkCancellation()
+        if !origins.isEmpty, !session.isCurrent() { throw CancellationError() }
+        return result
     }
 
     nonisolated private static let queue = DispatchQueue(label: "cra.live-folder-plugins", qos: .utility, attributes: .concurrent)
@@ -212,23 +243,26 @@ extension LiveFolderPluginStore {
     }
 
     nonisolated private static func fetch(_ request: LiveFolderPluginRequest,
-                                          origins: [LiveFolderSessionOrigin], profile: String?, pluginID: String,
-                                          isCurrent: @escaping @MainActor @Sendable () -> Bool) throws -> LiveFolderPluginResponse {
+                                          origins: [LiveFolderSessionOrigin], profile: String?,
+                                          session: PluginSession) throws -> LiveFolderPluginResponse {
         var address = request.url
         for _ in 0..<10 {
             guard let url = URL(string: address), origins.contains(where: { $0.permits(url) }) else {
                 return LiveFolderPluginResponse(status: 401, url: request.url, body: "")
             }
-            let pending = PluginSessionResponse()
+            let pending = try session.begin()
             let target = address
             DispatchQueue.main.async {
-                guard isCurrent(), LiveFolderPluginStore.shared.isEnabled(pluginID),
-                      LiveFolderPluginStore.shared.packages.contains(where: { $0.manifest.id == pluginID }) else {
-                    pending.resolve(LiveFolderPluginResponse(status: 0, url: target, body: ""))
+                guard session.isCurrent(), session.isPending(pending) else {
+                    session.cancel()
                     return
                 }
-                let answer: (Int, String, String, String) -> Void = { status, finalURL, _, body in
-                    pending.resolve(LiveFolderPluginResponse(status: status, url: finalURL, body: body))
+                // The pinned engine has no handle for an already transmitted
+                // request. Never dispatch another hop or retain a revoked reply.
+                let answer: (Int, String, String, String) -> Void = { [weak session] status, finalURL, _, body in
+                    guard let session else { return }
+                    guard session.isCurrent() else { session.cancel(); return }
+                    session.resolve(pending, with: LiveFolderPluginResponse(status: status, url: finalURL, body: body))
                 }
                 if let json = request.json {
                     CraEngineRuntime.postPluginURL(target, json: json, headers: request.headers, profilePath: profile, completion: answer)
@@ -236,8 +270,8 @@ extension LiveFolderPluginStore {
                     CraEngineRuntime.fetchPluginURL(target, headers: request.headers, profilePath: profile, completion: answer)
                 }
             }
-            let response = try pending.wait()
-            if debug { dump(request.json == nil ? "GET" : "POST", target, response, pluginID: pluginID) }
+            let response = try session.wait(for: pending)
+            if debug { dump(request.json == nil ? "GET" : "POST", target, response, pluginID: session.pluginID) }
             if (300..<400).contains(response.status) {
                 // What was posted never follows a redirect to an address the manifest didn't name.
                 if request.json != nil { return LiveFolderPluginResponse(status: 401, url: request.url, body: "") }
@@ -250,25 +284,68 @@ extension LiveFolderPluginStore {
     }
 }
 
-private final class PluginSessionResponse: @unchecked Sendable {
+/// The plugin host issues synchronous requests, one at a time. Only the worker
+/// waits. A fresh semaphore identifies each hop so late callbacks cannot wake
+/// a subsequent request. All mutable fields are protected by the same lock.
+private final class PluginSession: @unchecked Sendable {
+    let pluginID: String
+    let isCurrent: @MainActor @Sendable () -> Bool
+
     private let lock = NSLock()
-    private let ready = DispatchSemaphore(value: 0)
+    private var cancelled = false
+    private var pending: DispatchSemaphore?
     private var response: LiveFolderPluginResponse?
 
-    func resolve(_ value: LiveFolderPluginResponse) {
-        lock.lock()
-        response = value
-        lock.unlock()
-        ready.signal()
+    init(pluginID: String, isCurrent: @escaping @MainActor @Sendable () -> Bool) {
+        self.pluginID = pluginID
+        self.isCurrent = isCurrent
     }
 
-    func wait() throws -> LiveFolderPluginResponse {
-        guard ready.wait(timeout: .now() + 40) == .success else {
+    func cancel() {
+        lock.withLock {
+            cancelled = true
+            response = nil
+            pending?.signal()
+            pending = nil
+        }
+    }
+
+    func checkCancellation() throws {
+        if lock.withLock({ cancelled }) { throw CancellationError() }
+    }
+
+    func begin() throws -> DispatchSemaphore {
+        try lock.withLock {
+            guard !cancelled else { throw CancellationError() }
+            let signal = DispatchSemaphore(value: 0)
+            pending = signal
+            return signal
+        }
+    }
+
+    func isPending(_ signal: DispatchSemaphore) -> Bool {
+        lock.withLock { pending === signal }
+    }
+
+    func resolve(_ signal: DispatchSemaphore, with value: LiveFolderPluginResponse) {
+        lock.withLock {
+            guard pending === signal else { return }
+            pending = nil
+            response = value
+            signal.signal()
+        }
+    }
+
+    func wait(for signal: DispatchSemaphore) throws -> LiveFolderPluginResponse {
+        guard signal.wait(timeout: .now() + 40) == .success else {
+            cancel()
             throw LiveFolderPluginError.executionFailed("Session request timed out")
         }
-        lock.lock()
-        defer { lock.unlock() }
-        guard let response else { throw LiveFolderPluginError.executionFailed("Missing session response") }
-        return response
+        return try lock.withLock {
+            guard !cancelled else { throw CancellationError() }
+            guard let response else { throw LiveFolderPluginError.executionFailed("Missing session response") }
+            self.response = nil
+            return response
+        }
     }
 }

@@ -16,8 +16,9 @@ ui=Path('Sources/Cra/UI/Sidebar')
 s=(ui/'FavoritePreviewCard.swift').read_text()
 body=s[s.index('@MainActor'):s.index('    private init()')]
 body+='    private init() {}\n'
-body+=s[s.index('    // MARK: Pointer'):s.index('        switch SidebarTabPreview.card')]
-body+=s[s.index('        let work = DispatchWorkItem'):s.index('    private func fetchMail(')]
+body+=s[s.index('    // MARK: Pointer'):s.index('    private func beginPreview(')]
+body+='    private func beginPreview(for target: Target, tile: NSView) {}\n'
+body+=s[s.index('    func leave(_ tile: NSView)'):s.index('    private func fetchMail(')]
 body+=s[s.index('    private func content()'):s.index('        if GmailPreview.feedURL(for: target.favorite) != nil {',s.index('    private func content()'))]
 body+='        return nil\n    }\n'
 body+=s[s.index('    private func open(_ url: String)'):s.index('    /// Arc\'s gear')]

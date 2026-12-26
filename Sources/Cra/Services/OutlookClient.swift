@@ -23,6 +23,12 @@ final class OutlookClient {
     private var running: [String: HiddenPage] = [:]
     private var generation: [String: UUID] = [:]
 
+    func cancelPreview(favorite: String, profilePath: String?) {
+        guard let k = Self.key(favorite, profilePath) else { return }
+        generation[k] = nil
+        running.removeValue(forKey: k)?.close()
+    }
+
     func forget(profilePath: String?) {
         let suffix = "|" + (profilePath ?? "")
         for key in Set(states.keys).union(running.keys).union(generation.keys) where key.hasSuffix(suffix) {

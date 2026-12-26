@@ -93,6 +93,7 @@ final class LiveFolderPluginStore {
     var entries: [String: Entry] = [:]
 
     func reload() async { loaded = true }
+    func cancelInvalidSessions() {}
     func isEnabled(_ id: String) -> Bool { false }
     func origins(_ configuration: LiveFolderPluginConfiguration, _ package: LiveFolderPluginPackage) throws -> [LiveFolderSessionOrigin] { [] }
     func invoke(_ package: LiveFolderPluginPackage, method: String, input: Data,
