@@ -16,7 +16,11 @@ struct ExtensionsPane: View {
 
     var body: some View {
         SettingsCardPane {
-            if extensions.entries.isEmpty {
+            if extensions.profileScopesUnavailable {
+                SettingsFootnote("Pi couldn’t verify which profiles can use local extensions. Restore extension-profiles.json and restart Pi.")
+                    .foregroundStyle(.red)
+            }
+            if extensions.entries.isEmpty && !extensions.profileScopesUnavailable {
                 SettingsHeader("Installed extensions")
                 SettingsCard {
                     SettingsCardRow {
@@ -105,8 +109,12 @@ struct ExtensionsPane: View {
                             Text(home).font(.system(size: 11)).foregroundStyle(.secondary)
                         }
                     case .craCopies:
-                        // Which profiles load Cra's copy (discussion #595).
-                        Text(profilesLine(e)).font(.system(size: 11)).foregroundStyle(.secondary)
+                        if let line = extensions.registrationLine(for: e, profiles: profiles) {
+                            Text(line).font(.system(size: 11)).foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        } else {
+                            Text(profilesLine(e)).font(.system(size: 11)).foregroundStyle(.secondary)
+                        }
                     case .profile:
                         EmptyView()
                     }

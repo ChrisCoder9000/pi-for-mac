@@ -1,0 +1,39 @@
+# A validly signed update requests a future Chromium version and a new permission.
+budget rss=1000 stalls50=35
+seed settings.json {"hasSeenImportPrompt": true, "toolbarDefaultMigrated": true, "showToolbar": true}
+cra://debug?installCrx=${FIXTURES}/PiCompatibility1.crx
+expect-log extension install asked Pi Compatibility Fixture: title=Add the “Pi Compatibility Fixture” extension to Pi\? .*add=off
+until-log cra://debug?extensionInstall=compatible extension install compatible: .*add=on
+cra://debug?answerDialog=Add Extension
+expect-log extension install Pi Compatibility Fixture answered true
+until-log cra://debug?cdp=Runtime.evaluate&params={"expression":"chrome.developerPrivate.getExtensionInfo('hgoldmgojjpekkajkeemmbfepcgnakcb').then(e=>['initial',e.version,e.state].join(':'))","awaitPromise":true} Cra cdp Runtime.evaluate .*initial:1\.0:ENABLED
+cra://debug?pinExtension=hgoldmgojjpekkajkeemmbfepcgnakcb
+wait 1
+cra://debug?extensionMenu=hgoldmgojjpekkajkeemmbfepcgnakcb&label=first&press=Options
+expect-log extension tab first: options
+until-log cra://debug?cdp=Runtime.evaluate&params={"expression":"document.title"} Cra cdp Runtime.evaluate .*Compatibility v1
+cra://debug?cdp=Runtime.evaluate&params={"expression":"chrome.storage.local.set({marker:'safe'}).then(()=>'saved')","awaitPromise":true}
+expect-log Cra cdp Runtime.evaluate .*saved
+cra://action/closeTab
+wait 1
+cra://debug?installCrx=${FIXTURES}/PiCompatibility2.crx
+expect-log crx install: PiCompatibility2\.crx: dropped on chrome://extensions
+# Chromium checks the minimum during unpacking, before asking for the added tabs permission.
+expect-log info bars: Package is invalid.*requires Chromium version 999 or greater
+cra://debug?extensionInstall=future
+expect-log extension install future: none
+reject-log extension install asked Pi Future Fixture
+reject-log Chromium dialog [0-9]+ shown over window
+until-log cra://debug?cdp=Runtime.evaluate&params={"expression":"chrome.developerPrivate.getExtensionInfo('hgoldmgojjpekkajkeemmbfepcgnakcb').then(e=>['after',e.version,e.state].join(':'))","awaitPromise":true} Cra cdp Runtime.evaluate .*after:1\.0:ENABLED
+cra://debug?extensionList=unchanged
+expect-log extension list unchanged: incognito=0 \[Pi Compatibility Fixture\]
+relaunch
+cra://open?url=chrome://extensions/
+wait 2
+until-log cra://debug?cdp=Runtime.evaluate&params={"expression":"chrome.developerPrivate.getExtensionInfo('hgoldmgojjpekkajkeemmbfepcgnakcb').then(e=>['restarted',e.version,e.state].join(':'))","awaitPromise":true} Cra cdp Runtime.evaluate .*restarted:1\.0:ENABLED
+cra://debug?extensionMenu=hgoldmgojjpekkajkeemmbfepcgnakcb&label=restarted&press=Options
+expect-log extension pinned restarted: 1
+expect-log extension tab restarted: options
+until-log cra://debug?cdp=Runtime.evaluate&params={"expression":"chrome.storage.local.get('marker').then(e=>[document.title,e.marker,chrome.runtime.getManifest().permissions.join(',')].join(':'))","awaitPromise":true} Cra cdp Runtime.evaluate .*Compatibility v1:safe:storage"
+reject-log extension install asked Pi Future Fixture
+reject-log fault:

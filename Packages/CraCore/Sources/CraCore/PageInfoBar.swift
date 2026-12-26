@@ -27,7 +27,12 @@ public struct PageInfoBar: Equatable, Sendable {
         guard let id = (entry["id"] as? NSNumber)?.intValue ?? entry["id"] as? Int,
               let message = entry["message"] as? String, !message.isEmpty else { return nil }
         func title(_ key: String) -> String? { (entry[key] as? String).flatMap { $0.isEmpty ? nil : $0 } }
-        self.init(id: id, message: message, ok: title("ok"), cancel: title("cancel"), link: title("link"),
+        // minimum_chrome_version identifies the embedded browser engine,
+        // whose upstream product label isn't Pi's application version.
+        let shown = message.replacingOccurrences(
+            of: #"^(Package is invalid\. Details: 'This extension requires )Cra( version [0-9]+(?:\.[0-9]+){0,3} or greater\.'\.?)$"#,
+            with: "$1Chromium$2", options: .regularExpression)
+        self.init(id: id, message: shown, ok: title("ok"), cancel: title("cancel"), link: title("link"),
                   closeable: (entry["closeable"] as? NSNumber)?.boolValue ?? entry["closeable"] as? Bool ?? true)
     }
 

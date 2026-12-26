@@ -622,7 +622,132 @@ enum ExtensionStoreMigrationTests {
         check(ExtensionStore.debugBadgeFontBuilds == before + 2, "another size builds its own once")
     }
 
+    static func piReviewedInstallations() throws {
+        let fm = FileManager.default
+        let reviewed = try Data(contentsOf: fixture.appendingPathComponent("manifest.json"))
+        func source(_ install: Install, version: String = "1.0", folder: URL? = nil) -> ImportableExtension {
+            ImportableExtension(id: install.id, name: "Migration fixture", version: version,
+                                folder: folder ?? fixture, isEnabled: true, icon: nil)
+        }
+        func mustReject(_ label: String, _ operation: () throws -> Void) {
+            do { try operation(); check(false, label) } catch { check(true, label) }
+        }
+        func noStagingLeft() throws -> Bool {
+            let folders = try fm.contentsOfDirectory(atPath: AppPaths.supportDir.path)
+            return !folders.contains { $0.hasPrefix(".pi-extension-") }
+        }
+        try run("reviewed-scoped") { install in
+            try fm.removeItem(at: install.copy)
+            let scopes = AppPaths.file("extension-profiles.json")
+            try JSONEncoder().encode(ExtensionProfiles(folders: [install.id: ["Default"], "other": ["Profile 2"]])).write(to: scopes)
+            try ExtensionStore.importExtension(source(install), profiles: ["Profile 1"], reviewedManifest: reviewed)
+            let list = ExtensionStore.loadList()
+            check(list.paths == [install.copy.path] && list.profiles == "Profile 1", "approved scope replaces stale access")
+            check(ExtensionStore.loadProfiles().profiles(ofFolder: "other") == ["Profile 2"], "other scopes remain intact")
+            let first = try Data(contentsOf: scopes)
+            mustReject("review does not overwrite an install that appeared after approval") {
+                try ExtensionStore.importExtension(source(install), profiles: ["Default"], reviewedManifest: reviewed)
+            }
+            check(try Data(contentsOf: scopes) == first, "rejected overwrite leaves the profile list unchanged")
+            check(ExtensionStore.loadList().profiles == "Profile 1", "no broadened scope after restart")
+            check(try noStagingLeft(), "no unapproved copy after installation or failed overwrite")
+        }
+        try run("registration-in-settings") { install in
+            let scopes = AppPaths.file("extension-profiles.json")
+            try JSONEncoder().encode(ExtensionProfiles(folders: [install.id: ["Default"]])).write(to: scopes)
+            let profiles = [("Default", "Home"), ("Profile 1", "Work")]
+            @MainActor func line(_ store: ExtensionStore) -> String? {
+                guard let entry = store.entries.first else { return nil }
+                return store.registrationLine(for: entry, profiles: profiles)
+            }
+            let initial = ExtensionStore()
+            initial.noteImported([install.id])
+            check(initial.needsRestart && line(initial) == "Waiting for restart", "an import is not a running extension")
+            let restarted = ExtensionStore()
+            check(line(restarted) == "Home · Open profile to verify", "no evidence of live activation in an unopened profile")
+            try install.liveSettings([:])
+            restarted.reload()
+            check(line(restarted) == "Home · Not registered in Chromium", "a missing extension in an open profile is reported")
+            try install.liveSettings([install.id: ["location": 8, "path": install.copy.path, "state": 1]])
+            restarted.reload()
+            check(line(restarted) == "Home · Enabled", "live registration reported in the allowed profile only")
+            try install.liveSettings([install.id: ["location": 8, "path": install.copy.path, "state": 0]])
+            restarted.reload()
+            check(line(restarted) == "Home · Disabled", "disabled status is distinguished from active registration")
+        }
+        try run("unreadable-scopes") { install in
+            try fm.removeItem(at: install.copy)
+            try fm.createDirectory(at: AppPaths.file("extension-profiles.json"), withIntermediateDirectories: false)
+            mustReject("a failed profile read aborts installation") {
+                try ExtensionStore.importExtension(source(install), profiles: ["Profile 1"], reviewedManifest: reviewed)
+            }
+            check(!fm.fileExists(atPath: install.copy.path), "failed scope staging never publishes a package")
+            check(try noStagingLeft(), "failed scope staging cleans up the copy")
+        }
+        try run("move-failed") { install in
+            try fm.removeItem(at: install.copy)
+            // A broken link occupies the destination without being an existing installation.
+            let missing = AppPaths.file("missing")
+            try fm.createSymbolicLink(at: install.copy, withDestinationURL: missing)
+            let scopes = AppPaths.file("extension-profiles.json")
+            let before = try JSONEncoder().encode(ExtensionProfiles(folders: ["other": ["Profile 2"]]))
+            try before.write(to: scopes)
+            mustReject("a failed final move rejects the import") {
+                try ExtensionStore.importExtension(source(install), profiles: ["Profile 1"], reviewedManifest: reviewed)
+            }
+            check(try Data(contentsOf: scopes) == before, "the failed move restores the previous scope file")
+            check(try fm.destinationOfSymbolicLink(atPath: install.copy.path) == missing.path, "failed move preserves the existing link")
+            check(try noStagingLeft(), "failed move clears staging")
+        }
+        try run("corrupt-scopes") { install in
+            let scopes = AppPaths.file("extension-profiles.json")
+            let truncated = Data("{".utf8)
+            try truncated.write(to: scopes)
+            check(ExtensionStore.loadList().paths.isEmpty, "corrupt scopes cannot fall back to all profiles")
+            check(ExtensionStore().entries(inProfile: "Default").isEmpty, "no action from a corrupt profile list")
+            check(try Data(contentsOf: scopes) == truncated, "preserve unreadable scope bytes for recovery")
+            check(fm.fileExists(atPath: install.copy.path), "preserve the existing installation")
+        }
+        try run("interrupted-copy") { install in
+            let partial = ExtensionStore.directory.appendingPathComponent(".\(install.id).importing")
+            try fm.moveItem(at: install.copy, to: partial)
+            check(ExtensionStore.loadList().paths.isEmpty, "an older interrupted copy never enters Chromium's load list")
+            check(ExtensionStore().entries.isEmpty, "an interrupted copy stays out of Settings")
+            mustReject("changed manifest rejected after copy") {
+                try ExtensionStore.importExtension(source(install), profiles: ["Default"], reviewedManifest: reviewed + Data([32]))
+            }
+            check(!fm.fileExists(atPath: install.copy.path), "changed manifest leaves no active package")
+            check(!fm.fileExists(atPath: AppPaths.file("extension-profiles.json").path), "no stray profile assignment")
+            check(try noStagingLeft(), "changed manifest leaves no staging folder")
+        }
+        try run("same-scope-update") { install in
+            let scopes = AppPaths.file("extension-profiles.json")
+            let before = try JSONEncoder().encode(ExtensionProfiles(folders: [install.id: ["Profile 1"]]))
+            try before.write(to: scopes)
+            let replacement = AppPaths.file("candidate")
+            try fm.copyItem(at: fixture, to: replacement)
+            let candidate = replacement.appendingPathComponent("manifest.json")
+            try Data("invalid".utf8).write(to: candidate)
+            mustReject("reject invalid replacement") {
+                try ExtensionStore.importExtension(source(install, version: "2.0", folder: replacement), profiles: ["Profile 1"])
+            }
+            check(try Data(contentsOf: install.copy.appendingPathComponent("manifest.json")) == reviewed, "failed replacement preserves v1")
+            check(try Data(contentsOf: scopes) == before, "failed replacement preserves exact scope data")
+            let bytes = Data(String(decoding: reviewed, as: UTF8.self).replacingOccurrences(of: "1.0", with: "2.0").utf8)
+            try bytes.write(to: candidate)
+            let updated = source(install, version: "2.0", folder: replacement)
+            mustReject("a package swap cannot grant unrelated profiles") {
+                try ExtensionStore.importExtension(updated, profiles: ["Default"])
+            }
+            try ExtensionStore.importExtension(updated, profiles: ["Profile 1"])
+            check(try Data(contentsOf: install.copy.appendingPathComponent("manifest.json")) == bytes, "same-scope package swap publishes v2")
+            check(ExtensionStore.loadList().profiles == "Profile 1", "replacement has the original scope on restart")
+            check(try noStagingLeft(), "replacement cleans up the retired copy")
+        }
+    }
+
     static func main() throws {
+        try piReviewedInstallations()
         badgeFontIsBuiltOncePerSize()
         try logoDecodesWhenFirstRead()
         try sharedExtensions()

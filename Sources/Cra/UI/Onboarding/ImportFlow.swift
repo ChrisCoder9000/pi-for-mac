@@ -1227,16 +1227,19 @@ extension ImportFlowModel {
         var failed: [String] = []
         for ext in chosen {
             guard let profiles = targetProfiles(of: ext), let reviewed = extensionInfo[ext.id],
-                  reviewed.stillMatches(ext), !ExtensionStore.isInstalled(id: ext.id) else {
+                  let manifest = reviewed.manifest, reviewed.stillMatches(ext), !ExtensionStore.isInstalled(id: ext.id) else {
                 failed.append(ext.name)
                 continue
             }
             let ok = await Task.detached(priority: .userInitiated) { () -> Bool in
-                (try? ExtensionStore.importExtension(ext, profiles: profiles)) != nil
+                (try? ExtensionStore.importExtension(ext, profiles: profiles, reviewedManifest: manifest)) != nil
             }.value
             if ok { importedExtensionCount += 1; installedByImport.insert(ext.id) } else { failed.append(ext.name) }
         }
-        if importedExtensionCount > 0 { store.settings.chromeEngine = true }
+        if importedExtensionCount > 0 {
+            store.settings.chromeEngine = true
+            ExtensionStore.shared.noteImported(installedByImport)
+        }
         categories[i].detail = L10n.plural("%lld extensions", importedExtensionCount)
         categories[i].state = failed.isEmpty ? .done : .failed
         if !failed.isEmpty { failures.append(L10n.tr("Extensions import failed for \(failed.joined(separator: ", "))")) }

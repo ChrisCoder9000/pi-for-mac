@@ -1,0 +1,78 @@
+# Same-key, offline CRX3 install, update and rejected downgrade. See Tests/PiAcceptance/pi16-extensions.
+budget rss=1000 stalls50=35
+seed settings.json {"hasSeenImportPrompt": true, "toolbarDefaultMigrated": true, "showToolbar": true}
+seed sidebar.json {"version":1,"spaceOrder":["A0000000-0000-0000-0000-000000000001","A0000000-0000-0000-0000-000000000002"],"spaces":[{"id":"A0000000-0000-0000-0000-000000000001","title":"Personal","emoji":"🏠","favoritesContainerID":"C0000000-0000-0000-0000-000000000011","pinnedContainerID":"C0000000-0000-0000-0000-000000000012","todayContainerID":"C0000000-0000-0000-0000-000000000013","createdAt":"2026-11-06T08:00:00Z","theme":{"colors":["#8389FF","#8389FF"],"intensity":0.5,"noise":0,"appearance":"light","accent":"#8389FF","solid":true,"key":["#8389FF"]}},{"id":"A0000000-0000-0000-0000-000000000002","title":"Random","emoji":"🎲","favoritesContainerID":"C0000000-0000-0000-0000-000000000021","pinnedContainerID":"C0000000-0000-0000-0000-000000000022","todayContainerID":"C0000000-0000-0000-0000-000000000023","createdAt":"2026-11-06T08:00:00Z","profileID":"B0000000-0000-0000-0000-000000000001","theme":{"colors":["#8389FF","#8389FF"],"intensity":0.5,"noise":0,"appearance":"light","accent":"#8389FF","solid":true,"key":["#8389FF"]}}],"profiles":[{"id":"B0000000-0000-0000-0000-000000000001","name":"Hobbies"}],"items":[{"id":"C0000000-0000-0000-0000-000000000011","children":[],"isUnread":false,"createdAt":"2026-11-06T08:00:00Z","data":{"container":{"_0":{"favorites":{"spaceID":"A0000000-0000-0000-0000-000000000001"}}}}},{"id":"C0000000-0000-0000-0000-000000000012","children":[],"isUnread":false,"createdAt":"2026-11-06T08:00:00Z","data":{"container":{"_0":{"pinned":{"spaceID":"A0000000-0000-0000-0000-000000000001"}}}}},{"id":"C0000000-0000-0000-0000-000000000013","children":[],"isUnread":false,"createdAt":"2026-11-06T08:00:00Z","data":{"container":{"_0":{"today":{"spaceID":"A0000000-0000-0000-0000-000000000001"}}}}},{"id":"C0000000-0000-0000-0000-000000000021","children":[],"isUnread":false,"createdAt":"2026-11-06T08:00:00Z","data":{"container":{"_0":{"favorites":{"spaceID":"A0000000-0000-0000-0000-000000000002"}}}}},{"id":"C0000000-0000-0000-0000-000000000022","children":[],"isUnread":false,"createdAt":"2026-11-06T08:00:00Z","data":{"container":{"_0":{"pinned":{"spaceID":"A0000000-0000-0000-0000-000000000002"}}}}},{"id":"C0000000-0000-0000-0000-000000000023","children":[],"isUnread":false,"createdAt":"2026-11-06T08:00:00Z","data":{"container":{"_0":{"today":{"spaceID":"A0000000-0000-0000-0000-000000000002"}}}}}]}
+cra://open?url=${PAGE}?n=personal&space=A0000000-0000-0000-0000-000000000001
+wait 1
+cra://debug?installCrx=${FIXTURES}/DroppedCrx2.crx
+expect-log crx install: DroppedCrx2\.crx: This \.crx is in an older format \(version 2\)
+reject-log crx install: DroppedCrx2\.crx: opening
+cra://debug?installCrx=${FIXTURES}/PiVersion1.crx
+expect-log extension install asked Pi Version Fixture: title=Add the “Pi Version Fixture” extension to Pi\? .*add=off
+until-log cra://debug?extensionInstall=version-one extension install version-one: .*add=on
+cra://debug?answerDialog=Add Extension
+expect-log extension install Pi Version Fixture answered true
+until-log cra://debug?cdp=Runtime.evaluate&params={"expression":"chrome.developerPrivate.getExtensionInfo('cdcggbphgcaalcacgijieahieajlcplh').then(e=>['first',e.version,e.state].join(':'))","awaitPromise":true} Cra cdp Runtime.evaluate .*first:1\.0:ENABLED
+cra://debug?pinExtension=cdcggbphgcaalcacgijieahieajlcplh
+wait 1
+cra://debug?extensionMenu=cdcggbphgcaalcacgijieahieajlcplh&label=first&press=Options
+expect-log extension pinned first: 1
+expect-log extension tab first: options
+until-log cra://debug?cdp=Runtime.evaluate&params={"expression":"document.title"} Cra cdp Runtime.evaluate .*Pi options v1
+cra://debug?cdp=Runtime.evaluate&params={"expression":"chrome.storage.local.set({marker:'before-update'}).then(()=>'stored')","awaitPromise":true}
+expect-log Cra cdp Runtime.evaluate .*stored
+
+# The same signing key with unchanged permissions updates without another grant.
+cra://debug?installCrx=${FIXTURES}/PiVersion2.crx
+expect-log crx install: PiVersion2\.crx: dropped on chrome://extensions
+until-log cra://debug?cdp=Runtime.evaluate&params={"expression":"chrome.developerPrivate.getExtensionInfo('cdcggbphgcaalcacgijieahieajlcplh').then(e=>['second',e.version,e.state].join(':'))","awaitPromise":true} Cra cdp Runtime.evaluate .*second:2\.0:ENABLED
+cra://debug?extensionMenu=cdcggbphgcaalcacgijieahieajlcplh&label=second&press=Options
+expect-log extension pinned second: 1
+expect-log extension tab second: options
+until-log cra://debug?cdp=Runtime.evaluate&params={"expression":"document.title"} Cra cdp Runtime.evaluate .*Pi options v2
+cra://debug?cdp=Runtime.evaluate&params={"expression":"chrome.storage.local.get('marker').then(e=>'updated:'+e.marker)","awaitPromise":true}
+expect-log Cra cdp Runtime.evaluate .*updated:before-update
+cra://debug?installCrx=${FIXTURES}/PiVersion1.crx
+expect-log info bars: Attempted to downgrade extension\.
+until-log cra://debug?cdp=Runtime.evaluate&params={"expression":"chrome.developerPrivate.getExtensionInfo('cdcggbphgcaalcacgijieahieajlcplh').then(e=>['retained',e.version,e.state].join(':'))","awaitPromise":true} Cra cdp Runtime.evaluate .*retained:2\.0:ENABLED
+
+# A second profile must not inherit the install even after its first launch.
+relaunch
+cra://open?url=chrome://extensions/&space=A0000000-0000-0000-0000-000000000002
+wait 2
+cra://debug?currentSpace=second-profile
+expect-log current space second-profile: Random profile=Hobbies
+until-log cra://debug?cdp=Runtime.evaluate&params={"expression":"chrome.developerPrivate.getExtensionsInfo().then(l=>'other-profile:'+l.filter(e=>e.id=='cdcggbphgcaalcacgijieahieajlcplh').length)","awaitPromise":true} Cra cdp Runtime.evaluate .*other-profile:0
+cra://debug?extensionList=other
+expect-log extension list other: incognito=0 \[\]
+cra://open?url=chrome://extensions/&space=A0000000-0000-0000-0000-000000000001
+wait 2
+until-log cra://debug?cdp=Runtime.evaluate&params={"expression":"chrome.developerPrivate.getExtensionInfo('cdcggbphgcaalcacgijieahieajlcplh').then(e=>['restarted',e.version,e.state].join(':'))","awaitPromise":true} Cra cdp Runtime.evaluate .*restarted:2\.0:ENABLED
+cra://debug?extensionMenu=cdcggbphgcaalcacgijieahieajlcplh&label=restarted
+expect-log extension pinned restarted: 1
+cra://debug?pageJS=chrome.management.setEnabled('cdcggbphgcaalcacgijieahieajlcplh',false)
+expect-log extension cdcggbphgcaalcacgijieahieajlcplh turned off in Default
+relaunch
+cra://open?url=chrome://extensions/&space=A0000000-0000-0000-0000-000000000001
+wait 2
+until-log cra://debug?cdp=Runtime.evaluate&params={"expression":"chrome.developerPrivate.getExtensionInfo('cdcggbphgcaalcacgijieahieajlcplh').then(e=>['paused',e.version,e.state].join(':'))","awaitPromise":true} Cra cdp Runtime.evaluate .*paused:2\.0:DISABLED
+cra://debug?extensionList=paused
+expect-log extension list paused: incognito=0 \[\]
+cra://debug?pageJS=chrome.management.setEnabled('cdcggbphgcaalcacgijieahieajlcplh',true)
+expect-log extension cdcggbphgcaalcacgijieahieajlcplh turned on in Default
+until-log cra://debug?extensionList=enabled extension list enabled: incognito=0 \[Pi Version Fixture\]
+cra://debug?cdp=Runtime.evaluate&params={"expression":"chrome.management.uninstall('cdcggbphgcaalcacgijieahieajlcplh',{showConfirmDialog:true}).catch(()=>0);'asked'","userGesture":true}
+expect-log Chromium dialog [0-9]+ shown over window
+wait 1
+cra://debug?chromiumDialogs=Remove
+expect-log Chromium dialog pressed Remove
+until-log cra://debug?cdp=Runtime.evaluate&params={"expression":"chrome.developerPrivate.getExtensionsInfo().then(l=>'removed:'+l.filter(e=>e.id=='cdcggbphgcaalcacgijieahieajlcplh').length)","awaitPromise":true} Cra cdp Runtime.evaluate .*removed:0
+relaunch
+cra://open?url=chrome://extensions/&space=A0000000-0000-0000-0000-000000000001
+wait 2
+until-log cra://debug?cdp=Runtime.evaluate&params={"expression":"chrome.developerPrivate.getExtensionsInfo().then(l=>'gone:'+l.filter(e=>e.id=='cdcggbphgcaalcacgijieahieajlcplh').length)","awaitPromise":true} Cra cdp Runtime.evaluate .*gone:0
+cra://debug?extensionList=removed
+expect-log extension list removed: incognito=0 \[\]
+cra://debug?extensionMenu=cdcggbphgcaalcacgijieahieajlcplh&label=removed
+expect-log extension pinned removed: 0
+reject-log fault:

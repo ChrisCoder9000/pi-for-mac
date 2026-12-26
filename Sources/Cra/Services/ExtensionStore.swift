@@ -1,6 +1,7 @@
 import AppKit
 import CraEngine
 import CryptoKit
+import Darwin
 import Observation
 
 /// Unpacked Chrome extensions, one folder each, loaded at start-up with
@@ -41,6 +42,30 @@ final class ExtensionStore {
 
     /// Set once the folder changed in this session; a restart loads the change.
     private(set) var needsRestart = false
+    private var importedThisLaunch = Set<String>()
+    private var registeredByProfile: [String: Set<String>] = [:]
+    private(set) var profileScopesUnavailable = false
+
+    func noteImported(_ folders: Set<String>) {
+        guard !folders.isEmpty else { return }
+        importedThisLaunch.formUnion(folders)
+        needsRestart = true
+        reload()
+    }
+
+    /// The copied folder can exist before Chromium has even seen the profile. Report
+    /// live registration separately from installation and never infer it from disk.
+    func registrationLine(for entry: Entry, profiles: [(folder: String, name: String)]) -> String? {
+        guard !entry.managedByChrome, entry.profiles != nil else { return nil }
+        if importedThisLaunch.contains(entry.id) { return "Waiting for restart" }
+        let statuses = profiles.compactMap { folder, name -> String? in
+            guard entry.isInstalled(inProfile: folder) else { return nil }
+            guard let registered = registeredByProfile[folder] else { return "\(name) · Open profile to verify" }
+            guard registered.contains(entry.extensionID) else { return "\(name) · Not registered in Chromium" }
+            return entry.isEnabled(inProfile: folder) ? "\(name) · Enabled" : "\(name) · Disabled"
+        }
+        return statuses.isEmpty ? nil : statuses.joined(separator: "\n")
+    }
 
     init() {
         reload()
@@ -171,6 +196,7 @@ extension ExtensionStore {
         // Before Chromium starts: a copy the store already installed in a profile must not load
         // there again, or --load-extension would put the copy back over the store's install.
         let profiles = chromiumProfiles()
+        guard (try? readProfiles()) != nil else { return ([], nil) }
         if profileIsFree {
             let settings = ExtensionImporter.memoizedSettingsLookup { profile in
                 ExtensionImporter.settings(inProfile: AppPaths.chromiumCache.appendingPathComponent(profile, isDirectory: true))
@@ -179,9 +205,10 @@ extension ExtensionStore {
             dropUnpackedCopies(profiles: profiles, settings: settings)
         }
         let names = ((try? fm.contentsOfDirectory(atPath: directory.path)) ?? []).sorted()
-            .filter { fm.fileExists(atPath: directory.appendingPathComponent($0).appendingPathComponent("manifest.json").path) }
+            .filter { !$0.hasPrefix(".") && fm.fileExists(atPath: directory.appendingPathComponent($0).appendingPathComponent("manifest.json").path) }
+        guard let scopes = try? readProfiles() else { return ([], nil) }
         return (names.map { loadFolder(directory.appendingPathComponent($0, isDirectory: true)).path },
-                loadProfiles().commandLineValue(forFolders: names, containers: containerFoldersForLoadList()))
+                scopes.commandLineValue(forFolders: names, containers: containerFoldersForLoadList()))
     }
 
     /// The folder Chromium loads for Extensions/<name>: an extension an app ships is a link to its folder in the app
@@ -206,18 +233,66 @@ extension ExtensionStore {
         FileManager.default.fileExists(atPath: directory.appendingPathComponent(id).appendingPathComponent("manifest.json").path)
     }
 
-    /// Copies an extension imported from Arc or Dia in as Extensions/<id>,
-    /// replacing an older copy of the same extension. It loads in `profiles` (nil: every
-    /// profile) from the next launch.
-    nonisolated static func importExtension(_ ext: ImportableExtension, profiles: Set<String>?) throws {
-        let existed = isInstalled(id: ext.id)
-        try importExtension(ext)
-        // Imported again: the store may take it now (#491).
+    private nonisolated static let importLock = NSLock()
+
+    /// Only publish a complete copy after saving its scope. The importer skips existing installations.
+    /// A bundled extension can also be re-linked in place, keeping its current scope.
+    nonisolated static func importExtension(_ ext: ImportableExtension, profiles: Set<String>?,
+                                            reviewedManifest: Data? = nil) throws {
+        guard ext.id.range(of: "^[a-p]{32}$", options: .regularExpression) != nil,
+              profiles?.isEmpty != true else { throw CocoaError(.fileWriteInvalidFileName) }
+        let fm = FileManager.default
+        try fm.createDirectory(at: directory, withIntermediateDirectories: true)
+        let dest = directory.appendingPathComponent(ext.id, isDirectory: true)
+        // Outside Extensions so even an interrupted copy is invisible to the next Chromium launch.
+        let staging = AppPaths.file(".pi-extension-" + UUID().uuidString)
+        defer { try? fm.removeItem(at: staging) }
+        let linked = UnpackedCopies.linksInPlace(path: ext.folder.path)
+        if !linked, try ext.folder.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink == true {
+            throw CocoaError(.fileReadUnsupportedScheme)
+        }
+        try place(ext.folder, at: staging)
+        if !linked {
+            // Web Store verification hashes do not apply to a local unpacked copy.
+            try? fm.removeItem(at: staging.appendingPathComponent("_metadata"))
+        }
+        let file = staging.appendingPathComponent("manifest.json")
+        let info = try file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+        guard info.isRegularFile == true, info.isSymbolicLink != true, (info.fileSize ?? Int.max) <= 2_000_000 else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        let bytes = try Data(contentsOf: file)
+        guard reviewedManifest == nil || reviewedManifest == bytes,
+              let manifest = try JSONSerialization.jsonObject(with: bytes) as? [String: Any],
+              manifest["version"] as? String == ext.version else { throw CocoaError(.fileReadCorruptFile) }
+
+        importLock.lock()
+        defer { importLock.unlock() }
+        let before = try readProfiles()
+        if fm.fileExists(atPath: dest.path) {
+            // Never replace a package that appeared after review. A failed atomic swap leaves
+            // the prior package in place and the profile file byte-for-byte unchanged.
+            guard reviewedManifest == nil, before.profiles(ofFolder: ext.id) == profiles else {
+                throw CocoaError(.fileWriteFileExists)
+            }
+            guard renamex_np(staging.path, dest.path, UInt32(RENAME_SWAP)) == 0 else {
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            }
+        } else {
+            var scopes = before
+            // A stale record for a missing package cannot grant additional profiles.
+            scopes.remove(folder: ext.id)
+            scopes.add(folder: ext.id, profiles: profiles, folderExisted: false)
+            if scopes != before { try saveProfiles(scopes) }
+            do {
+                try fm.moveItem(at: staging, to: dest)
+            } catch {
+                if scopes != before { try saveProfiles(before) }
+                throw error
+            }
+        }
         var refusals = loadRefusals()
         if refusals.forget(folder: ext.id) { saveRefusals(refusals) }
-        var scopes = loadProfiles()
-        scopes.add(folder: ext.id, profiles: profiles, folderExisted: existed)
-        try saveProfiles(scopes)
     }
 
     /// Rebuild from Arc (#131): an extension an older import left loading everywhere gets the
@@ -227,20 +302,6 @@ extension ExtensionStore {
         guard scopes.profiles(ofFolder: folder) == nil, let profiles else { return }
         scopes.add(folder: folder, profiles: profiles, folderExisted: false)
         try? saveProfiles(scopes)
-    }
-
-    private nonisolated static func importExtension(_ ext: ImportableExtension) throws {
-        let fm = FileManager.default
-        try fm.createDirectory(at: directory, withIntermediateDirectories: true)
-        let dest = directory.appendingPathComponent(ext.id, isDirectory: true)
-        if UnpackedCopies.linksInPlace(path: ext.folder.path) { return try place(ext.folder, at: dest) }
-        let staging = directory.appendingPathComponent(".\(ext.id).importing", isDirectory: true)
-        try? fm.removeItem(at: staging)
-        try fm.copyItem(at: ext.folder, to: staging)
-        // Web Store verification hashes (_metadata) do not apply to an unpacked copy.
-        try? fm.removeItem(at: staging.appendingPathComponent("_metadata"))
-        try? fm.removeItem(at: dest)
-        try fm.moveItem(at: staging, to: dest)
     }
 
     /// Cra's Chromium profile folders ("Default", "Profile <id>"), sorted.
@@ -256,6 +317,7 @@ extension ExtensionStore {
     nonisolated static func webStoreCopies() -> [(folder: String, manifest: [String: Any])] {
         let names = ((try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []).sorted()
         return names.compactMap { name in
+            guard !name.hasPrefix(".") else { return nil }
             let dir = directory.appendingPathComponent(name, isDirectory: true)
             guard let data = try? Data(contentsOf: dir.appendingPathComponent("manifest.json")),
                   let m = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -766,9 +828,17 @@ extension ExtensionStore {
         } catch { CraLog.note("extension store refusals: could not save (\(error.localizedDescription))") }
     }
 
+    /// Only a missing file denotes the legacy "all profiles" mode. Corrupt or unreadable
+    /// scopes must never grant a previously restricted extension access to another profile.
+    nonisolated private static func readProfiles() throws -> ExtensionProfiles {
+        do { return try JSONDecoder().decode(ExtensionProfiles.self, from: Data(contentsOf: profilesFile)) }
+        catch CocoaError.fileReadNoSuchFile { return ExtensionProfiles() }
+    }
+
     nonisolated static func loadProfiles() -> ExtensionProfiles {
-        guard let data = try? Data(contentsOf: profilesFile) else { return ExtensionProfiles() }
-        return (try? JSONDecoder().decode(ExtensionProfiles.self, from: data)) ?? ExtensionProfiles()
+        if let scopes = try? readProfiles() { return scopes }
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+        return ExtensionProfiles(folders: Dictionary(uniqueKeysWithValues: names.map { ($0, [String]()) }))
     }
 
     nonisolated private static func saveProfiles(_ profiles: ExtensionProfiles) throws {
@@ -790,9 +860,13 @@ extension ExtensionStore {
         let settings = Dictionary(uniqueKeysWithValues: profiles.map {
             ($0, live[$0] ?? ExtensionImporter.settings(inProfile: root.appendingPathComponent($0, isDirectory: true)))
         })
-        dropRemovedStoreInstalls(profiles: profiles, live: live)
-        dropRemovedCopies(profiles: profiles, live: live)
-        let names = (try? fm.contentsOfDirectory(atPath: ExtensionStore.directory.path)) ?? []
+        registeredByProfile = live.mapValues(Self.installedIDs)
+        profileScopesUnavailable = (try? Self.readProfiles()) == nil
+        if !profileScopesUnavailable {
+            dropRemovedStoreInstalls(profiles: profiles, live: live)
+            dropRemovedCopies(profiles: profiles, live: live)
+        }
+        let names = profileScopesUnavailable ? [] : ((try? fm.contentsOfDirectory(atPath: ExtensionStore.directory.path)) ?? []).filter { !$0.hasPrefix(".") }
         let disabled = settings.mapValues(ExtensionImporter.disabledIDs(settings:))
         let incognito = settings.mapValues(ExtensionIncognito.allowedIDs(settings:))
         let scopes = Self.loadProfiles()

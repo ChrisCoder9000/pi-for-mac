@@ -14,6 +14,14 @@ struct PageInfoBarTests {
         #expect(PageInfoBar.inset(for: []) == 0)
     }
 
+    @Test func extensionMinimumNamesTheEngineWithoutRewritingExtensionNames() {
+        let minimum = "Package is invalid. Details: 'This extension requires Cra version 999.1 or greater.'."
+        let requirement = PageInfoBar(["id": 1, "message": minimum])
+        #expect(requirement?.message == "Package is invalid. Details: 'This extension requires Chromium version 999.1 or greater.'.")
+        let name = "“Cra version 999” started debugging this browser"
+        #expect(PageInfoBar(["id": 2, "message": name])?.message == name)
+    }
+
     @Test func refusesBarsWithoutIdOrMessageAndDropsEmptyTitles() {
         #expect(PageInfoBar(["message": "x"]) == nil)
         #expect(PageInfoBar(["id": 1, "message": ""]) == nil)
