@@ -1,5 +1,7 @@
 Preview 17
 
+Type pi://password-manager to open your profile’s passwords. From Incognito or a private Peek, Pi opens the manager in a normal window.
+
 Double-click a floating video to return to its original desktop, even when another app is in full screen. A single click keeps you where you are.
 
 Keep drawings and text aligned when the capture editor moves between displays. Switch tabs during Save Page As or Copy as Quote without applying the action to the wrong page.
