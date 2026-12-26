@@ -23,30 +23,42 @@ public struct MCPLines {
 
     /// The messages `data` completes, in order.
     public mutating func feed(_ data: Data) -> [Piece] {
-        pending.append(data)
         var pieces: [Piece] = []
-        while let end = pending.firstIndex(of: 10) {
-            let chunk = Data(pending[pending.startIndex..<end])
-            pending = Data(pending[pending.index(after: end)...])
+        // Only search the new bytes. A fragmented message can span hundreds of reads.
+        var start = data.startIndex
+        for end in data.indices where data[end] == 10 {
+            append(data[start..<end])
             if let skipped = skipping {
-                pieces.append(.oversize(head: skipped.head, tail: Data((skipped.tail + chunk).suffix(Self.kept))))
+                pieces.append(.oversize(head: skipped.head, tail: skipped.tail))
                 skipping = nil
-            } else if chunk.count <= limit {
-                pieces.append(.line(chunk))
             } else {
-                pieces.append(.oversize(head: Data(chunk.prefix(Self.kept)), tail: Data(chunk.suffix(Self.kept))))
+                pieces.append(.line(pending))
+                pending = Data()
             }
+            start = data.index(after: end)
         }
-        if var skipped = skipping {
-            skipped.tail = Data((skipped.tail + pending).suffix(Self.kept))
-            skipping = skipped
-            pending = Data()
-        } else if pending.count > limit {
-            skipping = (Data(pending.prefix(Self.kept)), Data(pending.suffix(Self.kept)))
-            pending = Data()
-        }
+        append(data[start...])
         return pieces
     }
+
+    private mutating func append(_ bytes: Data) {
+        guard !bytes.isEmpty else { return }
+        if var skipped = skipping {
+            if skipped.head.count < Self.kept {
+                skipped.head.append(bytes.prefix(Self.kept - skipped.head.count))
+            }
+            skipped.tail = Data((skipped.tail + bytes.suffix(Self.kept)).suffix(Self.kept))
+            skipping = skipped
+        } else if pending.count + bytes.count > limit {
+            let head = pending.prefix(Self.kept) + bytes.prefix(max(0, Self.kept - pending.count))
+            let tail = (pending.suffix(Self.kept) + bytes.suffix(Self.kept)).suffix(Self.kept)
+            skipping = (Data(head), Data(tail))
+            pending = Data()
+        } else {
+            pending.append(bytes)
+        }
+    }
+
 }
 
 extension MCPProtocol {
