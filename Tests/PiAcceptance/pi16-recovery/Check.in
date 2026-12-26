@@ -41,6 +41,23 @@ private extension PiRecoveryView {
         try render("keeping")
         try transaction.discard()
         precondition(transaction.phase == nil)
+
+        // Trigger the actual checksum failure so onAppear enters the damaged
+        // state through the same path a user encounters after a restart.
+        let another = PiNote(id: UUID(), title: "Another Note", body: "Offline copy", changed: Date(), revision: 1)
+        let count = try transaction.stage(notes: [another], boards: [], boosts: [], reconnect: [])
+        precondition(count == 1 && transaction.phase == .pending)
+        let journal = AppPaths.supportDir.appendingPathComponent("Pi Recovery Default/pending.restore")
+        var data = try Data(contentsOf: journal)
+        data[0] ^= 1
+        try data.write(to: journal)
+        do {
+            _ = try transaction.checkpoint()
+            preconditionFailure("Damaged checkpoint was accepted")
+        } catch PiDocumentTransaction.Failure.damaged {}
+        try render("damaged")
+        try transaction.quarantineDamagedPlan()
+        precondition(transaction.phase == nil)
     }
 
     static func render(_ step: String) throws {
