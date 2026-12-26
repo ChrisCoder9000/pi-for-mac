@@ -55,7 +55,7 @@ extension MainWindowController {
         // An empty split pane gets Arc's "Search or Enter URL…" bar; the result fills the pane.
         let fillingEmptyPane = selectedTab?.isEmptyTab == true
         commandBarEmptyPane = fillingEmptyPane ? selectedTabID : nil
-        // A Chromium page's address is shown as cra:// (#944); Return opens it again as chrome://.
+        // A Chromium page's address is shown as pi:// (#944); Return opens it again as chrome://.
         let prefill = mode == .editURL && !fillingEmptyPane ? selectedTab?.tab.map { ChromePageAddress.display($0.url) } : nil
         let effectiveMode: CommandBarMode = (mode == .editURL && (selectedTab == nil || fillingEmptyPane)) ? .newTab : mode
         commandBarAnchor = fromSidebarAddress ? (shell.sidebarHost as? SidebarView)?.addressFrameOnScreen : nil

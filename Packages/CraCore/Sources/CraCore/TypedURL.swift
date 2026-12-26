@@ -56,7 +56,7 @@ public enum TypedURL {
     }
 
     public static func fromInput(_ s: String, home: String = NSHomeDirectory()) -> String {
-        // cra://settings is Chromium's chrome://settings, as Arc's arc:// is (#944).
+        // Pi, Arc and legacy Cra addresses all use Chromium's own page loader.
         let t = ChromePageAddress.typed(s.trimmingCharacters(in: .whitespaces))
         if isFilePath(t) {
             let path = t.hasPrefix("~") ? home + t.dropFirst() : t

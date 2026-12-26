@@ -2,7 +2,7 @@ import Foundation
 
 /// What the toolbar's address reads, in three runs: what comes before the host and what follows it are drawn dim, the
 /// host bright. Arc shows the host only unless "Show Full URL" is on (#88). With it on, Cra shows the whole address:
-/// its scheme, `www.`, port, path and query, `cra://` pages included (#2000). That goes past Arc, whose Show Full URL
+/// its scheme, `www.`, port, path and query, `pi://` pages included (#2000). That goes past Arc, whose Show Full URL
 /// leaves the scheme out; Victor okayed it on 18 Dec 2026.
 public struct ToolbarAddressText: Equatable, Sendable {
     public var lead: String
@@ -14,7 +14,7 @@ public struct ToolbarAddressText: Equatable, Sendable {
     }
 
     /// `host` is the site as people read it (Unicode, not Punycode, #1148), or the command bar's short form of the
-    /// address where the page has no site (a `cra://` page). The full address is `url` as Cra shows it
+    /// address where the page has no site (a `pi://` page). The full address is `url` as Cra shows it
     /// (`ChromePageAddress.display`), not the command bar's short form, which drops the scheme and `www.` and stops at
     /// 70 characters. The host is looked for after the scheme; an address it isn't in reads whole and bright.
     public static func make(url: String, host: String, showsFullURL: Bool) -> ToolbarAddressText {

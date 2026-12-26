@@ -103,7 +103,7 @@ final class SuggestionEngine {
     /// Window's own target (#316); nil, the focused space.
     func suggestions(for rawQuery: String, mode: CommandBarMode, currentTabID: UUID?, spaceShown: UUID? = nil, folderSpace: UUID? = nil) -> SuggestionResult {
         let query = rawQuery.trimmingCharacters(in: .whitespaces)
-        // A typed chrome:// finds Chromium's pages, which show as cra:// (#944).
+        // A typed chrome:// finds Chromium's pages, which show as pi:// (#944).
         let q = ChromePageAddress.query(query.lowercased())
         var result = SuggestionResult(query: query)
         barProfile = profile(spaceShown: spaceShown)
@@ -317,7 +317,7 @@ final class SuggestionEngine {
     /// the one in front, and nothing from history, the archive or the network.
     func suggestions(for rawQuery: String, inTabsOf spaceID: UUID, currentTabID: UUID?) -> SuggestionResult {
         let query = rawQuery.trimmingCharacters(in: .whitespaces)
-        // A typed chrome:// finds Chromium's pages, which show as cra:// (#944).
+        // A typed chrome:// finds Chromium's pages, which show as pi:// (#944).
         let q = ChromePageAddress.query(query.lowercased())
         var result = SuggestionResult(query: query)
         let tabs = store.visibleTabs(in: spaceID).filter { $0.id != currentTabID && $0.tab != nil }
@@ -339,7 +339,7 @@ final class SuggestionEngine {
     /// switches and moves, the most used first, narrowed by what is typed.
     func suggestions(forActionsMatching rawQuery: String, currentTabID: UUID?, spaceShown: UUID? = nil) -> SuggestionResult {
         let query = rawQuery.trimmingCharacters(in: .whitespaces)
-        // A typed chrome:// finds Chromium's pages, which show as cra:// (#944).
+        // A typed chrome:// finds Chromium's pages, which show as pi:// (#944).
         let q = ChromePageAddress.query(query.lowercased())
         var result = SuggestionResult(query: query)
         let rows = actionRows(q, currentTabID: currentTabID, spaceShown: spaceShown, scoped: true)
@@ -1372,7 +1372,7 @@ final class SuggestionEngine {
     // MARK: Formatting
 
     nonisolated static func humanURL(_ url: String) -> String {
-        // Chromium's pages read cra://, as Arc's read arc:// (#944).
+        // Chromium's pages read pi://, as Arc's read arc:// (#944).
         var s = ChromePageAddress.display(url)
         for p in ["https://www.", "http://www.", "https://", "http://"] where s.hasPrefix(p) { s = String(s.dropFirst(p.count)); break }
         if s.hasSuffix("/") { s.removeLast() }

@@ -25,12 +25,12 @@ struct ToolbarAddressTextTests {
             == String(long.dropFirst("https://github.com".count)), "nothing cut at 70 characters")
     }
 
-    /// A Chromium page reads under `cra://`, with its name as the host: `cra://extensions`, where the bar read
+    /// A Chromium page reads under `pi://`, with its name as the host: `pi://extensions`, where the bar read
     /// `extensions` as with the switch off (#2000).
     @Test(.bug("https://github.com/crabrowser/cra/issues/2000"))
-    func aChromePageReadsUnderCra() {
+    func aChromePageReadsUnderPi() {
         #expect(ToolbarAddressText.make(url: "chrome://extensions", host: "extensions", showsFullURL: true)
-            == ToolbarAddressText(lead: "cra://", host: "extensions"))
+            == ToolbarAddressText(lead: "pi://", host: "extensions"))
     }
 
     /// The host is found after the scheme only, and an address it isn't in reads whole and bright, never cut to the host.

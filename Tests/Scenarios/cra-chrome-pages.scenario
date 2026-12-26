@@ -1,6 +1,6 @@
 # promise: #944
-# Chromium's pages go by cra://, as Arc's go by arc:// (giladgd, #944): cra://version typed in the command bar opens
-# Chromium's chrome://version, ⌘L on it shows cra://version, and typing cra:// (or chrome://) finds it among the tabs.
+# Chromium's pages go by pi://, as Arc's go by arc:// (giladgd, #944): cra://version typed in the command bar opens
+# Chromium's chrome://version, ⌘L on it shows pi://version, and typing cra:// (or chrome://) finds it among the tabs.
 budget rss=650 stalls50=12
 seed settings.json {"hasSeenImportPrompt":true,"toolbarDefaultMigrated":true,"showToolbar":false,"searchSuggestions":false}
 cra://commandbar?query=cra%3A%2F%2Fversion
@@ -13,7 +13,7 @@ wait 2
 cra://commandbar?mode=edit
 wait 1
 cra://debug?commandBarScope=field
-expect-log command bar field: "cra://version"$
+expect-log command bar field: "pi://version"$
 cra://dismiss
 wait 1
 # Another tab in front: ⌘T lists the open tabs but the one in use.

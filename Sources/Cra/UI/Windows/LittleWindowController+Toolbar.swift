@@ -312,7 +312,7 @@ extension LittleWindowController {
         tooltipTimer?.invalidate(); hideTooltip()
         closeCapture()
         closePopup()
-        let prefill = hasPage ? currentURL : nil
+        let prefill = hasPage ? ChromePageAddress.display(currentURL) : nil
         // Suggestions come from the normal profile even when an incognito window was in front.
         app.useNormalWindow()
         commandBar.theme = store.focusedSpace.theme.shown
@@ -631,6 +631,12 @@ extension LittleWindowController {
     }
 
     func navigate(_ url: String) {
+        // A private Peek can be edited after it opens. Apply the same normal-
+        // window handoff as an initial Peek before touching its private page.
+        if isIncognito, !IncognitoPages.allows(url) {
+            if let parent = peekParent { store.createTab(url: url, window: parent.windowID) }
+            return
+        }
         let empty = !hasPage && browser?.canGoBack == false
         expandCard()
         state.url = url

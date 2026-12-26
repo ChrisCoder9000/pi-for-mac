@@ -21,7 +21,7 @@ struct IDNDisplayTests {
         #expect(ChromePageAddress.display("https://xn--90afbaegsvtbbvj3lm.xn--p1ai/") == "https://мысдобройодежды.рф/")
         #expect(LittleAddress.host(of: "https://www.xn--90afbaegsvtbbvj3lm.xn--p1ai/a") == "мысдобройодежды.рф")
         // Chromium's own pages still read cra://.
-        #expect(ChromePageAddress.display("chrome://settings") == "cra://settings")
+        #expect(ChromePageAddress.display("chrome://settings") == "pi://settings")
     }
 
     /// The address edited as it reads (in Cyrillic) is still an address, goes to the same host, and on a pinned tab
