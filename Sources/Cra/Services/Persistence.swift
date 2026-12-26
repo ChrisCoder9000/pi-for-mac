@@ -127,6 +127,8 @@ final class JSONStore<T: Codable>: @unchecked Sendable {
 
     let url: URL
     private let lock = NSLock()
+    // A fallback from a failed read must never replace the file we could not read.
+    private var writesBlocked = false
     private var pending: Pending?
     /// When `pending` runs (`saveWithin` keeps it). Read and set under `lock`.
     private var pendingDue: DispatchTime?
@@ -170,11 +172,33 @@ final class JSONStore<T: Codable>: @unchecked Sendable {
     /// Reads the file once, returning the decoded value alongside its raw bytes (nil when missing or unreadable)
     /// and whether decoding failed (in which case the file is set aside as `.corrupt`).
     func loadWithData(or fallback: () -> T, read: (URL) throws -> Data = { try Data(contentsOf: $0) }) -> (value: T, data: Data?, corrupt: Bool) {
-        guard let data = try? read(url) else { return (fallback(), nil, false) }
-        do { return (try Perf.time(.jsonLoad) { try decoder.decode(T.self, from: data) }, data, false) } catch {
-            // Corrupt file: keep it aside for forensics and start fresh.
-            CraLog.fault("\(url.lastPathComponent) unreadable, set aside as .corrupt: \(error)")
-            try? FileManager.default.moveItem(at: url, to: url.appendingPathExtension("corrupt"))
+        let data: Data
+        do {
+            data = try read(url)
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            return (fallback(), nil, false)
+        } catch {
+            lock.withLock { writesBlocked = true }
+            CraLog.fault("\(url.lastPathComponent) read failed, saves paused: \(error)")
+            return (fallback(), nil, false)
+        }
+        do {
+            let value = try Perf.time(.jsonLoad) { try decoder.decode(T.self, from: data) }
+            lock.withLock { writesBlocked = false }
+            return (value, data, false)
+        } catch {
+            let fm = FileManager.default
+            var destination = url.appendingPathExtension("corrupt")
+            if fm.fileExists(atPath: destination.path) {
+                destination = destination.appendingPathExtension(UUID().uuidString)
+            }
+            do {
+                try fm.moveItem(at: url, to: destination)
+                CraLog.fault("\(url.lastPathComponent) unreadable, set aside as \(destination.lastPathComponent): \(error)")
+            } catch {
+                lock.withLock { writesBlocked = true }
+                CraLog.fault("\(url.lastPathComponent) could not be set aside, saves paused: \(error)")
+            }
             return (fallback(), data, true)
         }
     }
@@ -388,6 +412,7 @@ final class JSONStore<T: Codable>: @unchecked Sendable {
     /// Encodes and writes at once; only on `persistenceQueue`.
     @discardableResult
     func write(_ value: T) -> Bool {
+        guard !lock.withLock({ writesBlocked }) else { return false }
         let started = Perf.now()
         defer { Perf.time(.jsonSave, ms: Perf.ms(since: started)) }
         let data: Data
