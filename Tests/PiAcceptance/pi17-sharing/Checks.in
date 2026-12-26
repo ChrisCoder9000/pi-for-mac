@@ -1,0 +1,134 @@
+import AppKit
+import SwiftUI
+
+typealias ShareControl = PiReviewedShareButton.Control
+
+/// Only this test executable adds the optional service-filtering delegate
+/// method. The OS picker is real. It never needs a recipient or a service.
+extension ShareControl {
+    @objc func sharingServicePicker(_ picker: NSSharingServicePicker, sharingServicesForItems items: [Any],
+                                  proposedSharingServices services: [NSSharingService]) -> [NSSharingService] {
+        precondition(items.count == 1, "Extra item not shown in the review")
+        switch item {
+        case .image(let expected): precondition((items.first as? NSImage) === expected)
+        case .text(let expected): precondition(items.first as? String == expected)
+        case nil: fatalError("Missing review")
+        }
+        Check.inspections += 1
+        let image = NSImage(systemSymbolName: "lock", accessibilityDescription: nil)!
+        return [NSSharingService(title: "Synthetic fixture only", image: image, alternateImage: nil) {
+            fatalError("A service ran")
+        }]
+    }
+}
+
+@main @MainActor enum Check {
+    static var inspections = 0
+
+    static func find(_ view: NSView) -> ShareControl? {
+        if let button = view as? ShareControl { return button }
+        for child in view.subviews {
+            if let hit = find(child) { return hit }
+        }
+        return nil
+    }
+
+    static func wait(for seconds: TimeInterval) {
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: seconds))
+    }
+
+    static func visibleWindows() -> Set<Int> {
+        Set(NSApp.windows.filter { $0.isVisible }.map { $0.windowNumber })
+    }
+
+    static func testPicker(_ button: ShareControl) {
+        let board = NSPasteboard.general.changeCount
+        let windows = visibleWindows()
+        let count = inspections
+        button.performClick(nil)
+        let showDeadline = Date(timeIntervalSinceNow: 3)
+        while Date() < showDeadline && (inspections == count || visibleWindows().isSubset(of: windows)) {
+            wait(for: 0.05)
+        }
+        wait(for: 0.5)
+        guard let picker = button.picker else { fatalError("Missing active picker") }
+        precondition(inspections > count, "Did not review the OS service list")
+        let added = visibleWindows().subtracting(windows)
+        precondition(!added.isEmpty, "No new visible AppKit window")
+        precondition(NSApp.windows.filter { added.contains($0.windowNumber) }.allSatisfy {
+            $0.screen === button.window?.screen
+        }, "Picker not on the temporary display")
+        picker.close()
+        let until = Date(timeIntervalSinceNow: 3)
+        while Date() < until && (button.picker != nil || !visibleWindows().isDisjoint(with: added)) {
+            wait(for: 0.05)
+        }
+        precondition(button.picker == nil, "Picker cancellation did not reach its delegate")
+        precondition(visibleWindows().isDisjoint(with: added), "Picker remained visible")
+        precondition(button.window?.isVisible == true, "Review was lost")
+        precondition(NSPasteboard.general.changeCount == board, "Global clipboard changed")
+        print("PASS \(button.title) showed a native picker, dismissed it and kept the review and clipboard intact.")
+    }
+
+    static func review<V: View>(_ view: V, expected: PiReviewedShareButton.Item, on screen: NSScreen?) {
+        let host = NSHostingView(rootView: view)
+        let size = host.fittingSize
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled],
+                              backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { window.close() }
+        if let screen {
+            window.setFrameOrigin(NSPoint(x: screen.visibleFrame.midX - size.width / 2,
+                                          y: screen.visibleFrame.midY - size.height / 2))
+            precondition(screen.visibleFrame.contains(window.frame))
+            window.makeKeyAndOrderFront(nil)
+        }
+        host.layoutSubtreeIfNeeded()
+        wait(for: 0.3)
+        guard let button = find(host) else { fatalError("No native share control") }
+        precondition(button.item == expected && button.picker == nil)
+        precondition(button.bounds.width >= button.intrinsicContentSize.width - 1)
+        if let screen {
+            precondition(window.screen === screen)
+            // A second attempt must not be blocked by stale picker state.
+            testPicker(button)
+            testPicker(button)
+        } else {
+            button.share()
+            precondition(!window.isVisible && button.picker == nil)
+            print("PASS \(button.title) bound only the reviewed item and rejected presentation from a hidden window.")
+        }
+    }
+
+    static func main() {
+        let app = NSApplication.shared
+        app.setActivationPolicy(.accessory)
+        app.finishLaunching()
+        let args = CommandLine.arguments.dropFirst()
+        let screen: NSScreen?
+        if args.elementsEqual(["--picker"]) {
+            guard ProcessInfo.processInfo.environment["CRA_TEST_SCREEN"] == "Cra Test Display",
+                  let test = NSScreen.screens.first(where: { $0.localizedName == "Cra Test Display" }),
+                  test !== NSScreen.screens.first else { fatalError("Temporary display required") }
+            screen = test
+            app.activate()
+        } else {
+            precondition(args.isEmpty)
+            screen = nil
+        }
+        let card = MemberCard(fullName: "Pi Fixture", since: Date(timeIntervalSince1970: 1704096000),
+                              now: Date(timeIntervalSince1970: 1784116800))
+        let renderer = ImageRenderer(content: MemberCardFace(card: card).environment(\.colorScheme, .light))
+        renderer.scale = 2
+        let image = renderer.nsImage!
+        review(MemberCardSharePreview(image: image) { fatalError("Discarded card review") },
+               expected: .image(image), on: screen)
+        let quote = PiQuote("Fixture π", url: "https://fixture.invalid/story?token=SECRET#personal")!
+        let clean = quote.reviewed(includeDetails: false)!.plain
+        precondition(!clean.contains("SECRET") && !clean.contains("personal"))
+        review(PiQuoteView(quote: quote) { fatalError("Discarded quote review") },
+               expected: .text(clean), on: screen)
+        precondition(inspections == 0 || screen != nil)
+    }
+}

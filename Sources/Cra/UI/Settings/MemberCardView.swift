@@ -95,6 +95,23 @@ private struct DefaultBrowserBanner: View {
 
 // MARK: - The card
 
+struct MemberCardSharePreview: View {
+    let image: NSImage
+    let cancel: () -> Void
+
+    var body: some View {
+        VStack(spacing: 14) {
+            Image(nsImage: image).resizable().scaledToFit().frame(width: 180, height: 270)
+            Text("Anyone with this image can see the displayed name and date. Sharing it does not invite anyone to Pi.")
+                .font(.callout).fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Button("Cancel", action: cancel).keyboardShortcut(.cancelAction)
+                PiReviewedShareButton(title: "Share image…", item: .image(image))
+            }.buttonStyle(.bordered)
+        }.frame(width: 270).padding(18)
+    }
+}
+
 /// The card and Arc's three buttons under it: share it, save it as a picture, copy it. The card turns toward the
 /// pointer and lights its art there, as Arc's does (MemberCardTilt); the buttons and the picture they make stay flat.
 private struct MemberCardColumn: View {
@@ -124,18 +141,7 @@ private struct MemberCardColumn: View {
                         .help("Preview and share your card")
                         .accessibilityLabel("Preview and share your card")
                         .popover(isPresented: $showingPreview) {
-                            VStack(spacing: 14) {
-                                Image(nsImage: image).resizable().scaledToFit().frame(width: 180, height: 270)
-                                Text("This image includes the displayed name and date. Sharing it does not invite anyone to Pi.")
-                                    .font(.callout).fixedSize(horizontal: false, vertical: true)
-                                HStack {
-                                    Button("Cancel") { showingPreview = false }.keyboardShortcut(.cancelAction)
-                                    ShareLink(item: Image(nsImage: image), message: Text("My Pi member card"),
-                                              preview: SharePreview("My Pi card", image: Image(nsImage: image))) {
-                                        Label("Share image…", systemImage: "square.and.arrow.up")
-                                    }
-                                }.buttonStyle(.bordered)
-                            }.frame(width: 270).padding(18)
+                            MemberCardSharePreview(image: image) { showingPreview = false }
                         }
                 }
                 Button { save(card) } label: { Image(systemName: "square.and.arrow.down") }

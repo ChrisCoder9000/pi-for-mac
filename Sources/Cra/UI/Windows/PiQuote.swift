@@ -110,7 +110,7 @@ private struct PiQuoteView: View {
                         do { try Data(quote.html.utf8).write(to: url, options: .atomic); close() }
                         catch { failed = true }
                     }
-                    ShareLink(item: quote.plain)
+                    PiReviewedShareButton(title: "Share…", item: .text(quote.plain))
                     Button("Copy") {
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.setString(quote.plain, forType: .string)

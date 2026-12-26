@@ -7,5 +7,6 @@ export HOME="$tmp" CFFIXED_USER_HOME="$tmp" CRA_DATA_DIR="$tmp" PI_DATA_DIR="$tm
 export CLANG_MODULE_CACHE_PATH="$tmp/clang-cache"
 xcrun swiftc -swift-version 5 -parse-as-library -module-cache-path "$tmp/swift-cache" \
     Packages/CraCore/Sources/CraCore/CleanURL.swift \
+    Sources/Cra/UI/Windows/PiReviewedShareButton.swift \
     Sources/Cra/UI/Windows/PiQuote.swift Tests/PiQuoteTests.swift -o "$tmp/quotes"
 "$tmp/quotes" "$tmp"

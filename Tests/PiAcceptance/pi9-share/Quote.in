@@ -16,7 +16,10 @@ import Foundation
     return .init(title: title)
 }
 @MainActor func Spacer() {}
-@MainActor func ShareLink(item: String) { Controls.shareCandidate = item }
+enum ReviewedItem { case text(String) }
+@MainActor func PiReviewedShareButton(title: String, item: ReviewedItem) {
+    if case .text(let value) = item { Controls.shareCandidate = value }
+}
 
 @MainActor final class NSPasteboard {
     static let general = NSPasteboard()
@@ -49,14 +52,17 @@ import Foundation
         let selection = "π – selected words\n</blockquote><img src='forbidden'>"
         let browser = MainWindowController()
         let window = browser.window!
-        func start() {
+        func start(includeDetails: Bool = false) {
             browser.commandPage = .init(url: source)
             browser.presentPiQuote()
             browser.supply(selection)
             let preview = window.attachedSheet!.contentView!.rootView
-            preview.installActions()
+            Controls.shareCandidate = nil
+            preview.installActions(includeDetails: includeDetails)
             precondition(preview.quote.page == source && preview.quote.text == selection)
-            precondition(Controls.shareCandidate == preview.quote.plain)
+            precondition(Controls.shareCandidate == preview.quote.reviewed(includeDetails: includeDetails)!.plain)
+            precondition(Controls.shareCandidate!.contains("QUOTE_QUERY") == includeDetails)
+            precondition(Controls.shareCandidate!.contains("#top") == includeDetails)
             precondition(Controls.keys[.cancelAction] == "Cancel" && Controls.keys[.defaultAction] == "Copy")
         }
         let board = NSPasteboard.general
@@ -81,14 +87,21 @@ import Foundation
         start()
         Controls.actions[Controls.keys[.defaultAction]!]!()
         precondition(window.attachedSheet == nil && board.value == Controls.shareCandidate && board.writes == 2)
-        precondition(board.value.contains("QUOTE_QUERY") && board.value.contains(selection))
+        precondition(!board.value.contains("QUOTE_QUERY") && board.value.contains(selection))
         NSSavePanel.accepts = true
         start()
         Controls.actions["Save HTML…"]!()
         let saved = try String(contentsOf: NSSavePanel.path, encoding: .utf8)
-        precondition(window.attachedSheet == nil && saved.contains("QUOTE_QUERY") && saved.contains("&lt;img"))
+        precondition(window.attachedSheet == nil && !saved.contains("QUOTE_QUERY") && saved.contains("&lt;img"))
         precondition(!saved.contains("<img") && board.writes == 2)
         print("PASS S12 Explicit Copy and Save reached their recorders and HTML escaped the synthetic markup.")
-        print("GAP S12 The reviewed quote preserves the full source query on copy and save. No per-query removal control.")
+        start(includeDetails: true)
+        Controls.actions["Copy"]!()
+        precondition(board.value == Controls.shareCandidate && board.value.contains(source) && board.writes == 4)
+        start(includeDetails: true)
+        Controls.actions["Save HTML…"]!()
+        let full = try String(contentsOf: NSSavePanel.path, encoding: .utf8)
+        precondition(full.contains(source) && board.writes == 4)
+        print("PASS S12 Share, Save and Copy omit URL details by default and preserve them only on opt-in.")
     }
 }

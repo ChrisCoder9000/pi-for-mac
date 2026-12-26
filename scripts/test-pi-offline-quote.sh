@@ -12,7 +12,7 @@ d = Path(sys.argv[1])
 src = Path("Sources/Cra/UI/Windows/PiQuote.swift").read_text()
 body, view = src.split("private struct PiQuoteView: View {")
 save = view.split('guard panel.runModal() == .OK, let url = panel.url else { return }')[1].split('do {',1)[1].split('}',1)[0]
-assert 'ShareLink(item: quote.plain)' in view and 'Button("Cancel", action: close)' in view
+assert 'PiReviewedShareButton(title: "Share…", item: .text(quote.plain))' in view and 'Button("Cancel", action: close)' in view
 (d/'Controller.swift').write_text('import Foundation\nimport CoreGraphics\n'+body[body.index('struct PiQuote {'):] +
     '\nfunc saveHTML(_ quote: PiQuote, to url: URL, close: () -> Void) throws {'+save+'}\n')
 quote = '二度目 π 👩🏽‍💻 e\u0301\n" & </blockquote><img src=x>'
