@@ -12,18 +12,17 @@ import Testing
         #expect(stars.count == 3)
         #expect(stars.map(\.start) == stars.map(\.start).sorted(), "they go in turn")
         #expect(stars[0].halfWidth > stars[1].halfWidth && stars[1].halfWidth > stars[2].halfWidth, "the big one first")
-        // Before the first start and between twinkles every star is its own size.
-        #expect(stars.allSatisfy { M.scale($0, at: 0) == 1 && M.scale($0, at: M.firstStart) == 1 })
-        for star in stars {
-            let smallestAt = M.firstStart + star.start + M.shrink + M.hold / 2
-            #expect(abs(M.scale(star, at: smallestAt) - star.smallest) < 1e-9)
-            #expect(abs(M.scale(star, at: smallestAt + M.period) - star.smallest) < 1e-9, "the same a cycle later")
-            #expect(star.smallest > 0.3 && star.smallest < 0.7, "they shrink, not vanish")
-            let back = M.firstStart + star.start + M.shrink + M.hold + M.grow
-            #expect(M.scale(star, at: back) == 1 && M.scale(star, at: back + 0.2) == 1, "and settle at their size")
+        #expect(stars.map(\.start) == [0, 10.0 / 60, 22.0 / 60])
+        #expect(M.period == 1.5)
+        let minima = [0.5179491624, 0.3042823647, 0.3042823647]
+        for (i, star) in stars.enumerated() {
+            #expect(M.scale(star, at: -1) == 1 && M.scale(star, at: star.start) == 1)
+            let smallestAt = star.start + 19.5 / 60
+            #expect(abs(M.scale(star, at: smallestAt) - minima[i]) < 1e-7)
+            #expect(abs(M.scale(star, at: smallestAt + M.period) - minima[i]) < 1e-7)
+            #expect(abs(M.scale(star, at: star.start + 68.0 / 60) - 1) < 1e-9)
         }
-        // Only the big one is small when it is smallest: the next hasn't started.
-        let bigSmallest = M.firstStart + M.shrink
+        let bigSmallest = 19.5 / 60
         #expect(M.scale(stars[0], at: bigSmallest) < 0.6 && M.scale(stars[2], at: bigSmallest) == 1)
     }
 
@@ -43,16 +42,25 @@ import Testing
         let stars = M.stars("dark")
         #expect(stars.count == 2)
         #expect(stars[0].centreX > stars[1].centreX && stars[0].start < stars[1].start)
-        #expect(stars.allSatisfy { $0.smallest <= 0.2 })
+        #expect(stars.map(\.start) == [0, 14.0 / 60])
+        for star in stars {
+            // The curve goes below 30% before returning to the key at frame 27.
+            #expect(abs(M.scale(star, at: star.start + 19.5 / 60) - 0.14773894) < 1e-7)
+            #expect(abs(M.scale(star, at: star.start + 27.0 / 60) - 0.3) < 1e-7)
+            #expect(abs(M.scale(star, at: star.start + 50.0 / 60) - 1.05866) < 1e-7)
+            #expect(M.scale(star, at: 1.49) == 1)
+        }
         #expect(M.stars("light").isEmpty)
     }
 
-    /// Arc's chosen Light glyph: the sun turns clockwise at a steady 45° a second, one ray to the next each second.
+    /// Arc's chosen Light glyph: the sun turns clockwise 45° in 59 frames, one ray to the next each second.
     @Test(.bug("https://github.com/crabrowser/cra/issues/1220"))
     func theSunTurnsARayASecond() {
         #expect(M.sunAngle(at: 0) == 0)
         #expect(M.sunAngle(at: 1) == 45)
-        #expect(M.sunAngle(at: 2.5) == 112.5)
+        #expect(M.sunAngle(at: 59.0 / 60) == 45)
+        #expect(M.sunAngle(at: 59.5 / 60) == 45)
+        #expect(abs(M.sunAngle(at: 2.5) - 112.88135593) < 1e-7)
         #expect(M.sunAngle(at: 8) == 0, "a full turn in 8 s")
         #expect(M.sunAngle(at: -1) == 0)
     }

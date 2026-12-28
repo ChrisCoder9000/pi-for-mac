@@ -485,7 +485,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         // An import's whole history goes into the profiles' Chromium history in the background (#1726); what a quit
         // cut short goes on once the launch has settled.
-        SidebarStore.wholeHistory.engine = { file, query, profilePath, done in
+        SidebarStore.wholeHistory.connectBrowser { file, query, profilePath, done in
             CraEngineRuntime.importHistory(from: file.path, query: query, profilePath: profilePath) { added in done(added) }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in self?.store.takeWholeHistory(atLaunch: true) }

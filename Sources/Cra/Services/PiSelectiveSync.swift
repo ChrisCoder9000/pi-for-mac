@@ -371,13 +371,13 @@ struct PiScopePayload {
     }
 
     func payload(_ scope: PiSyncScope, offline: Bool = false) async throws -> PiScopePayload {
-        guard let sync, scope.deviceID == sync.deviceID, scope.valid else { throw CocoaError(.fileReadNoPermission) }
+        guard let sync, scope.deviceID == sync.deviceID, scope.valid, sync.canSyncRecovery() else { throw CocoaError(.fileReadNoPermission) }
         if scope.archive { sync.scopeStore.waitForSecondaryLoad() }
         let doc = sync.scopeSidebar
         let archive = scope.archive ? sync.scopeArchive : []
         let origin = AppPaths.supportDir
         let keyIDs = scope.shortcuts ? Set(KeyBindingRegistry.defaults.map(\.id)) : []
-        return try await Task.detached(priority: .utility) {
+        let payload = try await Task.detached(priority: .utility) {
             let fm = FileManager.default
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .iso8601
@@ -409,6 +409,9 @@ struct PiScopePayload {
                                                   keys: keys, boards: boards, boosts: boosts,
                                                   origin: origin, boardFolder: boardsURL), offline: offline)
         }.value
+        // A recovery may have started during the off-main reads.
+        guard sync.canSyncRecovery() else { throw CocoaError(.fileReadNoPermission) }
+        return payload
     }
 
     func exportOnce(_ scope: PiSyncScope, reviewed: String) async throws -> URL {
@@ -441,6 +444,10 @@ struct PiScopePayload {
     }
     func refresh() async {
         guard let scope = job, !busy else { return }
+        guard sync?.canSyncRecovery() == true else {
+            message = sync?.error ?? "Copies paused until recovery finishes."
+            return
+        }
         busy = true
         defer { busy = false }
         do {

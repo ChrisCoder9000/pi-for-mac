@@ -18,6 +18,7 @@ enum LiveFolderText {
     }
 
     static func refreshHelp(_ live: LiveFolderData?) -> String {
+        if let live, live.lastError == .engineUpdate { return status(.engineUpdate, live: live) }
         guard let live, live.lastFetch != nil else { return L10n.tr("Refresh") }
         return L10n.tr("Refresh · \(lastUpdate(live))")
     }
@@ -26,6 +27,9 @@ enum LiveFolderText {
     /// click signs in (nil: it tries again).
     static func warning(_ live: LiveFolderData) -> LiveFolderWarning? {
         guard let alert = live.alert else { return nil }
+        if live.lastError == .engineUpdate {
+            return LiveFolderWarning(symbol: alert.symbol, help: status(.engineUpdate, live: live), signInURL: nil)
+        }
         if case .failed(let error) = alert {
             return LiveFolderWarning(symbol: alert.symbol, help: L10n.tr("\(status(error, live: live)). Click to try again."), signInURL: nil)
         }
@@ -33,6 +37,7 @@ enum LiveFolderText {
     }
 
     static func status(_ error: LiveFolderError, live: LiveFolderData) -> String {
-        LiveFolderPluginStore.shared.entry(for: live)?.shown.statusMessages[error.rawValue] ?? L10n.tr("Failed to update")
+        if error == .engineUpdate { return L10n.tr("Live refresh needs a newer browser engine") }
+        return LiveFolderPluginStore.shared.entry(for: live)?.shown.statusMessages[error.rawValue] ?? L10n.tr("Failed to update")
     }
 }

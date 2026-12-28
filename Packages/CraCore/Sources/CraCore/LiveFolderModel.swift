@@ -52,7 +52,7 @@ public struct GitHubLiveFilter: Codable, Equatable {
 }
 
 public enum LiveFolderError: String, Codable, Equatable, Error {
-    case notSignedIn, rateLimited, unexpectedPage, network
+    case notSignedIn, rateLimited, unexpectedPage, network, engineUpdate
 }
 
 /// The GitLab folder's filters, one API query each (the GitHub folder's My Pull Requests and Review Requests,

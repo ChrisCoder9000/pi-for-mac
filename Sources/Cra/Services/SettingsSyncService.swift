@@ -438,7 +438,13 @@ extension SettingsSyncService {
     /// Check the journal on disk so the hold survives a process exit, including
     /// before the profile's Document Recovery window has reopened.
     private static let recoveryHold = "Sync paused. Resume or undo the interrupted restore in Document Recovery."
-    private func canSyncRecovery() -> Bool {
+    private static let sidebarRecoveryHold = "Sync paused. Choose Undo Last Sidebar Import in the Pi menu to finish recovery."
+    static var sidebarRecoveryFile: URL { AppPaths.file("pi-sidebar-import-pending.json") }
+    func canSyncRecovery() -> Bool {
+        if FileManager.default.fileExists(atPath: Self.sidebarRecoveryFile.path) {
+            error = Self.sidebarRecoveryHold
+            return false
+        }
         let pending = [nil] + store.profiles.map { Optional($0.id) }
         for profile in pending {
             let path = AppPaths.supportDir.appendingPathComponent("Pi Recovery " + (profile?.uuidString ?? "Default"))
@@ -449,7 +455,7 @@ extension SettingsSyncService {
                 return false
             }
         }
-        if error == Self.recoveryHold { error = nil }
+        if error == Self.recoveryHold || error == Self.sidebarRecoveryHold { error = nil }
         return true
     }
 
@@ -1850,7 +1856,7 @@ extension SettingsSyncService {
     private func apply(_ manifest: SyncManifest, _ bundle: Bundle, merge: Bool = true, remember: Bool = true,
                        pairingKeys: Data? = nil, retry: (@MainActor () -> Void)?) throws -> Bool {
         guard canSyncRecovery() else {
-            throw CocoaError(.fileWriteNoPermission, userInfo: [NSLocalizedDescriptionKey: Self.recoveryHold])
+            throw CocoaError(.fileWriteNoPermission, userInfo: [NSLocalizedDescriptionKey: error ?? Self.recoveryHold])
         }
         // An easel folder this Mac can't list or read is no proof of easels gone: merged with it, the other Mac's edits
         // would be lost, and the bundle remembered. Held, as a write is, and tried again at the next look.
@@ -2823,7 +2829,7 @@ extension SettingsSyncService {
     /// download is looked at right after (merged, applied or asked about, as with the Documents container), and what that
     /// look writes goes up in the next round.
     func cloudRound() async {
-        guard let cloud, location == .iCloud, cloudRoute.folder == .mirror else { return }
+        guard let cloud, location == .iCloud, cloudRoute.folder == .mirror, canSyncRecovery() else { return }
         if cloudRunning { cloudAgain = true; return }
         // CloudKit asked Cra to slow down: the poll's, a push's or a write's round waits; one runs when the wait is over.
         // A write meanwhile cleared the line under the switch: it still says why nothing goes up.
@@ -2839,6 +2845,13 @@ extension SettingsSyncService {
             let outcome = try await cloud.sync()
             // "Sync through CloudKit" was turned off meanwhile: this round's mirror is gone, and so is what it did.
             guard !Task.isCancelled, self.cloud === cloud, location == .iCloud else { return }
+            // A recovery journal may have appeared while awaiting the mirror.
+            guard canSyncRecovery() else {
+                cloudRunning = false
+                cloudAgain = false
+                cloudRoundEnded(cloud, wentThrough: false)
+                return
+            }
             try await syncArchive(cloud)
             guard !Task.isCancelled, self.cloud === cloud, location == .iCloud else { return }
             downloaded = outcome == .downloaded

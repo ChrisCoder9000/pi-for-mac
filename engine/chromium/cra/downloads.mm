@@ -22,6 +22,33 @@ namespace {
 // On a download that was already over when Chrome made its item (one from the profile's history).
 const char kFromHistory[] = "cra.download_from_history";
 
+// A Chromium ID belongs to one manager. It can be reused after a removal
+// and can be live in several profiles at once. Keep only scalar values in
+// the index and verify the item's identity again before every operation.
+const char kDownloadToken[] = "cra.download_token";
+
+struct DownloadTokens {
+  uint64_t next = 1;
+  std::map<uint32_t, uint32_t> local_ids;
+};
+
+DownloadTokens& Tokens() {
+  static auto* tokens = new DownloadTokens();
+  return *tokens;
+}
+
+class DownloadIdentity final : public base::SupportsUserData::Data {
+ public:
+  explicit DownloadIdentity(uint32_t value) : token(value) {}
+  ~DownloadIdentity() override { Tokens().local_ids.erase(token); }
+
+  const uint32_t token;
+};
+
+const DownloadIdentity* Identity(download::DownloadItem* item) {
+  return static_cast<const DownloadIdentity*>(item->GetUserData(kDownloadToken));
+}
+
 class Downloads : public ProfileManagerObserver,
                   public ProfileObserver,
                   public content::DownloadManager::Observer,
@@ -39,10 +66,17 @@ class Downloads : public ProfileManagerObserver,
     }
   }
 
-  bool Control(uint32_t id, DownloadControl control) {
+  bool Control(uint32_t token, DownloadControl control) {
+    const auto& ids = Tokens().local_ids;
+    auto found = ids.find(token);
+    if (found == ids.end()) {
+      return false;
+    }
+    const uint32_t id = found->second;
     for (auto& [manager, profile] : managers_) {
       download::DownloadItem* item = manager->GetDownload(id);
-      if (!item || item->GetState() != download::DownloadItem::IN_PROGRESS) {
+      const auto* identity = item ? Identity(item) : nullptr;
+      if (!identity || identity->token != token || item->GetState() != download::DownloadItem::IN_PROGRESS) {
         continue;
       }
       switch (control) {
@@ -123,9 +157,15 @@ class Downloads : public ProfileManagerObserver,
     if (item->GetUserData(kFromHistory)) {
       return;
     }
+    // Keep the row's token for the removal callback but reject even a
+    // reentrant control before Chromium has destroyed the underlying item.
+    Tokens().local_ids.erase(DownloadToken(item));
     updated_(item, /*removed=*/true);
   }
-  void OnDownloadDestroyed(download::DownloadItem* item) override { item->RemoveObserver(this); }
+  void OnDownloadDestroyed(download::DownloadItem* item) override {
+    item->RemoveUserData(kDownloadToken);
+    item->RemoveObserver(this);
+  }
 
  private:
   void Watch(Profile* profile) {
@@ -167,8 +207,23 @@ void StartDownloads(DownloadUpdated updated) {
   TheDownloads().Start(updated);
 }
 
-bool ControlDownload(uint32_t id, DownloadControl control) {
-  return TheDownloads().Control(id, control);
+uint32_t DownloadToken(download::DownloadItem* item) {
+  if (const auto* existing = Identity(item)) {
+    return existing->token;
+  }
+  auto& tokens = Tokens();
+  // Fail closed rather than wrapping around to a stale token.
+  if (tokens.next > UINT32_MAX) {
+    return 0;
+  }
+  const uint32_t token = static_cast<uint32_t>(tokens.next++);
+  tokens.local_ids.emplace(token, item->GetId());
+  item->SetUserData(kDownloadToken, std::make_unique<DownloadIdentity>(token));
+  return token;
+}
+
+bool ControlDownload(uint32_t token, DownloadControl control) {
+  return TheDownloads().Control(token, control);
 }
 
 }  // namespace cra

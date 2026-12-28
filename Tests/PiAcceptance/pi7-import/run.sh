@@ -62,11 +62,13 @@ flow=Sources/Cra/UI/Onboarding/ImportFlow.swift
     echo '}'
 } > "$testdir/Scope.swift"
 sed -n '/^xcrun swiftc /,/^  Tests\/Support\/ManualScheduler/p' scripts/test-store.sh |
-    sed 's@Tests/StoreTests.swift@"$here/History.swift" "$here/Timeline.swift" "$testdir/Scope.swift"@' > "$testdir/store.sh"
+    sed 's@Tests/StoreTests.swift@"$here/History.swift" "$here/Timeline.swift" "$here/HistoryDelivery.swift" "$testdir/Scope.swift"@' > "$testdir/store.sh"
 source "$testdir/store.sh"
 python3 -IS "$here/timeline.py" setup
-for phase in typed visits picks undo engine resume clean scope recheck pending review freeze cancel retry drained drained timeline timeline-recover timeline-restart timeline-restart timeline-clear timeline-privacy timeline-privacy-restart timeline-undo-backup timeline-uncommitted timeline-uncommitted-resume timeline-retired; do
+for phase in typed visits picks undo engine resume clean scope recheck pending review freeze cancel retry drained drained timeline timeline-recover timeline-restart timeline-restart timeline-clear timeline-privacy timeline-privacy-restart timeline-undo-backup timeline-uncommitted timeline-uncommitted-resume timeline-retired \
+             delivery-stop delivery-filter delivery-retry delivery-quit delivery-interrupt delivery-resume timeline-retired; do
     if [[ "$phase" == timeline-recover ]]; then python3 -IS "$here/timeline.py" interrupt; fi
+    if [[ "$phase" == delivery-interrupt ]]; then python3 -IS "$here/timeline.py" interrupt-delivery; continue; fi
     "$testdir/store-tests" "$phase" > "$testdir/$phase.log" 2>&1 || { tail -12 "$testdir/$phase.log"; exit 1; }
     grep '^PASS' "$testdir/$phase.log"
 done

@@ -137,11 +137,9 @@ struct LinksPane: View {
 /// Arc's Links picture (684 × 135, a rose band with a Little Arc in it, ending in a wavy edge), drawn here with a
 /// Little Window of Cra's: its address and the "Open in" button.
 private struct LinksHero: View {
-    @Environment(\.colorScheme) private var scheme
-
     var body: some View {
         ZStack(alignment: .bottom) {
-            (scheme == .dark ? Color(.sRGB, red: 0.87, green: 0.49, blue: 0.52) : Color(.sRGB, red: 1, green: 0.63, blue: 0.64))
+            Color(.sRGB, red: 1, green: 143 / 255, blue: 147 / 255)
             // The Little Window: a title bar with its address pill and "Open in" button, cut off by the band's edge.
             VStack(spacing: 4) {
                 HStack(spacing: 6) {
@@ -162,10 +160,33 @@ private struct LinksHero: View {
             .frame(width: 562, height: 88)
             .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.white.opacity(0.4)))
             .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-            .padding(.bottom, -8)
         }
         .frame(height: 135)
-        .clipShape(SettingsScallopedBand())
+        .clipShape(LinksHeroEdge())
         .accessibilityHidden(true)
+    }
+}
+
+/// Arc 1.177's Links artwork has a smooth 4 pt wave. Its first trough is
+/// 1.67 pt from the left. Keep the wave spacing as the pane grows.
+private struct LinksHeroEdge: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        let halfPeriod: CGFloat = 16.91 / 2
+        var x = rect.minX + 1.67 - halfPeriod
+        var y = rect.maxY
+        path.move(to: CGPoint(x: x, y: rect.minY))
+        path.addLine(to: CGPoint(x: x, y: y))
+        while x < rect.maxX {
+            let nextY = y == rect.maxY ? rect.maxY - 4 : rect.maxY
+            let midX = x + halfPeriod / 2
+            x += halfPeriod
+            path.addCurve(to: CGPoint(x: x, y: nextY), control1: CGPoint(x: midX, y: y),
+                          control2: CGPoint(x: midX, y: nextY))
+            y = nextY
+        }
+        path.addLine(to: CGPoint(x: x, y: rect.minY))
+        path.closeSubpath()
+        return path
     }
 }

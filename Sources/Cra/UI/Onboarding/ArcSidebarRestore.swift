@@ -495,8 +495,8 @@ struct ArcRestoreSheet: View {
     }
 }
 
-// Store a local one-step checkpoint. Only revert a matching sidebar, including after
-// restart. A changed graph needs an explicit manual resolution, never a blind overwrite.
+// Store a local one-step checkpoint. Undo accepts a matching sidebar or an
+// explicitly reviewed set of edits. Other graph changes stop the operation.
 @MainActor
 enum PiSidebarHistory {
     struct Receipt: Codable {
@@ -507,13 +507,15 @@ enum PiSidebarHistory {
         var archiveIDs: Set<UUID>?
         var archiveHash: Data?
         var savedAt: Date?
+        var undoInProgress: Bool?
+        var completedHash: Data?
     }
     enum Failure: Error { case changed, missing, stale, interrupted, full, persistence }
-    private static var pending: URL { AppPaths.file("pi-sidebar-import-pending.json") }
+    private static var pending: URL { SettingsSyncService.sidebarRecoveryFile }
     static var hasPending: Bool { FileManager.default.fileExists(atPath: pending.path) }
     static var available: Bool { hasPending || FileManager.default.fileExists(atPath: file.path) }
     static func discard() throws {
-        for url in [pending, file] where FileManager.default.fileExists(atPath: url.path) {
+        for url in [file, pending] where FileManager.default.fileExists(atPath: url.path) {
             try FileManager.default.removeItem(at: url)
         }
     }
@@ -575,7 +577,13 @@ enum PiSidebarHistory {
     static func revision(in store: SidebarStore) -> Data? {
         guard var input = try? digest(store.document) else { return nil }
         input.append(store.settings.sharedFavorites ? 1 : 0)
-        for row in store.archive { input.append(contentsOf: row.id.uuidString.utf8) }
+        // An archive edit can change the eligibility of a preview without
+        // adding or removing an ID. Bind the preview to the actual records.
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        encoder.dateEncodingStrategy = .iso8601
+        guard let rows = try? encoder.encode(store.archive) else { return nil }
+        input.append(contentsOf: SHA256.hash(data: rows))
         return Data(SHA256.hash(data: input))
     }
 
@@ -618,6 +626,7 @@ enum PiSidebarHistory {
         try verify(plan, in: store, revision: expected)
         if hasPending {
             let old = try read(pending)
+            guard old.undoInProgress != true else { throw Failure.interrupted }
             let current = try digest(store.document)
             let ids = old.archiveIDs ?? []
             let containsAdded = store.archive.contains { ids.contains($0.id) }
@@ -737,32 +746,190 @@ enum PiSidebarHistory {
         return before
     }
 
-    static func undo(in store: SidebarStore) throws {
+    /// A confirmation carries counts and revisions, never a copy of the
+    /// sidebar. Closing a sheet after a later edit must not approve it.
+    struct UndoReview: Equatable {
+        fileprivate let checkpoint: Date
+        fileprivate let current: Data
+        fileprivate let target: Data
+        let edits: Int
+        let retained: Int
+        let removed: Int
+        let archive: Int
+
+        var message: String {
+            "Pi will keep \(edits) later edits and \(retained) imported tabs, including any related split panes and folder contents. It will remove \(removed) other imported tabs and \(archive) archive entries. This uses the local recovery copy."
+        }
+    }
+
+    /// Mask only the edits that a person can explicitly choose to keep.
+    /// The ordinary comparison still has to accept every other field,
+    /// parent, child, profile mapping and ordering before anything changes.
+    private static func selective(_ receipt: Receipt, current: SidebarDocument) throws -> (UndoReview, SidebarDocument) {
+        guard let after = receipt.after, let date = receipt.savedAt, receipt.undoInProgress != true else { throw Failure.changed }
+        let oldItems = Set(receipt.before.items.map(\.id))
+        let oldSpaces = Set(receipt.before.spaces.map(\.id))
+        let applied = Dictionary(after.items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let appliedSpaces = Dictionary(after.spaces.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let now = current.forSync()
+        var masked = now
+        var edited = Set<UUID>()
+        var editedSpaces = Set<UUID>()
+        for i in masked.items.indices {
+            let item = masked.items[i]
+            guard !oldItems.contains(item.id), let original = applied[item.id],
+                  item.title != original.title else { continue }
+            edited.insert(item.id)
+            masked.items[i].title = original.title
+        }
+        for i in masked.spaces.indices {
+            let space = masked.spaces[i]
+            guard !oldSpaces.contains(space.id), let original = appliedSpaces[space.id],
+                  space.title != original.title || space.theme != original.theme else { continue }
+            editedSpaces.insert(space.id)
+            masked.spaces[i].title = original.title
+            masked.spaces[i].theme = original.theme
+        }
+        guard !edited.isEmpty || !editedSpaces.isEmpty else { throw Failure.changed }
+        var result = try restored(receipt, current: masked)
+        var keep = oldItems, branch = Array(edited)
+        for space in now.spaces where editedSpaces.contains(space.id) {
+            branch += [space.favoritesContainerID, space.pinnedContainerID, space.todayContainerID]
+        }
+        // Keep the entire contents of a renamed folder or Space. A renamed
+        // pane keeps its split intact. Other ancestors are just containers.
+        var descended = Set<UUID>()
+        while let id = branch.popLast() {
+            guard descended.insert(id).inserted, let item = applied[id] else { continue }
+            keep.insert(id)
+            branch += item.children
+            var ancestor = item.parentID
+            while let next = ancestor, keep.insert(next).inserted, let parent = applied[next] {
+                if parent.isSplit || parent.liveFolder != nil { branch.append(next) }
+                ancestor = parent.parentID
+            }
+        }
+        let retainedRoots = keep.subtracting(oldItems)
+        let retainedSpaces = now.spaces.filter { space in
+            !oldSpaces.contains(space.id) && (editedSpaces.contains(space.id) ||
+                retainedRoots.contains(space.pinnedContainerID) || retainedRoots.contains(space.todayContainerID) ||
+                retainedRoots.contains(space.favoritesContainerID))
+        }
+        for space in retainedSpaces {
+            keep.formUnion([space.favoritesContainerID, space.pinnedContainerID, space.todayContainerID])
+        }
+        result.spaces += retainedSpaces
+        let spaces = Set(result.spaces.map(\.id))
+        result.spaceOrder = now.spaceOrder.filter { spaces.contains($0) }
+        let profiles = Set(result.spaces.compactMap(\.profileID))
+        let existingProfiles = Set((result.profiles ?? []).map(\.id))
+        let needed = (now.profiles ?? []).filter { profiles.contains($0.id) && !existingProfiles.contains($0.id) }
+        if !needed.isEmpty { result.profiles = (result.profiles ?? []) + needed }
+        let roots = Set((result.profileFavorites ?? []).map(\.containerID))
+        let shared = (now.profileFavorites ?? []).filter { !roots.contains($0.containerID) && keep.contains($0.containerID) }
+        if !shared.isEmpty { result.profileFavorites = (result.profileFavorites ?? []) + shared }
+        // Shared Favorites can add children to a preexisting container.
+        // Preserve the approved insertion order without replacing that parent.
+        for i in result.items.indices {
+            guard let item = applied[result.items[i].id], item.children.contains(where: retainedRoots.contains) else { continue }
+            result.items[i].children = item.children.filter(keep.contains)
+        }
+        let added = now.items.filter { !oldItems.contains($0.id) }
+        for var item in added where keep.contains(item.id) {
+            item.children.removeAll { !keep.contains($0) }
+            result.items.append(item)
+        }
+        let tabs = added.filter(\.isTab)
+        let retained = tabs.filter { keep.contains($0.id) }.count
+        let count = receipt.archiveIDs?.count ?? 0
+        guard tabs.count > retained || count > 0 else { throw Failure.changed }
+        let review = UndoReview(checkpoint: date, current: try digest(now), target: try digest(result),
+                                edits: edited.count + editedSpaces.count, retained: retained, removed: tabs.count - retained, archive: count)
+        return (review, result)
+    }
+
+    private static func archiveRemoval(_ receipt: Receipt, in store: SidebarStore, interrupted: Bool) throws -> Set<UUID> {
+        guard let ids = receipt.archiveIDs, !ids.isEmpty else { return [] }
+        let present = Set(store.archive.map(\.id))
+        if interrupted, ids.isDisjoint(with: present) { return [] }
+        guard ids.isSubset(of: present), let expected = receipt.archiveHash,
+              try archiveHash(store.archive, ids: ids) == expected else { throw Failure.changed }
+        return ids
+    }
+
+    static func reviewUndo(in store: SidebarStore) throws -> UndoReview {
+        store.waitForSecondaryLoad()
+        guard !hasPending else { throw Failure.interrupted }
+        let receipt = try read()
+        _ = try archiveRemoval(receipt, in: store, interrupted: false)
+        return try selective(receipt, current: store.document).0
+    }
+
+    /// Persist the exact approved target before removing either category.
+    /// An interruption may leave either document on either side of the
+    /// change. A third revision is an edit and always stops resumption.
+    static func undo(in store: SidebarStore, preserving approval: UndoReview? = nil,
+                     afterWrite: () throws -> Void = {}) throws {
         store.waitForSecondaryLoad()
         let interrupted = hasPending
         let receipt = try read(interrupted ? pending : file)
-        let prior = try digest(receipt.before)
-        let alreadyRestored = try interrupted && digest(store.document) == prior
-        let previous = try alreadyRestored ? receipt.before : restored(receipt, current: store.document)
-        if let ids = receipt.archiveIDs, !ids.isEmpty {
-            let present = Set(store.archive.map(\.id))
-            let allAdded = ids.isSubset(of: present)
-            guard allAdded || (interrupted && ids.isDisjoint(with: present)) else { throw Failure.changed }
-            if allAdded, let expected = receipt.archiveHash {
-                guard try archiveHash(store.archive, ids: ids) == expected else { throw Failure.changed }
-            }
-            store.removeFromArchive(Array(ids.intersection(present)))
+        let current = try digest(store.document)
+        var completedHash = receipt.completedHash
+        if receipt.undoInProgress != true,
+           !interrupted || (receipt.savedAt != nil && (try? read().savedAt) == receipt.savedAt) {
+            completedHash = Data(SHA256.hash(data: try Data(contentsOf: file)))
         }
-        if !alreadyRestored { store.replace(document: previous) }
+        let previous: SidebarDocument
+        if let approval {
+            guard !interrupted else { throw Failure.interrupted }
+            let (review, result) = try selective(receipt, current: store.document)
+            guard review == approval else { throw Failure.changed }
+            previous = result
+        } else if receipt.undoInProgress == true {
+            guard interrupted, try current == receipt.postHash || current == digest(receipt.before) else { throw Failure.changed }
+            previous = receipt.before
+        } else if interrupted, current == (try digest(receipt.before)) {
+            previous = receipt.before
+        } else {
+            previous = try restored(receipt, current: store.document)
+        }
+        let remove = try archiveRemoval(receipt, in: store, interrupted: interrupted)
+        let target = try digest(previous)
+        if receipt.undoInProgress != true && (current != target || !remove.isEmpty) {
+            // A crash before the first replacement must preserve any unsaved
+            // edits included in this confirmation, too.
+            store.flushSaves()
+            try checkSidebarWrite(current)
+            if !remove.isEmpty { try checkArchiveWrite(store.archive) }
+            let journal = Receipt(before: previous, postHash: current, sources: receipt.sources, archiveIDs: receipt.archiveIDs,
+                                  archiveHash: receipt.archiveHash, savedAt: receipt.savedAt, undoInProgress: true,
+                                  completedHash: completedHash)
+            try write(journal, to: pending)
+            try afterWrite()
+        }
+        if !remove.isEmpty {
+            store.removeFromArchive(Array(remove))
+            store.flushSaves()
+            try checkArchiveWrite(store.archive)
+            try afterWrite()
+        }
+        if current != target { store.replace(document: previous) }
+        else if receipt.undoInProgress == true { store.save() }
         store.flushSaves()
-        if !alreadyRestored { try checkSidebarWrite(digest(previous)) }
+        if current != target || receipt.undoInProgress == true {
+            try checkSidebarWrite(target)
+            try afterWrite()
+        }
         if receipt.archiveIDs?.isEmpty == false, FileManager.default.fileExists(atPath: AppPaths.file("archive.json").path) {
             try checkArchiveWrite(store.archive)
         }
-        try FileManager.default.removeItem(at: interrupted ? pending : file)
-        if interrupted, let original = try? read(), original.savedAt == receipt.savedAt {
-            try? FileManager.default.removeItem(at: file)
+        // Remove the completed checkpoint first. A crash during cleanup
+        // leaves the pending journal available for idempotent finalization.
+        if let completedHash, FileManager.default.fileExists(atPath: file.path),
+           Data(SHA256.hash(data: try Data(contentsOf: file))) == completedHash {
+            try FileManager.default.removeItem(at: file)
         }
+        if hasPending { try FileManager.default.removeItem(at: pending) }
     }
 
 }
@@ -779,7 +946,7 @@ struct PiRecoveryOptions: View {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Local recovery").font(.headline)
                     Text("Pi keeps one sidebar checkpoint on this Mac until you undo, delete it or finish another recoverable import. It contains private page addresses and titles.")
-                    Text("Choose Undo Last Sidebar Import in the Pi menu. Pi preserves unrelated renames. Changes to imported items or the sidebar structure can prevent undo.")
+                    Text("Choose Undo Last Sidebar Import in the Pi menu. Pi preserves unrelated renames and can keep renamed imports or changed Space themes when you confirm. Moving or deleting items can prevent undo.")
                     Text("This does not recall changes already sent to other devices.").foregroundStyle(.secondary)
                     if PiSidebarHistory.available {
                         Text(PiSidebarHistory.hasPending ? "An import may have been interrupted." : "A recovery copy is available.").bold()
@@ -810,7 +977,25 @@ extension MainWindowController {
     func undoPiSidebarRestore() {
         do { try PiSidebarHistory.undo(in: store) }
         catch PiSidebarHistory.Failure.changed {
-            showPiRestoreIssue("The sidebar has changed since the import. Pi kept your current Spaces and the local undo copy.")
+            guard let window, window.attachedSheet == nil,
+                  let review = try? PiSidebarHistory.reviewUndo(in: store) else {
+                showPiRestoreIssue("The sidebar or archive changed since the import. Pi kept your current Spaces and the local undo copy.")
+                return
+            }
+            let alert = NSAlert()
+            alert.messageText = "Keep your edits and undo the rest?"
+            alert.informativeText = review.message
+            alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+            alert.addButton(withTitle: "Keep Edits and Undo").hasDestructiveAction = true
+            alert.beginSheetModal(for: window) { [weak self] response in
+                guard let self, response == .alertSecondButtonReturn else { return }
+                do { try PiSidebarHistory.undo(in: self.store, preserving: review) }
+                catch PiSidebarHistory.Failure.changed {
+                    self.showPiRestoreIssue("Your sidebar or archive changed. Review the import again before undoing.")
+                } catch {
+                    self.showPiRestoreIssue("Pi could not complete undo. Check your storage. The recovery copy has been kept.")
+                }
+            }
         } catch PiSidebarHistory.Failure.missing {
             showPiRestoreIssue("There is no readable sidebar import to undo.")
         } catch { showPiRestoreIssue("Pi could not complete undo. Check your storage. The recovery copy has been kept.") }

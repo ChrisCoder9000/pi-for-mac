@@ -16,6 +16,7 @@ DASHBOARD = (HERE.parents[1] / 'Fixtures/LiveFolders/github-dashboard.json').rea
 # Test the same cacheable address before login, after login, after logout and on recovery.
 # A boolean records the presence of the fixture cookie. No header values are logged.
 COOKIE = 'pi_fixture=active'
+PAYLOAD = b'{"spaceId":"fixture"}'
 STEPS = [
     ('/pulls', False, 401, b'{"logged_in":false}'),
     ('/session/start', False, 200, b'{}'),
@@ -29,8 +30,31 @@ STEPS = [
     # Leave the redirect until the end so we can diagnose it independently
     # of cookie handling across the sign-out and second login.
     ('/pulls', True, 302, b''),
+    ('/moves', True, 301, b'never render this'),
+    ('/submit', True, 303, b'never render this'),
+    ('/submit', True, 307, b'never render this'),
+    ('/submit', True, 308, b'never render this'),
     ('/session/end', True, 200, b'{}'),
 ]
+
+
+def destination(server, status):
+    if status == 302:
+        return '/login'
+    if status in (301, 303, 307, 308):
+        return f'http://127.0.0.1:{server.tripwire.server_port}/denied'
+    return None
+
+
+class Tripwire(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        self.server.hits.append(self.command)
+        self.send_error(409)
+
+    do_POST = do_GET
 
 
 class Responder(BaseHTTPRequestHandler):
@@ -46,28 +70,44 @@ class Responder(BaseHTTPRequestHandler):
             self.send_error(409)
             return
         path, _, status, data = STEPS[i]
+        if (self.command == 'POST') != (path == '/submit'):
+            self.send_error(405)
+            return
+        if self.command == 'POST':
+            if (self.headers.get_content_type() != 'application/json' or
+                    int(self.headers.get('Content-Length', 0)) != len(PAYLOAD) or
+                    self.rfile.read(len(PAYLOAD)) != PAYLOAD):
+                self.send_error(400)
+                return
         self.send_response(status)
         if path.startswith('/session/'):
             value = COOKIE if path == '/session/start' else 'pi_fixture=; Max-Age=0'
             self.send_header('Set-Cookie', value + '; Path=/; HttpOnly; SameSite=Lax')
-        if status == 302:
-            self.send_header('Location', '/login')
+        location = destination(self.server, status)
+        if location:
+            self.send_header('Location', location)
         self.send_header('Content-Type', 'application/json')
         self.send_header('Cache-Control', 'private, max-age=900' if path == '/pulls' else 'no-store')
         self.send_header('Content-Length', str(len(data)))
         self.end_headers()
         self.wfile.write(data)
 
+    do_POST = do_GET
 
-def fixture_only(port):
+
+def fixture_only(server):
     """Check the server sequence without launching or simulating a browser."""
     for path, present, status, body in STEPS:
-        connection = HTTPConnection('127.0.0.1', port, timeout=3)
+        connection = HTTPConnection('127.0.0.1', server.server_port, timeout=3)
         try:
-            connection.request('GET', path, headers={'Cookie': COOKIE} if present else {})
+            headers = {'Cookie': COOKIE} if present else {}
+            if path == '/submit':
+                connection.request('POST', path, PAYLOAD, {**headers, 'Content-Type': 'application/json'})
+            else:
+                connection.request('GET', path, headers=headers)
             response = connection.getresponse()
             assert response.status == status and response.read() == body
-            assert (response.getheader('Location') == '/login') == (status == 302)
+            assert response.getheader('Location') == destination(server, status)
             if path.startswith('/session/'):
                 assert ('Max-Age=0' in response.getheader('Set-Cookie')) == (path == '/session/end')
         finally:
@@ -109,6 +149,8 @@ def browser(base, server):
                 return
             if any(path == '/login' for path, _ in server.seen):
                 raise AssertionError('The engine followed a redirect to /login before plugin approval')
+            if server.tripwire.hits:
+                raise AssertionError('The engine followed a cross-origin redirect before approval')
             time.sleep(.07)
         raise AssertionError('Missing ' + suffix)
 
@@ -117,10 +159,13 @@ def browser(base, server):
         origin = f'http://127.0.0.1:{port}'
         for index, (path, present, status, data) in enumerate(STEPS, start=1):
             start = log.stat().st_size
-            send('debug?pluginFetch=' + origin + path)
-            body = f'{len(data.decode())} chars' if data else 'empty'
-            final = '/login' if status == 302 else path
-            expect(f'plugin fetch status={status} body={body} url={origin}{final}', start)
+            post = path == '/submit'
+            send('debug?pluginFetch=' + origin + path + ('&json=' + PAYLOAD.decode() if post else ''))
+            location = destination(server, status)
+            body = f'{len(data.decode())} chars' if data and not location else 'empty'
+            final = location if location and location.startswith('http://') else origin + (location or path)
+            kind = 'post' if post else 'fetch'
+            expect(f'plugin {kind} status={status} body={body} url={final}', start)
             print(f'PASS step {index} {path}, fixture cookie {present}, HTTP {status}, body {body}', flush=True)
         send('debug?quit=1')
         assert child.wait(timeout=25) == 0 and 'fault:' not in log.read_text(errors='replace')
@@ -137,23 +182,28 @@ if __name__ == '__main__':
                         help='test cookies, HTTP errors and recovery separately from redirects')
     args = parser.parse_args()
     if args.lifecycle_only:
-        STEPS = [step for step in STEPS if step[2] != 302]
+        STEPS = [step for step in STEPS if not 300 <= step[2] < 400]
     if not __debug__ or (not args.fixture_only and not os.getenv('CRA_APP')):
         parser.error('Enable assertions and supply CRA_APP for a browser test.')
     os.umask(0o077)
-    with ThreadingHTTPServer(('127.0.0.1', 0), Responder) as server:
+    with ThreadingHTTPServer(('127.0.0.1', 0), Responder) as server, ThreadingHTTPServer(('127.0.0.1', 0), Tripwire) as tripwire:
         server.seen = []
+        tripwire.hits = []
+        server.tripwire = tripwire
+        Thread(target=tripwire.serve_forever, daemon=True).start()
         Thread(target=server.serve_forever, daemon=True).start()
         try:
             if args.fixture_only:
-                fixture_only(server.server_port)
+                fixture_only(server)
             else:
                 with tempfile.TemporaryDirectory(dir='/tmp', prefix='pi-live-folders.') as folder:
                     browser(Path(folder), server)
             assert server.seen == [step[:2] for step in STEPS]
+            assert not tripwire.hits, tripwire.hits
             if args.lifecycle_only:
                 print('PASS 10 requests in order, session lifecycle only, redirect test excluded')
             else:
-                print('PASS 11 requests in order, no automatic redirect to /login')
+                print('PASS 15 requests in order, no automatic redirect to /login or another origin, no POST replay')
         finally:
             server.shutdown()
+            tripwire.shutdown()

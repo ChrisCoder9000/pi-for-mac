@@ -10,6 +10,10 @@ class GURL;
 
 namespace cra {
 
+// Implemented in the same object as the redirect callback. An old fetch
+// object must fail to link with the new bridge.
+bool ChecksPluginRedirects();
+
 // HTTP status (0 when the request failed), the URL after redirects, the MIME type and the body as UTF-8, on the
 // main queue. `restricted` (a live-folder plug-in's fetch): redirects aren't followed (the status and Location
 // come back), the body stops at 4 MB and the request at 20 s. A GET, or a POST of `json` when there is one, for a

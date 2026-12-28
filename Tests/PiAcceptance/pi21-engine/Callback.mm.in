@@ -1,0 +1,64 @@
+#import "fetch.h"
+
+#include <cassert>
+#include <functional>
+#include <memory>
+#include <set>
+#include <string>
+#include <vector>
+
+class GURL {
+ public:
+  std::string spec() const { return "https://example.test/next"; }
+};
+namespace net {
+struct RedirectInfo { int status_code = 302; GURL new_url; };
+}
+namespace network {
+namespace mojom { struct URLResponseHead {}; }
+struct SimpleURLLoader {
+  using Callback = std::function<void(const GURL&, const net::RedirectInfo&,
+      const mojom::URLResponseHead&, std::vector<std::string>*)>;
+  Callback callback;
+  void SetOnRedirectCallback(const Callback& handle) { callback = handle; }
+};
+}
+namespace base {
+NSString* SysUTF8ToNSString(const std::string& value) { return @(value.c_str()); }
+template<typename Fn, typename T, typename Block>
+auto BindRepeating(Fn fn, T loader, Block done) {
+  return [=](auto&&... args) { fn(loader, done, args...); };
+}
+}
+
+namespace cra {
+namespace {
+@HELPER@
+void TestRedirect(FetchDone answer) {
+  auto owned = std::make_unique<network::SimpleURLLoader>();
+  auto* loader = owned.get();
+  @CALLBACK@
+  InFlight().insert(std::move(owned));
+  auto callback = loader->callback;
+  callback({}, {}, {}, nullptr);
+  assert(InFlight().empty());
+}
+}
+
+@interface CraEngineRuntime : NSObject
+@end
+@implementation CraEngineRuntime
+@METHOD@
+@end
+
+int main() {
+  @autoreleasepool {
+    assert([CraEngineRuntime piChecksPluginRedirects]);
+    cra::TestRedirect(^(NSInteger code, NSString* url, NSString* mime, NSString* body) {
+      assert(code == 302 && [url isEqualToString:@"https://example.test/next"]);
+      assert(mime.length == 0 && body.length == 0);
+      exit(0);
+    });
+  }
+  dispatch_main();
+}

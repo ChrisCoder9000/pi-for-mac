@@ -164,12 +164,10 @@ private struct PiPendingHistory: View {
                          (working ? "Waiting for Chromium" : delayed ? "Retry at next launch" : "Queued history"))
                         .lineLimit(2)
                     Spacer()
-                    if !working {
-                        if delayed {
-                            Button("Retry") { model.retryBrowserJob(job) }.disabled(queue.taking || queue.engine == nil)
-                        }
-                        Button("Stop…") { stopping = job }
+                    if !working && delayed {
+                        Button("Retry") { model.retryBrowserJob(job) }.disabled(queue.taking || queue.engine == nil)
                     }
+                    if queue.canStop(job) { Button("Stop…") { stopping = job } }
                 }
             }
             if let message = model.browserQueueWarning { Text(verbatim: message) }
@@ -181,7 +179,7 @@ private struct PiPendingHistory: View {
             Button("Stop Import", role: .destructive) { model.stopBrowserJob(job) }
             Button("Cancel", role: .cancel) {}
         } message: { job in
-            Text("Pi will remove the queued history for \(model.browserTarget(job.profile)). Pages already added to Chromium and local suggestions stay in place.")
+            Text("Pi will drop the remaining pages for \(model.browserTarget(job.profile)) and won’t retry them. Chromium may finish the current batch. Existing history and local suggestions stay in place.")
         }
     }
 }
@@ -746,11 +744,14 @@ private struct ProgressStep: View {
                 LazyVGrid(columns: cols, alignment: .leading, spacing: gap) {
                     ForEach(model.categories) { CategoryTile(category: $0, c: c, height: compact ? 52 : 64) }
                 }
+                // Keep Stop available while the other import tiles animate.
+                if model.browserPending > 0 {
+                    PiPendingHistory(model: model).foregroundStyle(c.caption)
+                }
                 // The notes follow the grid, so they never run into the tiles.
                 if model.finished {
                     VStack(alignment: .leading, spacing: 4) {
                         ForEach(model.failures, id: \.self) { Text($0).lineLimit(2) }
-                        if model.browserPending > 0 { PiPendingHistory(model: model) }
                         ForEach(model.browserOutcomes.indices, id: \.self) { index in
                             Text(verbatim: model.browserOutcomes[index])
                         }

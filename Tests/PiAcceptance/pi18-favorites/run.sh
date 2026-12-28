@@ -23,7 +23,7 @@ xcrun swiftc -swift-version 5 -emit-module -emit-library -module-name CraEngine 
     "$fixture/Loopback.swift" -o "$tmp/libCraEngine.dylib" -Xlinker -install_name -Xlinker @rpath/libCraEngine.dylib \
     -emit-module-path "$tmp/CraEngine.swiftmodule"
 xcrun swiftc -swift-version 5 -parse-as-library "${CRACORE[@]}" -I "$tmp" -L "$tmp" -lCraEngine \
-    Sources/Cra/Perf/Perf.swift Sources/Cra/Services/{CraLog,Scheduler,Persistence,LiveFolderManager,LiveFolderPluginStore}.swift \
+    Sources/Cra/Perf/Perf.swift Sources/Cra/Services/{CraLog,Scheduler,Persistence,LiveFolderManager,LiveFolderPluginStore,PiRestrictedFetch}.swift \
     Tests/Support/ManualScheduler.swift "$tmp/Store.swift" "$fixture/Checks.swift" -o "$tmp/test"
 python3 -I -S "$fixture/server.py" "$tmp" &
 server=$!

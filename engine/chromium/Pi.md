@@ -1,0 +1,48 @@
+# Building the Pi test engine on macOS
+
+Use this path to build the Live Folder redirect change from source. The local browser build normally uses a pinned binary. Its Chromium version alone cannot identify the redirect implementation.
+
+## Read-only checks
+
+From the repository root, run the preflight with the intended build volume and an existing checkout of [depot_tools](https://chromium.googlesource.com/chromium/src/+/main/docs/mac_build_instructions.md). The defaults are `~/pi-chromium.noindex` and `$DEPOT_TOOLS` or `~/cef-build.noindex/depot_tools`. Use a separate, initially empty workspace. The default action reads prerequisites and leaves the workspace untouched.
+
+For the Preview 21 workspace, depot_tools was installed under `work/pi21/depot_tools`. From the Pi repository use the following export in the same shell as the commands below. On another machine set it to the absolute path of that machine's checkout.
+
+```sh
+export DEPOT_TOOLS="$(cd ../../../work/pi21/depot_tools && pwd -P)"
+```
+
+```sh
+python3 -IBS scripts/pi-chromium.py --root "$HOME/pi-chromium.noindex"
+python3 -IBS scripts/test-pi-chromium.py
+```
+
+The project's estimate for one CPU is about 45 GB for the checkout and engine. Leave additional room for the host, temporary output and any depot_tools cache. Use Xcode and its macOS SDK. The offline checks compile the bridge method and redirect callback with local Objective-C++ test doubles. They verify link failure with an old fetch object, loader disposal and asynchronous response delivery. They do not prove network behavior.
+
+## Build and verify
+
+```sh
+python3 -uIBS scripts/pi-chromium.py rebuild --root "$HOME/pi-chromium.noindex"
+```
+
+The initial sync downloads the pinned Chromium tag and its dependencies. Later runs reuse the dedicated checkout. The command applies the Pi layer, checks the staged bridge bytes, generates the native build and compiles Chromium. It then builds an ad hoc Pi app in a new `host-*` directory within that workspace. It does not install, publish or replace the vendor engine. The printed host directory contains the app at `build/Pi.app`.
+
+### Resuming a build
+
+Only run one build at a time in each workspace. Wait for any active sync, hooks or compile to exit. If a stage stopped, restore sufficient free space and rerun the same `rebuild` command with the same root and depot_tools. Leave the existing checkout and output in place.
+
+The fresh 45 GB estimate applies until Git has the pinned source commit and its Chromium entry point in a workspace marked for this tag with the expected origin. An empty repository or a temporary pack alone cannot resume a Git transfer. If the source tag is available but the `.cra-tag` completion stamp is missing, the builder reruns sync and hooks, reusing completed Git objects. An interrupted pack transfer may restart from its beginning. After a successful sync, the builder checks the tag and reuses the native output directory.
+
+The builder checks free space before and after each long stage and every three seconds during the stage. Below the 6 GiB reserve it stops its own stage and exits with status 71. It never removes files to make room. The reserve protects the system and does not guarantee enough capacity to finish.
+
+### Verifying the result
+
+The final gate checks for the engine selector, compares the framework UUID with the compiled output, verifies the app signature and runs the full loopback transport test in a disposable profile. A redirect to `/login` must reach the caller as an empty HTTP 302 response without a request to that path. The lifecycle-only option skips this assertion and does not qualify as a rebuild check.
+
+To repeat verification, use the actual path printed during the build.
+
+```sh
+python3 -uIBS scripts/pi-chromium.py verify --root "$HOME/pi-chromium.noindex" --app "$PI_APP"
+```
+
+The [pinned SimpleURLLoader contract](https://github.com/chromium/chromium/blob/159.0.8154.113/services/network/public/cpp/simple_url_loader.h#L156-L165) permits the callback to dispose of the loader. Its [redirect implementation](https://github.com/chromium/chromium/blob/159.0.8154.113/services/network/public/cpp/simple_url_loader.cc#L2064-L2078) checks the loader lifetime before following another hop. The Swift host decides separately whether a destination has approval.

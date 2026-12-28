@@ -163,6 +163,20 @@ import CraCore
         await feed.refresh()
         let repeated = try snapshot(folder)
         precondition(first == repeated)
+        let journal = SettingsSyncService.sidebarRecoveryFile
+        try Data("interrupted".utf8).write(to: journal)
+        do {
+            _ = try await feed.payload(scope)
+            fatalError("Read a partial sidebar during recovery")
+        } catch { precondition((error as NSError).code == NSFileReadNoPermissionError) }
+        await feed.refresh()
+        let duringUndo = try snapshot(folder)
+        precondition(first == duringUndo && feed.message?.contains("Undo Last Sidebar Import") == true)
+        try fs.removeItem(at: journal)
+        await feed.refresh()
+        let afterUndo = try snapshot(folder)
+        precondition(first == afterUndo && sync.error == nil)
+        print("PASS  Interrupted sidebar undo paused selective sync and preserved its last complete copy")
         let broken = try noteStore.save(approved, title: approved.title, body: "Edited ![missing](pending.png)")
         do {
             _ = try await feed.payload(scope)

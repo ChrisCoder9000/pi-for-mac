@@ -398,6 +398,9 @@ extension LiveFolderManager {
               let entry = LiveFolderPluginStore.shared.entries[configuration.id], let context = store.liveRequestContext(id) else { return }
         guard let token = accessToken(id) else { return }
         if refreshing.contains(id) { if force { pendingRefresh.insert(id) }; return }
+        // A timer cannot restore a missing engine capability. Allow a new
+        // engine to retry immediately even if the failure was persisted.
+        if !force, live.lastError == .engineUpdate, !PiRestrictedFetch.canCheckRedirects { return }
         if !force, let last = live.lastFetch, store.clock.now.timeIntervalSince(last) < Self.minimumInterval, live.lastError == nil { return }
         if force { consecutiveRetries[id] = 0 }
         refreshing.insert(id)
@@ -493,7 +496,7 @@ extension LiveFolderManager {
                 consecutiveRetries[id, default: 0] += 1
                 note(error, folder: id)
                 let code = error.localizedDescription.replacingOccurrences(of: "Error: ", with: "")
-                store.applyLiveFailure(LiveFolderError(rawValue: code) ?? .unexpectedPage, to: id, context: context)
+                store.applyLiveFailure((error as? LiveFolderError) ?? LiveFolderError(rawValue: code) ?? .unexpectedPage, to: id, context: context)
                 if case LiveFolderPluginError.pluginFailed(_, let state) = error, !state.isEmpty, state != configuration.state {
                     var updated = configuration
                     updated.state = state
@@ -508,7 +511,9 @@ extension LiveFolderManager {
     }
 
     private func note(_ error: Error, folder: UUID) {
-        let message = error.localizedDescription
+        let message = (error as? LiveFolderError) == .engineUpdate
+            ? "Live refresh paused because this engine cannot check redirects before following them."
+            : error.localizedDescription
         diagnostics[folder] = message
         CraLog.note("live folder \(folder.uuidString.prefix(8)): \(message)")
     }

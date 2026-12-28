@@ -158,6 +158,20 @@ extension DownloadHistory {
         DownloadList.library(entries: entries, live: live, query: query, incognito: incognito) { FileManager.default.fileExists(atPath: $0) }
     }
 
+    /// Only old, finished entries predate profile tracking. A live row's owner
+    /// stays in the transfer index after cancellation or failure, even when
+    /// another profile has an active download with the same Chromium ID.
+    func matches(_ row: Listed, filter: DownloadFilter) -> Bool {
+        guard !filter.isEmpty else { return true }
+        switch row {
+        case .finished(let entry):
+            return filter.shows(profile: entry.profile ?? "Default")
+        case .live(let transfer):
+            guard let profile = transfers.profile(for: transfer.id) else { return false }
+            return filter.shows(profile: profile)
+        }
+    }
+
     /// Running or paused: quitting would cancel it.
     var hasRunningDownloads: Bool { live.contains(where: \.running) }
 

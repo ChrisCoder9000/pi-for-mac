@@ -30,6 +30,9 @@ async function stop() {
 }
 async function check(client, link, status, title) {
   const {page, engine, issues} = client;
+  // Both headless engines stay open during revocation. Bring the intended
+  // page forward so its animation frames can drive a real button click.
+  await page.bringToFront();
   if (link) {
     await page.goto(link);
     if (!title) await page.locator('button').click();

@@ -18,18 +18,80 @@ final class BoostStore {
     func boost(_ id: UUID) -> Boost? { nil }
 }
 
+private extension BoostEditorView {
+    // Measure the actual popover content without showing a system popover.
+    // The test background makes the otherwise transparent controls readable.
+    func measureAdvanced(at out: URL, appearance: NSAppearance.Name) throws {
+        let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
+                            backing: .buffered, defer: false)
+        panel.appearance = NSAppearance(named: appearance)!
+        panel.isReleasedWhenClosed = false
+        let host = NSHostingView(rootView: advanced.background(Color(white: 0.94)))
+        panel.contentView = host
+        let size = host.fittingSize
+        panel.setFrame(NSRect(origin: NSPoint(x: -100000, y: -100000), size: size), display: false)
+        defer { panel.close() }
+        host.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.09))
+        host.layoutSubtreeIfNeeded()
+        host.displayIfNeeded()
+        CATransaction.flush()
+        precondition(!panel.isVisible && !panel.isKeyWindow && !NSApp.isActive)
+        let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
+        host.cacheDisplay(in: host.bounds, to: rep)
+        try rep.representation(using: .png, properties: [:])!.write(to: out.appendingPathComponent("advanced.png"))
+        print("Advanced controls", host.bounds.size, rep.pixelsWide, rep.pixelsHigh)
+    }
+}
+
 @main @MainActor enum Check {
+    private enum Scene: String, CaseIterable {
+        case editor, code, tinted, javascript
+        var isCode: Bool { self == .code || self == .javascript }
+    }
+
+    private static func textView(in view: NSView) -> NSTextView? {
+        if let text = view as? NSTextView { return text }
+        for child in view.subviews {
+            if let text = textView(in: child) { return text }
+        }
+        return nil
+    }
+
     static func main() throws {
         NSApplication.shared.setActivationPolicy(.prohibited)
         BoostFontCell.debugMeasure()
         let out = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
-        for code in [false, true] {
+        for scene in Scene.allCases {
             var first: Data?
             for appearance in [NSAppearance.Name.aqua, NSAppearance.Name.darkAqua] {
                 let mode = appearance == .aqua ? "light" : "dark"
-                let boost = Boost(host: "fixture.invalid", name: "My Boost")
+                var boost = Boost(host: "fixture.invalid", name: "My Boost")
+                if scene == .tinted {
+                    boost.hue = 0.63
+                    boost.strength = 0.82
+                    boost.darkHue = 0.38
+                    boost.invert = true
+                    boost.font = Boost.editorFontIndices.last
+                    boost.textScale = 1.25
+                    boost.textCase = .upper
+                }
+                if scene == .javascript {
+                    boost.css = "body { color: teal; }"
+                    boost.js = "// Synthetic editor sample"
+                }
                 let model = BoostEditorModel(boost: boost, source: BoostStore(), isNew: true)
-                model.showingCode = code
+                if scene == .editor {
+                    try BoostEditorView(model: model).measureAdvanced(at: out.appendingPathComponent(mode), appearance: appearance)
+                }
+                var widths = [CGFloat]()
+                model.onWidth = { widths.append($0) }
+                if scene.isCode { model.setCode(true) }
+                if scene == .javascript {
+                    model.codeIsJS = true
+                    model.togglePicker()
+                    precondition(model.picking)
+                }
                 let panel = BoostEditorPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
                                              backing: .buffered, defer: false)
                 panel.appearance = NSAppearance(named: appearance)!
@@ -40,7 +102,7 @@ final class BoostStore {
                 let host = FirstClickHostingView(rootView: BoostEditorView(model: model))
                 host.sizingOptions = []
                 panel.contentView = host
-                let width: CGFloat = code ? 480 : 183
+                let width: CGFloat = scene.isCode ? 480 : 183
                 panel.setFrame(NSRect(x: -100000, y: -100000, width: width, height: 588), display: false)
                 host.layoutSubtreeIfNeeded()
                 RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.09))
@@ -50,13 +112,23 @@ final class BoostStore {
                 precondition(!panel.isVisible && !panel.isKeyWindow && !NSApp.isActive)
                 let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
                 host.cacheDisplay(in: host.bounds, to: rep)
-                let file = (code ? "code" : "editor") + ".png"
+                if scene.isCode {
+                    let source = scene == .javascript ? boost.js : boost.css
+                    precondition(textView(in: host)?.string == source, "wrong editor source")
+                }
+                let file = scene.rawValue + ".png"
                 let png = rep.representation(using: .png, properties: [:])!
                 try png.write(to: out.appendingPathComponent(mode).appendingPathComponent(file))
                 print(mode, file, rep.pixelsWide, rep.pixelsHigh)
                 // The editor deliberately uses its own light palette in both host appearances.
                 if let first { precondition(png == first, "host appearance changed " + file) }
                 first = png
+                if scene.isCode {
+                    model.setCode(false)
+                    precondition(widths == [480, 183])
+                    precondition(!model.showingCode && !model.codeIsJS && !model.picking)
+                    precondition(model.boost == boost, "view switching edited the source")
+                }
                 panel.close()
             }
         }

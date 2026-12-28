@@ -1,3 +1,13 @@
+Preview 21
+
+Live Folders retain saved items when the engine cannot check redirects before sending a request. Signed-in refreshes and Gmail previews pause on those builds. Public RSS feeds can refresh without cookies.
+
+When undoing a sidebar import, you can keep titles and Space themes you edited. Pi can resume an interrupted undo before sharing changes.
+
+You can stop pending history imports. A batch that Chromium has already started may finish. Earlier entries stay in your history.
+
+The Library’s profile filter now includes ongoing downloads. Pi also refines the Boost editor, the colors in Settings and the theme editor’s sun and moon animations.
+
 Preview 20
 
 Pi can now show an empty window before starting Chromium. Your first click, shortcut or link starts the browser. Windows with tabs to restore still load right away.

@@ -1,0 +1,341 @@
+#import <Foundation/Foundation.h>
+
+#include <cassert>
+#include <map>
+#include <memory>
+#include <set>
+#include <string>
+#include <vector>
+
+@class CraBrowser;
+template <class T> using raw_ptr = T*;
+
+namespace base {
+class SupportsUserData {
+ public:
+  struct Data {
+    virtual ~Data() = default;
+  };
+  void SetUserData(const void* key, std::unique_ptr<Data> data) { data_[key] = std::move(data); }
+  Data* GetUserData(const void* key) { return data_.count(key) ? data_.at(key).get() : nullptr; }
+  void RemoveUserData(const void* key) { data_.erase(key); }
+
+ private:
+  std::map<const void*, std::unique_ptr<Data>> data_;
+};
+template <class Source, class Observer> struct ScopedMultiSourceObservation {
+  explicit ScopedMultiSourceObservation(Observer*) {}
+  bool IsObservingSource(Source* source) { return sources.count(source); }
+  void AddObservation(Source* source) { sources.insert(source); }
+  void RemoveObservation(Source* source) { sources.erase(source); }
+  void RemoveAllObservations() { sources.clear(); }
+  std::set<Source*> sources;
+};
+struct FilePath {
+  std::string file;
+  std::string value() const { return file; }
+};
+}
+
+struct GURL {
+  std::string url;
+  bool is_valid() const { return !url.empty(); }
+  std::string spec() const { return url; }
+  bool operator==(const GURL&) const = default;
+};
+std::string UTF8(NSString* value) { return value.UTF8String; }
+NSString* NS(const std::string& value) { return @(value.c_str()); }
+
+namespace download {
+struct DownloadUrlParameters {
+  void set_file_path(const base::FilePath&) {}
+  void set_prompt(bool prompt) { assert(!prompt); }
+};
+class DownloadItem : public base::SupportsUserData {
+ public:
+  enum State { IN_PROGRESS, COMPLETE, CANCELLED, INTERRUPTED };
+  enum Disposition { TARGET_DISPOSITION_PROMPT, AUTO };
+  struct Observer {
+    virtual void OnDownloadUpdated(DownloadItem*) = 0;
+    virtual void OnDownloadRemoved(DownloadItem*) = 0;
+    virtual void OnDownloadDestroyed(DownloadItem*) = 0;
+  };
+  DownloadItem(CraBrowser* owner, uint32_t id) : owner(owner), id(id) {}
+  ~DownloadItem() { if (observer) observer->OnDownloadDestroyed(this); }
+  void AddObserver(Observer* value) { assert(!observer); observer = value; }
+  void RemoveObserver(Observer* value) { assert(observer == value); observer = nullptr; }
+  uint32_t GetId() const { return id; }
+  State GetState() const { return state; }
+  bool IsTransient() const { return transient; }
+  bool IsPaused() const { return paused; }
+  void Pause() { paused = true; report(); }
+  void Resume(bool user) { assert(user); paused = false; report(); }
+  void Cancel(bool user) { cancelled_by_user = user; state = CANCELLED; report(); }
+  GURL GetOriginalUrl() const { return original; }
+  GURL GetURL() const { return original; }
+  base::FilePath GetFullPath() const { return {"fixture"}; }
+  base::FilePath GetTargetFilePath() const { return GetFullPath(); }
+  base::FilePath GetFileNameToReportUser() const { return GetFullPath(); }
+  std::string GetSuggestedFilename() const { return "fixture"; }
+  Disposition GetTargetDisposition() const { return AUTO; }
+  int64_t GetTotalBytes() const { return total; }
+  int64_t GetReceivedBytes() const { return 1; }
+  int PercentComplete() const { return 1; }
+  void report() { if (observer) observer->OnDownloadUpdated(this); }
+
+  __strong CraBrowser* owner;
+  uint32_t id;
+  Observer* observer = nullptr;
+  State state = IN_PROGRESS;
+  bool transient = false, paused = false, cancelled_by_user = false;
+  GURL original{"https://example.test/fixture"};
+  int64_t total = 100;
+};
+}
+using Item = download::DownloadItem;
+
+namespace content {
+struct DownloadManager {
+  struct Observer {
+    virtual void OnDownloadCreated(DownloadManager*, Item*) = 0;
+    virtual void ManagerGoingDown(DownloadManager*) = 0;
+  };
+  void AddObserver(Observer* value) { assert(!observer); observer = value; }
+  void RemoveObserver(Observer* value) { assert(observer == value); observer = nullptr; }
+  void add(Item& item) { items[item.id] = &item; observer->OnDownloadCreated(this, &item); }
+  Item* GetDownload(uint32_t id) { return items.count(id) ? items.at(id) : nullptr; }
+  void DownloadUrl(std::unique_ptr<download::DownloadUrlParameters>) { ++requests; }
+  Observer* observer = nullptr;
+  std::map<uint32_t, Item*> items;
+  int requests = 0;
+};
+struct DownloadRequestUtils {
+  static auto CreateDownloadForWebContentsMainFrame(void*, const GURL&, int) {
+    return std::make_unique<download::DownloadUrlParameters>();
+  }
+};
+}
+constexpr int MISSING_TRAFFIC_ANNOTATION = 0;
+struct Profile {
+  bool IsSystemProfile() { return false; }
+  content::DownloadManager* GetDownloadManager() { return &manager; }
+  std::vector<Profile*> GetAllOffTheRecordProfiles() { return private_profiles; }
+  std::vector<Profile*> private_profiles;
+  content::DownloadManager manager;
+};
+struct TestPage {
+  Profile* profile;
+  Profile* GetBrowserContext() { return profile; }
+};
+struct ProfileManagerObserver {
+  virtual void OnProfileAdded(Profile*) = 0;
+  virtual void OnProfileManagerDestroying() = 0;
+};
+struct ProfileObserver {
+  virtual void OnOffTheRecordProfileCreated(Profile*) = 0;
+  virtual void OnProfileWillBeDestroyed(Profile*) = 0;
+};
+struct ProfileManager {
+  std::vector<Profile*> GetLoadedProfiles() { return profiles; }
+  void AddObserver(ProfileManagerObserver* value) { observer = value; }
+  void RemoveObserver(ProfileManagerObserver*) { observer = nullptr; }
+  std::vector<Profile*> profiles;
+  ProfileManagerObserver* observer;
+};
+struct BrowserProcess {
+  ProfileManager* profile_manager() { return &manager; }
+  ProfileManager manager;
+} process;
+auto* g_browser_process = &process;
+
+#include "cra/downloads.mm"
+
+enum CraDownloadState { CraDownloadStateComplete, CraDownloadStateCancelled, CraDownloadStateInterrupted,
+                        CraDownloadStateInProgress, CraDownloadStateRemoved };
+enum CraDownloadControl { CraDownloadControlPause, CraDownloadControlResume, CraDownloadControlCancel };
+@interface CraDownloadInfo : NSObject
+@property uint32_t identifier;
+@property BOOL paused, saveAs;
+@property CraDownloadState state;
+@property int64_t receivedBytes, totalBytes;
+@property int percent;
+@property(copy) NSString *url, *fullPath, *suggestedName;
+@end
+@implementation CraDownloadInfo
+@end
+
+@interface Sink : NSObject
+@property(strong) CraDownloadInfo* latest;
+@property NSUInteger updates;
+@end
+@implementation Sink
+- (void)browser:(CraBrowser*)browser didUpdateDownload:(CraDownloadInfo*)info {
+  self.latest = info;
+  self.updates++;
+  if (info.state == CraDownloadStateRemoved) {
+    assert(!cra::ControlDownload(info.identifier, cra::DownloadControl::kPause));
+  }
+}
+@end
+
+@interface CraBrowser : NSObject {
+ @public
+  TestPage* _contents;
+  BOOL _isClosed, _agentDownloadActive, _agentDownloadCancelled;
+  GURL _agentDownloadURL;
+  base::FilePath _agentDownloadPath;
+  uint32_t _agentDownloadToken;
+  std::set<uint32_t> _agentFinishedDownloads;
+  void (^_agentDownloadUpdate)(CraDownloadInfo*);
+}
+@property BOOL isAgent;
+@property(strong) Sink* delegate;
+@end
+@implementation CraBrowser
+@AGENT@
+@CONTROL@
+@end
+
+CraBrowser* DownloadPage(Item* item) { return item->owner; }
+@REPORT@
+
+static CraBrowser* ordinary() {
+  CraBrowser* page = [CraBrowser new];
+  page.delegate = [Sink new];
+  return page;
+}
+
+int main() {
+  @autoreleasepool {
+    Profile home, work, private_profile;
+    home.private_profiles = {&private_profile};
+    process.manager.profiles = {&home};
+    cra::StartDownloads(ReportDownload);
+    process.manager.observer->OnProfileAdded(&work);
+    auto* a = ordinary();
+    auto* b = ordinary();
+    auto* c = ordinary();
+    Item first(a, 71), second(b, 71), third(c, 71);
+    home.manager.add(first);
+    work.manager.add(second);
+    private_profile.manager.add(third);
+    auto ta = a.delegate.latest.identifier;
+    auto tb = b.delegate.latest.identifier;
+    auto tc = c.delegate.latest.identifier;
+    assert(ta && tb && tc && ta != tb && tb != tc && ta != tc);
+    assert([CraBrowser controlDownload:tb action:CraDownloadControlPause]);
+    assert(!first.paused && second.paused && !third.paused && b.delegate.latest.identifier == tb);
+    assert([CraBrowser controlDownload:tb action:CraDownloadControlResume]);
+    assert(!second.paused && !b.delegate.latest.paused);
+    assert([CraBrowser controlDownload:tc action:CraDownloadControlCancel]);
+    assert(third.cancelled_by_user && !first.cancelled_by_user && !second.cancelled_by_user);
+    assert(![CraBrowser controlDownload:tc action:CraDownloadControlCancel]);
+    assert(![CraBrowser controlDownload:0 action:CraDownloadControlCancel]);
+    assert(![CraBrowser controlDownload:71 action:CraDownloadControlCancel]);
+    puts("PASS same local ID in two regular profiles and one private profile, pause, resume and cancel");
+
+    second.observer->OnDownloadRemoved(&second);
+    assert(b.delegate.latest.state == CraDownloadStateRemoved && b.delegate.latest.identifier == tb);
+    Item replacement(b, 71);
+    work.manager.add(replacement);
+    assert(b.delegate.latest.identifier != tb);
+    assert(![CraBrowser controlDownload:tb action:CraDownloadControlCancel]);
+    assert(!replacement.cancelled_by_user && !first.cancelled_by_user);
+    const auto still_live = b.delegate.latest.identifier;
+    Item shadow(b, 71);
+    work.manager.add(shadow);
+    assert(![CraBrowser controlDownload:still_live action:CraDownloadControlPause]);
+    assert(!shadow.paused && !replacement.paused && !first.paused);
+    uint32_t stale;
+    {
+      Item disappearing(b, 72);
+      work.manager.add(disappearing);
+      stale = b.delegate.latest.identifier;
+      work.manager.items.erase(72);
+    }
+    assert(!cra::Tokens().local_ids.count(stale));
+    Item reused(b, 72);
+    work.manager.add(reused);
+    assert(![CraBrowser controlDownload:stale action:CraDownloadControlCancel]);
+    assert(!reused.cancelled_by_user);
+    puts("PASS removal callback rejected reentrant controls, destruction and local-ID reuse retired old tokens");
+
+    Item historical(b, 0), transient(b, 15);
+    historical.state = Item::COMPLETE;
+    transient.transient = true;
+    auto before = b.delegate.updates;
+    work.manager.add(historical);
+    work.manager.add(transient);
+    historical.report();
+    assert(!transient.observer && b.delegate.updates == before);
+    historical.state = Item::IN_PROGRESS;
+    historical.report();
+    auto resumed = b.delegate.latest.identifier;
+    assert(resumed && [CraBrowser controlDownload:resumed action:CraDownloadControlPause]);
+    assert(historical.paused && !first.paused);
+    work.manager.observer->ManagerGoingDown(&work.manager);
+    assert(![CraBrowser controlDownload:resumed action:CraDownloadControlResume]);
+    assert(historical.paused);
+    puts("PASS transient filtering, quiet history, resumed ID zero and manager shutdown");
+
+    TestPage agent_page{&private_profile};
+    CraBrowser* agent = [CraBrowser new];
+    agent.isAgent = YES;
+    agent->_contents = &agent_page;
+    __block uint32_t latest = 0;
+    __block int reports = 0;
+    __block CraDownloadState state;
+    void (^update)(CraDownloadInfo*) = ^(CraDownloadInfo* info) {
+      reports++;
+      latest = info.identifier;
+      state = info.state;
+    };
+    NSString* url = @"https://example.test/fixture";
+    assert([agent startAgentDownload:url path:@"fixture" update:update]);
+    assert(![agent agentDownloadReady]);
+    Item requested(agent, 71);
+    assert([agent agentDownloadTakes:&requested]);
+    private_profile.manager.add(requested);
+    const auto request = latest;
+    assert(request && request != ta && request != tc && state == CraDownloadStateInProgress);
+    [agent cancelAgentDownload];
+    assert(requested.cancelled_by_user && !first.cancelled_by_user && [agent agentDownloadReady]);
+    assert(latest == request && state == CraDownloadStateCancelled);
+    assert([agent startAgentDownload:url path:@"fixture" update:update]);
+    requested.report();
+    assert(![agent agentDownloadReady]);
+    Item repeated(agent, 71);
+    private_profile.manager.add(repeated);
+    assert(latest && latest != request && [agent agentDownloadTakes:&repeated]);
+    auto repeat = latest;
+    repeated.state = Item::COMPLETE;
+    repeated.report();
+    assert([agent agentDownloadReady] && latest == repeat && state == CraDownloadStateComplete);
+    puts("PASS agent cancel used its own token, then same URL and ID got a new token despite a late old event");
+
+    assert([agent startAgentDownload:url path:@"fixture" update:update]);
+    [agent cancelAgentDownload];
+    Item late(agent, 71);
+    private_profile.manager.add(late);
+    assert(late.state == Item::CANCELLED && state == CraDownloadStateCancelled && [agent agentDownloadReady]);
+    assert(latest != repeat && !first.cancelled_by_user && private_profile.manager.requests == 3);
+    puts("PASS agent cancellation before the item exists completes without touching a sibling profile");
+
+    assert([agent startAgentDownload:url path:@"fixture" update:update]);
+    Item oversize(agent, 71);
+    oversize.total = 65 * 1024 * 1024;
+    const auto prior = reports;
+    private_profile.manager.add(oversize);
+    assert(oversize.state == Item::CANCELLED && state == CraDownloadStateCancelled && [agent agentDownloadReady]);
+    assert(!oversize.cancelled_by_user && !first.cancelled_by_user && prior + 1 == reports);
+    puts("PASS synchronous oversize cancellation sends the agent one terminal update");
+
+    cra::Tokens().next = UINT32_MAX;
+    Item last(a, 81), overflow(a, 82);
+    assert(cra::DownloadToken(&last) == UINT32_MAX);
+    assert(!cra::DownloadToken(&overflow));
+    assert(cra::DownloadToken(&first) == ta && [CraBrowser controlDownload:ta action:CraDownloadControlPause]);
+    assert(first.paused && !overflow.paused);
+    puts("PASS exhaustion refuses new identifiers instead of wrapping or stealing existing tokens");
+  }
+}

@@ -1744,6 +1744,7 @@
 "Refresh · %@" = "Yenile · %@";
 "%@. Click to try again." = "%@. Yeniden denemek için tıklayın.";
 "Failed to update" = "Güncellenemedi";
+"Live refresh needs a newer browser engine" = "Canlı yenileme için daha yeni bir tarayıcı motoru gerekiyor";
 "Open Picture in Picture" = "Resim İçinde Resim’i Aç";
 "Close Mini Player" = "Mini Oynatıcıyı Kapat";
 "Previous Track" = "Önceki Parça";

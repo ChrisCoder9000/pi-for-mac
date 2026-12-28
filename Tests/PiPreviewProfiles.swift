@@ -80,12 +80,15 @@ final class LiveCalendarClient {
     func state(for favorite: String, profilePath: String?) -> State? { State(signedOut: !failed, failed: failed) }
 }
 typealias OutlookClient = LiveCalendarClient
+enum PiRestrictedFetch {
+    static var canCheckRedirects = true
+}
 enum CraEngineRuntime {
     struct Request {
         let url: String
         let profile: String?
         let callback: (Int, String, String, String) -> Void
-        func respond(_ status: Int, _ body: String = "") { callback(status, "", "", body) }
+        func respond(_ status: Int, _ body: String = "", final: String? = nil) { callback(status, final ?? url, "", body) }
     }
     static var requests: [Request] = []
     static func fetchPluginURL(_ url: String, headers: [String:String]?, profilePath: String?,
@@ -276,6 +279,21 @@ enum CraEngineRuntime {
             message?.action()
             check(opened.last == url && card.snapshot == nil, "unavailable action opened the wrong tab")
         }
+        card.hover(one, target: a)
+        await pause(310)
+        CraEngineRuntime.requests.last!.respond(200, fixture, final: "https://example.invalid/elsewhere")
+        check(inbox == nil && card.snapshot is PreviewMessageCard, "unexpected final URL provided an inbox")
+        card.leave(one)
+        await pause(210)
+        PiRestrictedFetch.canCheckRedirects = false
+        let prior = CraEngineRuntime.requests.count
+        card.hover(two, target: b)
+        await pause(310)
+        check(CraEngineRuntime.requests.count == prior && inbox == nil, "incompatible bridge received a Gmail request")
+        let unavailable = card.snapshot as? PreviewMessageCard
+        check(unavailable?.label == "Open Tab", "missing fallback for incompatible bridge")
+        unavailable?.action()
+        check(opened.last == mail && card.snapshot == nil, "fallback did not open the favorite")
         print("PASS B32 — \(count) assertions including dwell approval, profile cancellation and provider-specific unavailable cards")
     }
 }

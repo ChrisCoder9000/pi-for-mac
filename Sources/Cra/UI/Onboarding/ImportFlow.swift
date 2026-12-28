@@ -337,7 +337,7 @@ final class ImportFlowModel {
         store.retryBrowserHistory(job)
     }
     func stopBrowserJob(_ job: WholeHistoryImport.Job) {
-        browserQueueWarning = store.stopBrowserHistory(job) ? nil : "Could not stop this import. Check whether Chromium started it."
+        browserQueueWarning = store.stopBrowserHistory(job) ? nil : "Could not stop this import. It may have finished, or Pi could not remove its queued file."
     }
 
     private var historyTileState: ImportCategory.State {
@@ -1226,7 +1226,9 @@ extension ImportFlowModel {
                     guard let self else { return }
                     self.browserPending = max(0, self.browserPending - 1)
                     if count == WholeHistoryHandoff.stopped {
-                        self.browserOutcomes.append(name + " · Stopped before delivery")
+                        self.browserOutcomes.append(name + " · Removed from the queue")
+                    } else if count == WholeHistoryHandoff.revoked {
+                        self.browserOutcomes.append(name + " · Stopped. Pages already sent to Chromium may remain.")
                     } else if count < 0 {
                         self.browserFailed += 1
                         self.browserOutcomes.append(name + " · Failed. Review this profile again to retry.")

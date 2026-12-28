@@ -781,10 +781,10 @@ private final class LibraryListView: NSView, NSTextFieldDelegate, NSTableViewDat
             showEmptyMedia(scanned: all)
         case .downloads:
             // Running, failed and cancelled downloads too, as in the tray (#245).
-            let all = DownloadHistory.shared.library(query: "", incognito: incognito)
-            let shown = (needle.isEmpty ? all : DownloadHistory.shared.library(query: query, incognito: incognito)).filter {
-                guard case .finished(let e) = $0 else { return downloadFilter.isEmpty }
-                return downloadFilter.shows(profile: e.profile ?? "Default")
+            let history = DownloadHistory.shared
+            let all = history.library(query: "", incognito: incognito)
+            let shown = (needle.isEmpty ? all : history.library(query: query, incognito: incognito)).filter {
+                history.matches($0, filter: downloadFilter)
             }
             for (label, entries) in Self.grouped(shown, date: \.date) {
                 out.append(.header(label))

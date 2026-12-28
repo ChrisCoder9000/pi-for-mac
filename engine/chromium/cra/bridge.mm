@@ -1518,8 +1518,12 @@ void ReportDownload(download::DownloadItem* item, bool removed) {
     [browser agentDownloadItem:item];
     return;
   }
+  const uint32_t token = cra::DownloadToken(item);
+  if (!token) {
+    return;
+  }
   CraDownloadInfo* info = [[CraDownloadInfo alloc] init];
-  info.identifier = item->GetId();
+  info.identifier = token;
   info.paused = item->IsPaused();
   info.url = NS(item->GetURL().spec());
   info.fullPath = NS(item->GetTargetFilePath().value());
@@ -3077,7 +3081,7 @@ static BOOL UninstallExtensionIn(content::BrowserContext* context, NSString* ext
   BOOL _agentDownloadCancelled;
   GURL _agentDownloadURL;
   base::FilePath _agentDownloadPath;
-  uint32_t _agentDownloadID;
+  uint32_t _agentDownloadToken;
   std::set<uint32_t> _agentFinishedDownloads;
   void (^_agentDownloadUpdate)(CraDownloadInfo*);
 }
@@ -4256,10 +4260,10 @@ static TabSharingInfoBarDelegate* ShareInsteadBar(content::WebContents* contents
   _agentDownloadCancelled = NO;
   _agentDownloadURL = target;
   _agentDownloadPath = base::FilePath(UTF8(path));
-  if (_agentDownloadID) {
-    _agentFinishedDownloads.insert(_agentDownloadID);
+  if (_agentDownloadToken) {
+    _agentFinishedDownloads.insert(_agentDownloadToken);
   }
-  _agentDownloadID = 0;
+  _agentDownloadToken = 0;
   _agentDownloadUpdate = [update copy];
   std::unique_ptr<download::DownloadUrlParameters> params = content::DownloadRequestUtils::CreateDownloadForWebContentsMainFrame(
       _contents, target, MISSING_TRAFFIC_ANNOTATION);
@@ -4274,31 +4278,34 @@ static TabSharingInfoBarDelegate* ShareInsteadBar(content::WebContents* contents
 }
 
 - (void)cancelAgentDownload {
-  if (_isClosed) {
+  if (_isClosed || !_agentDownloadActive) {
     return;
   }
   _agentDownloadCancelled = YES;
-  if (_agentDownloadID) {
-    cra::ControlDownload(_agentDownloadID, cra::DownloadControl::kCancel);
+  if (_agentDownloadToken) {
+    cra::ControlDownload(_agentDownloadToken, cra::DownloadControl::kCancel);
   }
 }
 
 // Whether a download in this agent page is the one its agent asked for (the rest are cancelled).
 - (bool)agentDownloadTakes:(download::DownloadItem*)item {
-  return !_agentFinishedDownloads.count(item->GetId()) && !_agentDownloadCancelled && _agentDownloadActive &&
-         item->GetOriginalUrl() == _agentDownloadURL && (!_agentDownloadID || _agentDownloadID == item->GetId());
+  const uint32_t token = cra::DownloadToken(item);
+  return token && !_agentFinishedDownloads.count(token) && !_agentDownloadCancelled && _agentDownloadActive &&
+         item->GetOriginalUrl() == _agentDownloadURL && (!_agentDownloadToken || _agentDownloadToken == token);
 }
 
 // Whether a download is the one this agent page asked for, cancelled or not: a cancel that came before Chromium made
 // the item (the server hadn't answered yet) leaves it this page's to cancel and report, or the page never became free
 // to start the next one (#985).
 - (bool)agentDownloadIsOurs:(download::DownloadItem*)item {
-  return _agentDownloadActive && !_agentFinishedDownloads.count(item->GetId()) &&
-         (_agentDownloadID ? _agentDownloadID == item->GetId() : item->GetOriginalUrl() == _agentDownloadURL);
+  const uint32_t token = cra::DownloadToken(item);
+  return token && _agentDownloadActive && !_agentFinishedDownloads.count(token) &&
+         (_agentDownloadToken ? _agentDownloadToken == token : item->GetOriginalUrl() == _agentDownloadURL);
 }
 
 - (void)agentDownloadItem:(download::DownloadItem*)item {
-  if (_agentFinishedDownloads.count(item->GetId())) {
+  const uint32_t token = cra::DownloadToken(item);
+  if (_agentFinishedDownloads.count(token)) {
     return;
   }
   if (![self agentDownloadTakes:item] && ![self agentDownloadIsOurs:item]) {
@@ -4307,15 +4314,15 @@ static TabSharingInfoBarDelegate* ShareInsteadBar(content::WebContents* contents
     }
     return;
   }
-  _agentDownloadID = item->GetId();
+  _agentDownloadToken = token;
   constexpr int64_t kMax = 64 * 1024 * 1024;
-  if (item->GetState() == download::DownloadItem::IN_PROGRESS &&
-      (_agentDownloadCancelled || item->GetReceivedBytes() > kMax || item->GetTotalBytes() > kMax)) {
+  const bool cancel = item->GetState() == download::DownloadItem::IN_PROGRESS &&
+                      (_agentDownloadCancelled || item->GetReceivedBytes() > kMax || item->GetTotalBytes() > kMax);
+  if (cancel) {
     _agentDownloadCancelled = YES;
-    item->Cancel(/*user_cancel=*/false);
   }
   CraDownloadInfo* info = [[CraDownloadInfo alloc] init];
-  info.identifier = item->GetId();
+  info.identifier = token;
   info.url = NS(item->GetURL().spec());
   info.fullPath = NS(item->GetFullPath().value());
   info.suggestedName = NS(item->GetSuggestedFilename());
@@ -4330,6 +4337,14 @@ static TabSharingInfoBarDelegate* ShareInsteadBar(content::WebContents* contents
     info.state = CraDownloadStateInterrupted;
   } else {
     info.state = CraDownloadStateInProgress;
+  }
+  if (cancel) {
+    // Cancel can synchronously re-enter the observer and retire the item.
+    // Use only the captured result after that call, and only for this request.
+    item->Cancel(/*user_cancel=*/false);
+    if (!_agentDownloadActive || _agentDownloadToken != token) {
+      return;
+    }
   }
   if (_agentDownloadUpdate) {
     _agentDownloadUpdate(info);
@@ -5812,6 +5827,11 @@ views::View* PageHostBrowserView(BrowserWindowInterface* browser) {
      profilePath:(NSString*)profilePath
       completion:(void (^)(NSInteger, NSString*, NSString*, NSString*))completion {
   [self fetchURL:url headers:headers json:nil profilePath:profilePath restricted:NO completion:completion];
+}
+// Optional selector. An app linked against the previous engine can ask about
+// this capability without assuming that a Chromium version implies a fix.
++ (BOOL)piChecksPluginRedirects {
+  return cra::ChecksPluginRedirects();
 }
 + (void)fetchPluginURL:(NSString*)url
                headers:(NSDictionary<NSString*, NSString*>*)headers

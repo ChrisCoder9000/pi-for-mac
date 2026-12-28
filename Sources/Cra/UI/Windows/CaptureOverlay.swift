@@ -1470,10 +1470,21 @@ enum CaptureSound {
         return AudioServicesCreateSystemSoundID(url as CFURL, &id) == noErr ? id : nil
     }()
 
-    /// Settings ▸ Advanced "Play Cra sound effects" (Arc's "Play Arc sound effects").
+    /// Settings ▸ Advanced "Play Pi sound effects".
     static var enabled = true
+#if DEBUG
+    private(set) static var requests = 0
+    private(set) static var plays = 0
+#endif
 
     static func play() {
-        if enabled, let id { AudioServicesPlaySystemSound(id) }
+#if DEBUG
+        requests += 1
+#endif
+        guard enabled, let id else { return }
+#if DEBUG
+        plays += 1
+#endif
+        AudioServicesPlaySystemSound(id)
     }
 }

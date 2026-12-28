@@ -126,3 +126,138 @@ extension SidebarStore {
         if !jobs.isEmpty { refreshBrowserHistoryQueue() }
     }
 }
+
+/// Chromium holds an open SQLite statement until it runs out of rows. Unlinking
+/// the file cannot interrupt that reader. Supply at most one history-thread turn
+/// per statement and wait for its acknowledgement before releasing another.
+@MainActor
+final class PiHistoryDelivery {
+    static let batchSize = 499
+    private let file: URL
+    private let profilePath: String?
+    private let submit: WholeHistoryHandoff.Engine
+    private let done: @MainActor (Int) -> Void
+    private var preparation: Task<[Int64]?, Never>?
+    private var pending: UUID?
+    private var cancelled = false
+    private var identifiers: [Int64] = []
+    private var position = 0
+    private(set) var added = 0
+
+    init(file: URL, profilePath: String?, submit: @escaping WholeHistoryHandoff.Engine,
+         done: @escaping @MainActor (Int) -> Void) {
+        self.file = file
+        self.profilePath = profilePath
+        self.submit = submit
+        self.done = done
+    }
+
+    /// Keep only integer keys. Sorting a single time avoids repeated full-table
+    /// sorts and skips no surviving rows if a privacy action removes earlier
+    /// pages between batches. Pi's spool is a plain rowid table, never VACUUMed.
+    private nonisolated static func orderedIDs(_ file: URL) -> [Int64]? {
+        var db: OpaquePointer?
+        defer { sqlite3_close(db) }
+        guard !Task.isCancelled,
+              sqlite3_open_v2(file.path, &db, SQLITE_OPEN_READONLY | SQLITE_OPEN_NOFOLLOW, nil) == SQLITE_OK,
+              sqlite3_exec(db, "PRAGMA trusted_schema=OFF", nil, nil, nil) == SQLITE_OK else { return nil }
+        sqlite3_progress_handler(db, 1000, { _ in Task.isCancelled ? 1 : 0 }, nil)
+        var stmt: OpaquePointer?
+        defer { sqlite3_finalize(stmt) }
+        let query = "SELECT rowid FROM pages ORDER BY last_visit_time DESC, rowid ASC"
+        guard sqlite3_prepare_v2(db, query, -1, &stmt, nil) == SQLITE_OK else { return nil }
+        var keys: [Int64] = []
+        while true {
+            switch sqlite3_step(stmt) {
+            case SQLITE_ROW:
+                guard sqlite3_column_type(stmt, 0) == SQLITE_INTEGER else { return nil }
+                keys.append(sqlite3_column_int64(stmt, 0))
+            case SQLITE_DONE: return keys
+            default: return nil
+            }
+        }
+    }
+
+    func start() {
+        let task = Task.detached(priority: .utility) { [file] in Self.orderedIDs(file) }
+        preparation = task
+        Task { [weak self] in
+            let keys = await task.value
+            guard let self, !self.cancelled else { return }
+            self.preparation = nil
+            guard let keys else { self.done(-1); return }
+            self.identifiers = keys
+            self.sendNext()
+        }
+    }
+
+    func cancel() {
+        cancelled = true
+        pending = nil
+        preparation?.cancel()
+    }
+
+    private func sendNext() {
+        guard !cancelled else { return }
+        guard position < identifiers.count else { done(added); return }
+        let keys = identifiers[position...].prefix(Self.batchSize)
+        // The only SQL substitutions are SQLite Int64 keys and a fixed bound.
+        let selection = keys.map(String.init).joined(separator: ",")
+        let sql = """
+            SELECT url, title, visit_count, typed_count, last_visit_time FROM pages
+            WHERE rowid IN (\(selection)) ORDER BY last_visit_time DESC, rowid ASC LIMIT \(Self.batchSize)
+            """
+        let token = UUID()
+        pending = token
+        position += keys.count
+        submit(file, sql, profilePath) { [weak self] answer in
+            guard let self, self.pending == token, !self.cancelled else { return }
+            self.pending = nil
+            guard answer >= 0 else { self.done(answer); return }
+            self.added += answer
+            // Yield between batches even if the engine replied synchronously.
+            DispatchQueue.main.async { [weak self] in self?.sendNext() }
+        }
+    }
+}
+
+extension WholeHistoryHandoff {
+    /// Production Chromium accepts SQL and has no per-task cancellation API.
+    /// Keep the queue's one-result contract across the bounded submissions.
+    func connectBrowser(_ submit: @escaping Engine) {
+        engine = { [weak self] file, _, path, done in
+            guard let self else { return }
+            let delivery = PiHistoryDelivery(file: file, profilePath: path, submit: submit, done: done)
+            self.delivery = delivery
+            delivery.start()
+        }
+    }
+
+    func canStop(_ job: WholeHistoryImport.Job) -> Bool {
+        queue.contains(job) && (active != job || delivery != nil)
+    }
+
+    func revokeDelivery() {
+        delivery?.cancel()
+        delivery = nil
+        active = nil
+        attempt = nil
+    }
+}
+
+extension PiHistoryErasure {
+    /// Chrome may still be reading the current turn. Scrub a private copy and
+    /// atomically replace the spool so the next turn and crash recovery both
+    /// see the same rows. Never open or change a destination profile database.
+    static func scrubActive(_ file: URL, rules: [Self]) -> Bool {
+        guard !rules.contains(where: { $0.range == .allTime && $0.url == nil }) else { return false }
+        let copy = file.appendingPathExtension(UUID().uuidString + ".part")
+        let fm = FileManager.default
+        do {
+            try fm.copyItem(at: file, to: copy)
+            defer { try? fm.removeItem(at: copy) }
+            guard rules.allSatisfy({ $0.keep(copy) }) else { return false }
+            return rename(copy.path, file.path) == 0
+        } catch { return false }
+    }
+}

@@ -3,6 +3,7 @@ import Foundation
 /// Replace the engine boundary, keeping the production plugin, origin checks,
 /// process bridge, refresh queue and access tokens. No request goes to GitHub.
 public final class CraEngineRuntime: NSObject, URLSessionTaskDelegate {
+    @objc public static func piChecksPluginRedirects() -> Bool { true }
     private static let session: URLSession = {
         let config = URLSessionConfiguration.ephemeral
         config.connectionProxyDictionary = [:]

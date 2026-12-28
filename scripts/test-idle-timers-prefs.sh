@@ -22,6 +22,7 @@ xcrun swiftc -swift-version 5 -parse-as-library ${CRA_TEST_SWIFTC_FLAGS:-} \
   Sources/Cra/Services/ProfileLoads.swift \
   Sources/Cra/Services/DarkWebsitesSetting.swift \
   Sources/Cra/Services/LiveFolderManager.swift \
+  Sources/Cra/Services/PiRestrictedFetch.swift \
   Sources/Cra/Services/PiUpdatePolicy.swift \
   Sources/Cra/Services/SoftwareUpdater.swift \
   Tests/Support/ManualScheduler.swift \

@@ -120,6 +120,20 @@ enum CloudSyncServiceTests {
         expect(server.subscriptions == 1, "the zone's subscription is made once")
         expect(!a.sync.readout().contains("round=-"), "the readout says what the last round did")
 
+        // A scheduled round must observe a pending recovery even when the
+        // mirror was already active before the journal appeared.
+        let journal = SettingsSyncService.sidebarRecoveryFile
+        guard journal.deletingLastPathComponent().resolvingSymlinksInPath().path == data.resolvingSymlinksInPath().path
+        else { fatalError("Expected disposable CloudKit fixture") }
+        let requests = server.requests
+        try! Data("interrupted".utf8).write(to: journal, options: .withoutOverwriting)
+        await a.sync.cloudRound()
+        expect(server.requests == requests && a.sync.error?.contains("Undo Last Sidebar Import") == true,
+               "pending sidebar recovery paused the in-memory cloud round before its first request")
+        try! FileManager.default.removeItem(at: journal)
+        await a.sync.cloudRound()
+        expect(server.requests > requests && a.sync.error == nil, "resolved sidebar recovery released the cloud hold")
+
         // The second Mac, with iCloud Drive on: the same zone, and a copy in the Documents container for the iPhone.
         a.store.flushSaves()
         try? FileManager.default.removeItem(at: AppPaths.file("sidebar.json"))

@@ -13,7 +13,7 @@ xcrun swiftc -swift-version 5 -emit-module -emit-library -module-name CraEngine 
     Tests/Support/PiLiveTransport.swift -o "$tmp/libCraEngine.dylib" -Xlinker -install_name -Xlinker @rpath/libCraEngine.dylib \
     -emit-module-path "$tmp/CraEngine.swiftmodule"
 xcrun swiftc -swift-version 5 -parse-as-library "${CRACORE[@]}" -I "$tmp" -L "$tmp" -lCraEngine \
-    Sources/Cra/Perf/Perf.swift Sources/Cra/Services/{CraLog,Scheduler,Persistence,LiveFolderManager,LiveFolderPluginStore}.swift \
+    Sources/Cra/Perf/Perf.swift Sources/Cra/Services/{CraLog,Scheduler,Persistence,LiveFolderManager,LiveFolderPluginStore,PiRestrictedFetch}.swift \
     Tests/Support/ManualScheduler.swift Tests/PiLiveSessionTests.swift -o "$tmp/test"
 export HOME="$tmp" CFFIXED_USER_HOME="$tmp" CRA_DATA_DIR="$tmp/data" PI_DATA_DIR="$tmp/data"
 plugin="$CRA_DATA_DIR/LiveFolderPlugins/pi.fixture"

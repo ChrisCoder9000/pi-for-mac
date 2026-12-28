@@ -65,6 +65,12 @@ extension AppDelegate {
         // captureState=<label> (#2154): "capture state <label>: open=<0|1> away=<0|1>", whether the capture is still up after a
         // menu row, and whether a row's sheet or window holds its keys.
         if let label = dict["captureState"] { CraLog.note("capture state \(label): \(main.debugCaptureState)"); return true }
+#if DEBUG
+        if let label = dict["captureSound"] {
+            CraLog.note("capture sound \(label): enabled=\(CaptureSound.enabled) requests=\(CaptureSound.requests) plays=\(CaptureSound.plays)")
+            return true
+        }
+#endif
         // captureEditor=<label>|type:<text>|done (#2154): the capture's editor (CaptureEditorView.debug), "capture editor <label>: closed"
         // when it isn't open.
         if let what = dict["captureEditor"] { CraLog.note("capture editor \(what): \(main.debugCaptureEditor(what))"); return true }

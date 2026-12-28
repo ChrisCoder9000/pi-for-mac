@@ -37,6 +37,11 @@ def chromium(folder, extra=0):
 if sys.argv[1] == "setup":
     chromium("Events")
     chromium("Bulk", 503)
+    (source / "Delivery").mkdir()
+    with sqlite3.connect(source / "Delivery" / "History") as db:
+        db.execute("CREATE TABLE urls(url TEXT,title TEXT,visit_count INTEGER,typed_count INTEGER,last_visit_time INTEGER,hidden INTEGER)")
+        db.executemany("INSERT INTO urls VALUES(?,?,?,?,?,?)",
+                       ((f"https://delivery.example/{i}", "Page", 9, 2, stamp + i, 0) for i in range(1021)))
     (source / "Fox").mkdir()
     (source / "profiles.ini").write_text("[Profile0]\nIsRelative=1\nPath=Fox\nDefault=1\n")
     with sqlite3.connect(source / "Fox" / "places.sqlite") as db:
@@ -46,6 +51,24 @@ if sys.argv[1] == "setup":
         db.execute("INSERT INTO moz_places VALUES(1,'https://other.example/','Fox',128,1,?,0)", (micro,))
         db.executemany("INSERT INTO moz_historyvisits VALUES(?,1,?,?)",
                        [(1,micro,2), (2,micro-7,1), (3,micro-11,4), (4,micro-13,8)])
+elif sys.argv[1] == "interrupt-delivery":
+    marker = target.parent / "delivery-started"
+    executable = root / "store-tests"
+    assert not marker.exists() and executable.is_file()
+    with subprocess.Popen([executable, "delivery-interrupt"]) as child:
+        try:
+            until = time.monotonic() + 10
+            while time.monotonic() < until and child.poll() is None and not marker.exists():
+                time.sleep(.01)
+            assert child.poll() is None and marker.exists()
+            spool = target.parent / "History Import" / marker.read_text()
+            assert spool.parent == target.parent / "History Import" and spool.is_file()
+            child.kill()
+            assert child.wait(timeout=3) < 0 and spool.is_file()
+        finally:
+            if child.poll() is None:
+                child.kill()
+    print("PASS interrupted the isolated history worker with a second batch outstanding and its original file intact")
 elif sys.argv[1] == "interrupt":
     # A shared reader lets the test writer begin, but holds its COMMIT.
     # Wait for the actual rollback journal before killing our own child.

@@ -17,3 +17,5 @@ The last test uses Pi’s Chromium `fetchPluginURL` entry point directly. It che
 A restricted fetch must return the 302 and resolved destination to the caller. Any automatic request to `/login` fails the full test. A Swift response filter alone cannot prevent an earlier request inside Chromium. Rebuild and recheck the engine before treating this test as passed.
 
 Use `--fixture-only` for a server self-test. Use `--lifecycle-only` to check the cookie and HTTP error sequence separately. Neither command establishes that the engine enforces manual redirects.
+
+The full test also sends a 301 for a GET and 303, 307 and 308 for JSON POST requests. A second listener on a different port must receive zero requests, including GETs converted from POSTs. Pi must report the original status and resolved destination with no redirect body.

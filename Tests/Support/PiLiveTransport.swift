@@ -3,6 +3,7 @@ import Foundation
 // Stand in for the pinned engine's one-hop, callback-based request. This uses
 // real loopback HTTP without storing cookies or credentials or following redirects.
 public final class CraEngineRuntime: NSObject, URLSessionTaskDelegate {
+    @objc public static func piChecksPluginRedirects() -> Bool { true }
     private static let session = URLSession(configuration: .ephemeral, delegate: CraEngineRuntime(), delegateQueue: .main)
 
     public func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,

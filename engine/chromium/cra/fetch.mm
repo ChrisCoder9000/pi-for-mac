@@ -58,6 +58,10 @@ void ReleaseLoader(network::SimpleURLLoader* loader) {
 
 }  // namespace
 
+bool ChecksPluginRedirects() {
+  return true;
+}
+
 void Fetch(Profile* profile, const GURL& url, NSDictionary<NSString*, NSString*>* headers, NSString* json,
            bool restricted, FetchDone done) {
   FetchDone answer = [done copy];

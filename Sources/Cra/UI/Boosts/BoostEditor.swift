@@ -435,7 +435,11 @@ private enum BoostStyle {
     // The Code view uses neutral grays, unlike the subtly tinted main panel.
     static let codeHeader = Color(white: 247 / 255)
     static let codeButton = Color(white: 237 / 255)
+    static let codeToolInk = Color(white: 0.27)
     static let headerInk = Color(white: 0.17)
+    // BoostsLabel and GrayButtonForeground from the Mac editor's palette.
+    static let title = Color.black.opacity(0.8)
+    static let buttonInk = color(.init(58, 58, 59))
     static let ink = Color(white: 0.24)
     static let secondary = Color(white: 0.55)
 }
@@ -475,7 +479,7 @@ private struct BoostEditorView: View {
     @ViewBuilder private var header: some View {
         if model.showingCode {
             ZStack {
-                Picker("", selection: $model.codeIsJS) {
+                Picker("CSS / JavaScript", selection: $model.codeIsJS) {
                     Text("CSS").tag(false)
                     Text("JS").tag(true)
                 }
@@ -527,7 +531,7 @@ private struct BoostEditorView: View {
                 Button(L10n.tr("All Boosts…")) { NotificationCenter.default.post(name: .craShowBoostsLibrary, object: nil) }
             } label: {
                 HStack(spacing: 8) {
-                    Text(model.boost.name).font(.system(size: 13, weight: .medium)).foregroundStyle(BoostStyle.headerInk).lineLimit(1)
+                    Text(model.boost.name).font(.system(size: 13, weight: .medium)).foregroundStyle(BoostStyle.title).lineLimit(1)
                     Image(systemName: "chevron.down").font(.system(size: 13, weight: .medium)).foregroundStyle(BoostStyle.secondary)
                 }
             }
@@ -563,7 +567,7 @@ private struct BoostEditorView: View {
             .frame(width: 147, height: 147)
             .padding(.top, 18)
             HStack(spacing: 10) {
-                square("lightbulb", on: model.boost.invert, help: L10n.tr("Invert lightness")) { model.change { $0.invert.toggle() } }
+                square("lightbulb", on: model.boost.invert, help: L10n.tr("Invert lightness"), opticalOffset: -0.5) { model.change { $0.invert.toggle() } }
                 square("slider.horizontal.3", on: model.showingColors, help: L10n.tr("Advanced color controls")) { model.showingColors.toggle() }
                     .popover(isPresented: $model.showingColors, arrowEdge: .bottom) { advanced }
                 square("nosign", on: false, help: L10n.tr("Reset to original colors"), dimmed: model.boost.colorsUntouched) {
@@ -617,12 +621,14 @@ private struct BoostEditorView: View {
     /// Arc's popover hangs under the button and is light like the editor, in Dark Mode too: the
     /// system's dark popover left the editor's light controls on a dark grey (#478).
     private var advanced: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        // The archived Arc panel has three controls on a 62 pt pitch.
+        // Leave the slider's native hit area and keyboard handling intact.
+        VStack(alignment: .leading, spacing: 27) {
             slider(L10n.tr("Contrast"), \.contrast)
             slider(L10n.tr("Brightness"), \.brightness)
             slider(L10n.tr("Original Saturation"), \.saturation)
         }
-        .padding(.horizontal, 19).padding(.vertical, 20)
+        .padding(.horizontal, 19).padding(.top, 28).padding(.bottom, 19)
         .frame(width: 224)
         .environment(\.colorScheme, .light)
         .preferredColorScheme(.light)
@@ -630,11 +636,12 @@ private struct BoostEditorView: View {
     }
 
     private func slider(_ title: String, _ key: WritableKeyPath<Boost, Double>) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.system(size: 13, weight: .medium))
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.system(size: 12, weight: .medium))
             Slider(value: Binding(get: { model.boost[keyPath: key] }, set: { v in model.change { $0[keyPath: key] = v } }),
                    in: 0...100, onEditingChanged: model.editing)
                 .tint(model.boost.colorsUntouched ? .gray : .accentColor)
+                .accessibilityLabel(Text(title))
         }
     }
 
@@ -654,11 +661,13 @@ private struct BoostEditorView: View {
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.white).shadow(color: .black.opacity(0.12), radius: 5, y: 1))
     }
 
-    private func square(_ symbol: String, on: Bool, help: String, size: CGFloat = 42, dimmed: Bool = false, _ action: @escaping () -> Void) -> some View {
+    private func square(_ symbol: String, on: Bool, help: String, size: CGFloat = 42, dimmed: Bool = false,
+                        opticalOffset: CGFloat = 0, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Hovering { hovered in
                 Image(systemName: symbol).font(BoostStyle.actionSymbol)
-                    .foregroundStyle(on ? .white : BoostStyle.ink)
+                    .offset(x: opticalOffset)
+                    .foregroundStyle(on ? .white : model.showingCode ? BoostStyle.codeToolInk : BoostStyle.buttonInk)
                     .opacity(dimmed ? 0.35 : 1)
                     .frame(width: size, height: 38)
                     .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
@@ -671,9 +680,9 @@ private struct BoostEditorView: View {
 
     private func cycleLabel(_ title: String, color: Color? = nil) -> some View {
         Hovering { hovered in
-            Text(title).font(BoostStyle.actionLabel).tracking(0.2)
+            Text(title).font(BoostStyle.actionLabel).tracking(0.15)
                 .offset(x: -0.5, y: 0.5)
-                .foregroundStyle(color == nil ? BoostStyle.ink : .white)
+                .foregroundStyle(color == nil ? BoostStyle.buttonInk : .white)
                 .frame(maxWidth: .infinity, minHeight: 38, maxHeight: 38)
                 .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .fill(color ?? BoostStyle.color(BoostEditorLook.buttonFill(hovered: hovered)))
@@ -860,8 +869,8 @@ struct BoostFontCell: View {
     }
 
     /// Keep native text metrics for each face. In some script fonts the glyphs sit
-    /// far off the line center. Leave sub-point differences alone and round larger
-    /// corrections toward zero in half points to keep the preview crisp at 2×.
+    /// far off the line center. Preserve the baseline for small differences,
+    /// nudging outliers in half points to keep the preview crisp at 2×.
     private static let samples = Boost.fonts.map { css -> (font: Font, shift: CGSize) in
         let face = font(css: css, size: 12)
         let line = CTLineCreateWithAttributedString(NSAttributedString(string: "Aa", attributes: [.font: face]))
@@ -870,9 +879,13 @@ struct BoostFontCell: View {
         let dx = advance / 2 - ink.midX
         let dy = ink.midY - (face.ascender + face.descender) / 2
         func align(_ value: CGFloat) -> CGFloat {
-            abs(value) >= 1 ? (value * 2).rounded(.towardZero) / 2 : 0
+            guard abs(value) >= 1 else { return 0 }
+            if abs(value) < 1.5 { return value < 0 ? -0.5 : 0.5 }
+            return (value * 2).rounded(.towardZero) / 2
         }
-        return (Font(face), CGSize(width: align(dx), height: align(dy)))
+        // The rounded sample uses the bold system face, whose cap height
+        // leaves its ink below the other samples on the same row.
+        return (Font(face), CGSize(width: align(dx), height: css == "ui-rounded" ? -0.5 : align(dy)))
     }
 
     /// The page's CSS family as a Mac font: the system's own designs for the ui-* names.
@@ -952,15 +965,15 @@ private struct ColorWheel: View {
 
     /// The brushed rim catches its brightest reflection just right of bottom center.
     private static let metal = AngularGradient(stops: [
-        .init(color: Color(white: 0.9), location: 0),
+        .init(color: Color(white: 0.89), location: 0),
         .init(color: Color(white: 0.2), location: 0.125),
-        .init(color: Color(white: 0.35), location: 0.25),
-        .init(color: Color(white: 0.4), location: 0.375),
-        .init(color: Color(white: 0.43), location: 0.5),
-        .init(color: Color(white: 0.61), location: 0.625),
-        .init(color: Color(white: 0.95), location: 0.74),
-        .init(color: Color(white: 0.86), location: 0.865),
-        .init(color: Color(white: 0.9), location: 1)
+        .init(color: Color(white: 0.41), location: 0.3125),
+        .init(color: Color(white: 0.39), location: 0.375),
+        .init(color: Color(white: 0.41), location: 0.5),
+        .init(color: Color(white: 0.62), location: 0.625),
+        .init(color: Color(white: 0.95), location: 0.73),
+        .init(color: Color(white: 0.87), location: 0.82),
+        .init(color: Color(white: 0.89), location: 1)
     ], center: .center, angle: .degrees(180))
 
     private var spectrum: AngularGradient {
@@ -972,7 +985,7 @@ private struct ColorWheel: View {
     private func handleFill(_ value: BoostWheel.HSB) -> AnyShapeStyle {
         let base = color(value)
         if active { return AnyShapeStyle(base) }
-        return AnyShapeStyle(LinearGradient(colors: [Color(white: max(0, value.brightness - 0.14)), base],
+        return AnyShapeStyle(LinearGradient(colors: [Color(white: max(0, value.brightness - 0.13)), base],
                                            startPoint: .top, endPoint: .bottom))
     }
 
@@ -986,7 +999,7 @@ private struct ColorWheel: View {
             .overlay(Circle().stroke(edge, lineWidth: 0.5))
             .frame(width: diameter, height: diameter)
             .compositingGroup()
-            .shadow(color: .black.opacity(0.10), radius: 3, y: 1)
+            .shadow(color: .black.opacity(0.10), radius: 3)
             .scaleEffect(scale(id))
             .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovered == id)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.10), value: dragging == id)
@@ -1035,19 +1048,21 @@ private struct ColorWheel: View {
                     }
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 21, style: .continuous))
-                .shadow(color: .black.opacity(0.15), radius: 5, y: 1)
+                .shadow(color: .black.opacity(0.12), radius: 5, y: 1)
                 if active {
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    RoundedRectangle(cornerRadius: 15.5, style: .continuous)
                         .inset(by: 3.5)
                         .stroke(spectrum, lineWidth: 7)
                 } else {
                     // Arc's frame: brushed metal, dark at the top left and right, light at the bottom.
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    RoundedRectangle(cornerRadius: 15.5, style: .continuous)
                         .inset(by: 3.5)
-                        .stroke(Self.metal, lineWidth: 7)
+                        .stroke(Self.metal, lineWidth: 7.1)
                 }
                 handle(.small, accentHSB).position(small)
-                handle(.big, tint).position(big)
+                // Align the tint handle's half-point outline without moving
+                // its picking coordinates or the orbit.
+                handle(.big, tint).position(x: big.x + 0.25, y: big.y)
             }
             .contentShape(Rectangle())
             .onHover { inside = $0 }

@@ -168,16 +168,20 @@ final class FavoritePreviewCard {
         let request = UUID()
         mailRequest = request
         inbox = nil
-        // The restricted bridge does not automatically follow a redirect to
-        // a login page after the card is dismissed or permission is withdrawn.
-        CraEngineRuntime.fetchPluginURL(feed, headers: nil, profilePath: profilePath) { [weak tile] status, _, _, body in
+        guard PiRestrictedFetch.canCheckRedirects else {
+            mailRequest = nil
+            mailUnavailable = true
+            showIfReady()
+            return
+        }
+        CraEngineRuntime.fetchPluginURL(feed, headers: nil, profilePath: profilePath) { [weak tile] status, final, _, body in
             MainActor.assumeIsolated {
                 guard let tile, self.tile === tile, self.mailRequest == request else { return }
                 guard self.target?.authorized() == true else { self.dismiss(animated: false); return }
                 self.mailRequest = nil
                 // Arc shows its empty card when signed out. A failed request must
                 // never reuse messages from an earlier sign-in.
-                let parsed = status == 200 ? GmailPreview.parse(body) : nil
+                let parsed = status == 200 && final == feed ? GmailPreview.parse(body) : nil
                 let signedOut = status == 401 || (300..<400).contains(status)
                 self.mailUnavailable = parsed == nil && !signedOut
                 self.inbox = parsed ?? GmailPreview.Inbox(unread: 0, mails: [])
@@ -736,21 +740,24 @@ private struct GmailPreviewView: View {
     let now: Date
     let open: (String) -> Void
     let compose: () -> Void
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
         if inbox.mails.isEmpty { empty } else { list }
     }
 
-    /// Arc's "exhale" card (docs/screenshots/arc-gmail-preview-empty.png): 240 pt wide, the line
-    /// centred 23.5 pt down, the leaf 38.5 pt, the card 62.5 pt tall.
+    /// The archived 2× card measures 240 × 64 pt. Both lines use the same
+    /// font metrics so a wrapped translation can grow the card naturally.
     private var empty: some View {
-        CardStyle.card(
-            VStack(spacing: -2) {
-                Text(GmailPreview.emptyText).font(.system(size: 13)).multilineTextAlignment(.center)
-                Text("🍃").font(.system(size: 14))
+        let ink = SystemAppearance.shared.isDark ? Color.white : Color.black
+        return CardStyle.card(
+            VStack(spacing: 0) {
+                Text(GmailPreview.emptyText).tracking(0.005).multilineTextAlignment(.center)
+                Text("🍃")
             }
-            .foregroundStyle(CardStyle.muted)
-            .padding(.vertical, 15.5).padding(.horizontal, 16)
+            .font(.system(size: 13))
+            .foregroundStyle(ink.opacity(contrast == .increased ? 1 : 0.7))
+            .padding(16)
             .frame(width: 240))
     }
 

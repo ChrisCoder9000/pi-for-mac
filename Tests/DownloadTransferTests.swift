@@ -17,6 +17,7 @@ enum DownloadTransferTests {
         }
         retry(root)
         ambiguousControls()
+        profileFilters()
         try watchdog(root)
         try await destinations(root.appendingPathComponent("destinations"))
         try folderTransfers(root.appendingPathComponent("tray"))
@@ -83,6 +84,50 @@ enum DownloadTransferTests {
         precondition(history.transfers.record(second, running: false) == unplaced)
         precondition(history.controlRevision != blocked && history.canControl(row))
         print("PASS unplaced profile collisions refresh controls without an additional visible row")
+    }
+
+    private static func profileFilters() {
+        let history = DownloadHistory(clock: ManualScheduler())
+        func report(_ profile: String, incognito: Bool = false, paused: Bool = false,
+                    failed: Bool = false, cancelled: Bool = false) -> UInt32 {
+            let origin = PiTransferIndex.Origin(profile: profile, incognito: incognito, webKit: false, rawID: 7)
+            let row = history.transfers.record(origin, running: !failed && !cancelled)
+            history.report(id: row, name: "same.pdf", path: "", received: 5, total: 10, percent: 50,
+                           complete: false, cancelled: cancelled, failed: failed, paused: paused, incognito: incognito)
+            return row
+        }
+        func rows(_ profiles: Set<String>, incognito: Bool = false, query: String = "") -> Set<UInt32> {
+            var filter = DownloadFilter()
+            filter.profiles = profiles
+            return Set(history.library(query: query, incognito: incognito).compactMap { item in
+                guard case .live(let transfer) = item, history.matches(item, filter: filter) else { return nil }
+                return transfer.id
+            })
+        }
+        let home = report("Default")
+        let work = report("Work", paused: true)
+        let privateWork = report("Work", incognito: true)
+        precondition(Set([home, work, privateWork]).count == 3)
+        precondition(rows(["Default"]) == [home])
+        precondition(rows(["Work"], query: "SAME") == [work])
+        precondition(rows(["Work"], query: "other").isEmpty)
+        precondition(rows(["Work"], incognito: true) == [privateWork])
+        precondition(rows(["Default"], incognito: true).isEmpty)
+        precondition(report("Default", cancelled: true) == home)
+        precondition(report("Work", failed: true) == work)
+        precondition(rows(["Default"]) == [home] && rows(["Work"]) == [work])
+        precondition(report("Work") == work)
+        history.report(id: 99, name: "unknown", path: "", received: 1, total: 2, percent: 50,
+                       complete: false, cancelled: false, failed: false)
+        precondition(rows([]) == [home, work, 99])
+        precondition(rows(["Default", "Work"]) == [home, work])
+        var filter = DownloadFilter()
+        filter.profiles = ["Default"]
+        let legacy = DownloadHistory.Entry(id: UUID(), path: "legacy.pdf", date: Date())
+        precondition(history.matches(.finished(legacy), filter: filter))
+        filter.profiles = ["Work"]
+        precondition(!history.matches(.finished(legacy), filter: filter))
+        print("PASS Library profile filters preserve colliding IDs across pause, failure, cancel, retry and private windows")
     }
 
     private static func watchdog(_ root: URL) throws {

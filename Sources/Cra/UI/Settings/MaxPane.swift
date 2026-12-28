@@ -495,7 +495,7 @@ private struct Squiggle: Shape {
 /// Arc's Max picture band (684 × ≈125, blue, some flowers, ending in a wavy edge) with Cra's mark and "Max" in the
 /// middle (Victor, 12 Nov 2026), in the system's rounded face.
 private struct MaxBanner: View {
-    private static let blue = Color(.sRGB, red: 0.2, green: 0.235, blue: 1)
+    private static let blue = Color(.sRGB, red: 72 / 255, green: 79 / 255, blue: 1)
     private static let pink = Color(.sRGB, red: 1, green: 0.62, blue: 0.62)
 
     var body: some View {

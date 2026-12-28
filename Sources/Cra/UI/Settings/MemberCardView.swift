@@ -75,6 +75,12 @@ private struct YourDataSection: View {
 private struct DefaultBrowserBanner: View {
     let prompting: Bool
     let action: () -> Void
+    @Environment(\.colorScheme) private var scheme
+
+    // MakeDefaultViewBackgroundColor in the Arc 1.177 preferences palette.
+    private var background: Color {
+        scheme == .dark ? Color(.sRGB, red: 101 / 255, green: 96 / 255, blue: 104 / 255) : .white
+    }
 
     var body: some View {
         HStack(spacing: 12) {
@@ -89,7 +95,7 @@ private struct DefaultBrowserBanner: View {
             .disabled(prompting)
         }
         .padding(.leading, 16).padding(.trailing, 6).frame(height: 36)
-        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.primary.opacity(0.12)))
+        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(background))
     }
 }
 
@@ -116,6 +122,7 @@ struct MemberCardSharePreview: View {
 /// pointer and lights its art there, as Arc's does (MemberCardTilt); the buttons and the picture they make stay flat.
 private struct MemberCardColumn: View {
     @Environment(SidebarStore.self) private var store
+    @Environment(\.colorSchemeContrast) private var contrast
     @State private var copied = false
     @State private var showingPreview = false
     @State private var showingNameEditor = false
@@ -162,7 +169,8 @@ private struct MemberCardColumn: View {
             }
             .buttonStyle(.plain)
             .font(.system(size: 16))
-            .foregroundStyle(.secondary)
+            // Arc uses the same gray for the card actions in both appearances.
+            .foregroundStyle(contrast == .increased ? Color.primary : Color(.sRGB, white: 111 / 255))
         }
     }
 

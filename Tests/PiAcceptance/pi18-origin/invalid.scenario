@@ -12,12 +12,13 @@ expect-log loaded 127\.0\.0\.1 \(HTTP 200\)
 wait 1
 cra://action/addRightSplit
 cra://navigate?url=https://127.0.0.1:@TLS@/blocked
-wait 3
+# The CDP target is replaced as Chromium commits the certificate warning.
+# Wait for the rejected navigation before inspecting the new document.
+expect-log 127\.0\.0\.1 failed to load: net error -202
 cra://dismiss
 wait 1
 cra://debug?split=blocked
-cra://debug?cdp=Runtime.evaluate&params={"expression":"'warning '+document.title+' '+(document.getElementById('error-code')?.innerText||'absent')"}
-expect-log "value":"warning .*ERR_CERT_AUTHORITY_INVALID
+until-log cra://debug?cdp=Runtime.evaluate&params={"expression":"['warning',document.title,document.getElementById('error-code')?.innerText||'absent'].join(String.fromCharCode(32))"} "value":"warning .*ERR_CERT_AUTHORITY_INVALID
 cra://debug?siteControls=1
 wait 0.6
 cra://debug?siteControlsRead=blocked

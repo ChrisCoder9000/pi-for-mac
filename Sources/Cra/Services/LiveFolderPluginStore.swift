@@ -196,7 +196,7 @@ extension LiveFolderPluginStore {
         let executable = Self.executable
         let id = package.manifest.id
         let posts = isBundled(package) ? package.manifest.sessionPosts ?? [] : []
-        let session = PluginSession(pluginID: id) { [weak self] in
+        let session = PluginSession(pluginID: id, publicFeed: id == "cra.rss" && isBundled(package)) { [weak self] in
             guard let self, self.isEnabled(id), let current = self.entries[id]?.package,
                   current.directory == package.directory, current.manifest == package.manifest, current.script == package.script else { return false }
             return isCurrent()
@@ -246,10 +246,16 @@ extension LiveFolderPluginStore {
                                           origins: [LiveFolderSessionOrigin], profile: String?,
                                           session: PluginSession) throws -> LiveFolderPluginResponse {
         var address = request.url
+        var visited = Set<String>()
         for _ in 0..<10 {
             guard let url = URL(string: address), origins.contains(where: { $0.permits(url) }) else {
                 return LiveFolderPluginResponse(status: 401, url: request.url, body: "")
             }
+            guard visited.insert(address).inserted else {
+                throw LiveFolderPluginError.executionFailed("Repeated session redirect")
+            }
+            let useFeed = !PiRestrictedFetch.canCheckRedirects
+            if useFeed && (!session.publicFeed || request.json != nil) { throw LiveFolderError.engineUpdate }
             let pending = try session.begin()
             let target = address
             DispatchQueue.main.async {
@@ -264,16 +270,23 @@ extension LiveFolderPluginStore {
                     guard session.isCurrent() else { session.cancel(); return }
                     session.resolve(pending, with: LiveFolderPluginResponse(status: status, url: finalURL, body: body))
                 }
-                if let json = request.json {
+                if useFeed {
+                    // This fallback is only for the bundled feed reader. It
+                    // receives no Chromium, Keychain or URLSession credentials.
+                    let task = PiRestrictedFetch.feed(url, accept: request.headers?["Accept"], completion: answer)
+                    session.start(task, for: pending)
+                } else if let json = request.json {
                     CraEngineRuntime.postPluginURL(target, json: json, headers: request.headers, profilePath: profile, completion: answer)
                 } else {
                     CraEngineRuntime.fetchPluginURL(target, headers: request.headers, profilePath: profile, completion: answer)
                 }
             }
             let response = try session.wait(for: pending)
-            if (300..<400).contains(response.status) {
+            if [301, 302, 303, 307, 308].contains(response.status) {
                 // What was posted never follows a redirect to an address the manifest didn't name.
-                if request.json != nil { return LiveFolderPluginResponse(status: 401, url: request.url, body: "") }
+                if request.json != nil || response.url == target {
+                    return LiveFolderPluginResponse(status: 401, url: request.url, body: "")
+                }
                 address = response.url
                 continue
             }
@@ -296,25 +309,40 @@ extension LiveFolderPluginStore {
 /// a subsequent request. All mutable fields are protected by the same lock.
 private final class PluginSession: @unchecked Sendable {
     let pluginID: String
+    let publicFeed: Bool
     let isCurrent: @MainActor @Sendable () -> Bool
 
     private let lock = NSLock()
     private var cancelled = false
     private var pending: DispatchSemaphore?
     private var response: LiveFolderPluginResponse?
+    private var feedTask: URLSessionDataTask?
 
-    init(pluginID: String, isCurrent: @escaping @MainActor @Sendable () -> Bool) {
+    init(pluginID: String, publicFeed: Bool, isCurrent: @escaping @MainActor @Sendable () -> Bool) {
         self.pluginID = pluginID
+        self.publicFeed = publicFeed
         self.isCurrent = isCurrent
     }
 
     func cancel() {
-        lock.withLock {
+        let task = lock.withLock {
             cancelled = true
             response = nil
             pending?.signal()
             pending = nil
+            defer { feedTask = nil }
+            return feedTask
         }
+        task?.cancel()
+    }
+
+    func start(_ task: URLSessionDataTask, for signal: DispatchSemaphore) {
+        let allowed = lock.withLock {
+            guard !cancelled, pending === signal else { return false }
+            feedTask = task
+            return true
+        }
+        if allowed { task.resume() } else { task.cancel() }
     }
 
     func checkCancellation() throws {
@@ -338,6 +366,7 @@ private final class PluginSession: @unchecked Sendable {
         lock.withLock {
             guard pending === signal else { return }
             pending = nil
+            feedTask = nil
             response = value
             signal.signal()
         }
