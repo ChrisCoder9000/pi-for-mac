@@ -183,8 +183,17 @@ enum Diagnostics {
             L10n.tr("Logs may still contain private text. Inspect each file before saving. Pi won’t send this archive.")
         alert.accessoryView = review
         alert.addButton(withTitle: L10n.tr("Cancel"))
-        alert.addButton(withTitle: L10n.tr("Save ZIP…"))
-        guard alert.runModal() == .alertSecondButtonReturn else { return nil }
+        let save = alert.addButton(withTitle: L10n.tr("Save ZIP…"))
+        review.onSelectionChanged = { [weak save] anyIncluded in save?.isEnabled = anyIncluded }
+        save.isEnabled = !review.included.isEmpty
+        guard alert.runModal() == .alertSecondButtonReturn, !review.included.isEmpty else { return nil }
+        // Only remove files from this export’s private staging folder. If an
+        // exclusion fails, no ZIP may be offered, even at an existing path.
+        do {
+            for file in files where !review.included.contains(file) {
+                try FileManager.default.removeItem(at: folder.appendingPathComponent(file))
+            }
+        } catch { saveFailed(); return nil }
         let panel = NSSavePanel()
         panel.title = L10n.tr("Export Diagnostics")
         panel.message = L10n.tr("Save a local archive of logs, performance data, page state and recent crash reports. Review the files for private information before sharing.")
@@ -220,7 +229,7 @@ enum Diagnostics {
             // The sidebar goes opaque under it, like AppKit's materials (GitHub #156).
             "Reduce transparency: \(NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency ? "on" : "off"), increase contrast: \(NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? "on" : "off")",
             "Running from: \(Bundle.main.bundleURL.deletingLastPathComponent().path == "/Applications" ? "Applications" : "other folder")",
-            "Up for: \(Int(ProcessInfo.processInfo.systemUptime / 60)) min (Mac), \(Int(-(NSRunningApplication.current.launchDate ?? Date()).timeIntervalSinceNow / 60)) min (Cra)",
+            "Up for: \(Int(ProcessInfo.processInfo.systemUptime / 60)) min (Mac), \(Int(-(NSRunningApplication.current.launchDate ?? Date()).timeIntervalSinceNow / 60)) min (Pi)",
             "Embedded pages: \(EmbeddedPages.isEnabled), Chrome-style hosting: \(CraEngineRuntime.chromeHosting())",
             "Secure DNS: \(["automatic", "secure", "off"].first { $0 == CraEngineRuntime.secureDNSMode() } ?? "unknown")",
             "",
@@ -284,11 +293,16 @@ final class DiagnosticsPreview: NSView {
     private let folder: URL
     let picker = NSPopUpButton(frame: .zero, pullsDown: false)
     let scroll = NSTextView.scrollableTextView()
+    let include = NSButton(checkboxWithTitle: L10n.tr("Include this file in the ZIP"), target: nil, action: nil)
+    private let count = NSTextField(labelWithString: "")
+    private(set) var included: Set<String>
+    var onSelectionChanged: ((Bool) -> Void)?
 
     init(folder: URL, files: [String]) {
         self.folder = folder
-        super.init(frame: NSRect(x: 0, y: 0, width: 490, height: 314))
-        picker.frame = NSRect(x: 0, y: 282, width: 490, height: 32)
+        included = Set(files)
+        super.init(frame: NSRect(x: 0, y: 0, width: 490, height: 346))
+        picker.frame = NSRect(x: 0, y: 314, width: 490, height: 32)
         picker.addItems(withTitles: files)
         picker.target = self
         picker.action = #selector(displayFile)
@@ -303,7 +317,15 @@ final class DiagnosticsPreview: NSView {
             text.textContainerInset = NSSize(width: 8, height: 6)
             text.setAccessibilityLabel(L10n.tr("Diagnostic file contents"))
         }
+        include.target = self
+        include.action = #selector(toggleInclusion)
+        include.frame = NSRect(x: 0, y: 282, width: 324, height: 24)
+        count.alignment = .right
+        count.textColor = .secondaryLabelColor
+        count.frame = NSRect(x: 324, y: 282, width: 166, height: 21)
         addSubview(picker)
+        addSubview(include)
+        addSubview(count)
         addSubview(scroll)
         displayFile()
     }
@@ -312,8 +334,23 @@ final class DiagnosticsPreview: NSView {
 
     @objc private func displayFile() {
         guard let file = picker.titleOfSelectedItem, let text = scroll.documentView as? NSTextView else { return }
-        text.string = (try? String(contentsOf: folder.appendingPathComponent(file), encoding: .utf8))
-            ?? L10n.tr("Unable to read this file. Cancel and try again.")
+        let contents = try? String(contentsOf: folder.appendingPathComponent(file), encoding: .utf8)
+        text.string = contents ?? L10n.tr("Unable to read this file. Cancel and try again.")
+        include.isEnabled = contents != nil
+        if contents == nil { included.remove(file) }
+        include.state = included.contains(file) ? .on : .off
+        updateCount()
         text.scrollRangeToVisible(NSRange(location: 0, length: 0))
+    }
+
+    @objc private func toggleInclusion() {
+        guard let file = picker.titleOfSelectedItem else { return }
+        if include.state == .on { included.insert(file) } else { included.remove(file) }
+        updateCount()
+    }
+
+    private func updateCount() {
+        count.stringValue = L10n.tr("\(included.count) of \(picker.numberOfItems) included")
+        onSelectionChanged?(!included.isEmpty)
     }
 }

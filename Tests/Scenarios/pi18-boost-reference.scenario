@@ -1,0 +1,29 @@
+# Original Arc controls live under docs/screenshots. Only capture Pi's editor
+# panel in an isolated profile, never a desktop or another application's window.
+home
+arg --disable-background-networking
+arg --host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1
+budget rss=1100 stalls50=45
+seed settings.json {"hasSeenImportPrompt":true,"toolbarDefaultMigrated":true,"searchSuggestions":false}
+cra://debug?systemAppearance=light
+cra://open?url=${PAGE}?n=boost-reference
+expect-log loaded 127\.0\.0\.1 \(HTTP 200\)
+wait 1
+cra://action/newBoost
+wait 1
+cra://debug?windowPicture=${DATA}/editor.png&target=boost
+expect-log window picture: (183x588|366x1176)
+cra://debug?boostFonts=1
+expect-log boost fonts: worst dx=-?0\.\d dy=-?0\.\d
+cra://debug?boostType=%20
+wait 1.5
+cra://debug?windowPicture=${DATA}/code-editing.png&target=boost
+expect-log window picture: (480x588|960x1176)
+# Retain the editing capture separately. Arc's archived segmented control
+# is inactive, so also compare the panel after our own process resigns.
+cra://debug?deactivate=boost
+expect-log deactivated boost: active=0
+wait 0.6
+cra://debug?windowPicture=${DATA}/code.png&target=boost
+expect-log window picture: (480x588|960x1176)
+reject-log fault:

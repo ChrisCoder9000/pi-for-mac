@@ -432,6 +432,9 @@ private enum BoostStyle {
     static let actionLabel = Font.system(size: 13.5, weight: .medium)
     static let panel = color(BoostEditorLook.panel)
     static let header = color(BoostEditorLook.header)
+    // The Code view uses neutral grays, unlike the subtly tinted main panel.
+    static let codeHeader = Color(white: 247 / 255)
+    static let codeButton = Color(white: 237 / 255)
     static let ink = Color(white: 0.2)
     static let secondary = Color(white: 0.55)
 }
@@ -486,7 +489,7 @@ private struct BoostEditorView: View {
                     Spacer()
                 }
             }
-            .frame(height: 40).background(BoostStyle.header.gesture(movesPanel))
+            .frame(height: 40).background(BoostStyle.codeHeader.gesture(movesPanel))
         } else {
             boostHeader
         }
@@ -657,7 +660,8 @@ private struct BoostEditorView: View {
                     .opacity(dimmed ? 0.35 : 1)
                     .frame(width: size, height: 38)
                     .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(on ? BoostStyle.ink : BoostStyle.color(BoostEditorLook.buttonFill(hovered: hovered))))
+                        .fill(on ? BoostStyle.ink : model.showingCode && !hovered
+                              ? BoostStyle.codeButton : BoostStyle.color(BoostEditorLook.buttonFill(hovered: hovered))))
             }
         }
         .buttonStyle(.plain).help(help).accessibilityLabel(help)
@@ -790,7 +794,7 @@ private struct BoostEditorView: View {
                 Spacer()
             }
             .padding(.horizontal, 15)
-            .frame(height: 69).background(BoostStyle.panel)
+            .frame(height: 69).background(Color.white)
         }
         .frame(width: 480)
     }

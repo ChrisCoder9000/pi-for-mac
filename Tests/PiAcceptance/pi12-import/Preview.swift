@@ -3,10 +3,15 @@ import CraCore
 
 enum PiPreviewTrace {
     static var files: Set<String> = []
+    static var profileReads: Set<String> = []
 
     static func record(_ url: URL) {
         let root = ArcImporter.supportDir.resolvingSymlinksInPath().standardizedFileURL.path + "/"
         precondition(url.resolvingSymlinksInPath().standardizedFileURL.path.hasPrefix(root))
+        let relative = url.resolvingSymlinksInPath().standardizedFileURL.path.dropFirst(root.count).split(separator: "/")
+        if relative.count > 2 && relative[0] == "User Data" {
+            profileReads.insert("\(relative[1])/\(url.lastPathComponent)")
+        }
         files.insert(url.lastPathComponent)
     }
 
@@ -50,6 +55,32 @@ enum PiPreviewTrace {
         return plan
     }
 
+    static func checkProfiles() throws {
+        for folder in ["Default", "Profile 2"] {
+            for mask in 0..<8 {
+                let scope = PiArcPreview(icons: mask & 1 != 0, extensions: mask & 2 != 0,
+                                         signIns: mask & 4 != 0, profileFolders: [folder])
+                let source = PiSourcePreview(source: .arc, arc: scope)
+                PiPreviewTrace.files = []
+                PiPreviewTrace.profileReads = []
+                precondition(source.credentialProfiles.map(\.id) == (scope.signIns ? [folder] : []))
+                let packages = source.extensions
+                precondition(packages.isEmpty != scope.extensions)
+                precondition(packages.allSatisfy { Set($0.profiles.keys) == [folder] && Set($0.profileFolders.keys) == [folder] })
+                let plan = try source.plan()
+                precondition(plan.spaces.count == 2, "Profile options must not hide the shared sidebar")
+                var expected = Set<String>()
+                if scope.icons { expected.insert(folder + "/Favicons") }
+                if scope.extensions {
+                    expected.formUnion(["Preferences", "Secure Preferences", "manifest.json"].map { folder + "/" + $0 })
+                }
+                precondition(PiPreviewTrace.profileReads == expected, "Unexpected profile reads for \(folder), mask \(mask): \(PiPreviewTrace.profileReads.symmetricDifference(expected))")
+                precondition(PiPreviewTrace.files.isDisjoint(with: ["Login Data", "Cookies", "History", "StorableArchiveItems.json"]))
+            }
+        }
+        print("PASS 16 Arc profile and category combinations, no excluded icon or extension reads, no password or cookie reads")
+    }
+
     static func main() throws {
         precondition(ProcessInfo.processInfo.environment["CRA_ARC_DIR"] != nil)
         for mask in 0..<16 {
@@ -62,6 +93,7 @@ enum PiPreviewTrace {
         _ = try discover(.all)
         print("PASS 16 Arc file combinations, independent icons, extensions and profile lookup, plus full discovery")
 
+        try checkProfiles()
         let sidebar = try discover(PiArcPreview())
         let first = sidebar.spaces[0]
         var choices = PiImportChoices()

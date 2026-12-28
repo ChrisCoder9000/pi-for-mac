@@ -7,6 +7,48 @@ import CraEngine
 /// translated on the Mac by Apple's Translation framework (#1201, OnDeviceTranslation); Chromium (Google)
 /// translates on macOS 14 and for a pair of languages Apple can't.
 extension BrowserManager {
+    /// Without a Google key Chromium still detects the language, but it doesn't
+    /// send its offer event. Read the detector's state once it has settled.
+    /// No text is extracted and no model is downloaded just to show the button.
+    func probeLocalTranslation(_ rt: TabRuntime) {
+        guard #available(macOS 15, *), !(rt.browser is NativePage), !(rt.browser is WebKitBrowser),
+              !store.settings.translateWithGoogle,
+              ProcessInfo.processInfo.environment["GOOGLE_API_KEY"]?.isEmpty != false,
+              (Bundle.main.object(forInfoDictionaryKey: "CraGoogleAPIKey") as? String)?.isEmpty != false,
+              let scheme = URL(string: rt.browser.currentURL)?.scheme,
+              scheme == "http" || scheme == "https" else { return }
+        let address = rt.browser.currentURL
+        let navigation = rt.browser.navigationStarts
+        let request = rt.translationRequest
+        let current = { [weak self, weak rt] in
+            guard let self, let rt else { return false }
+            return self.runtimes[rt.tabID] === rt && !rt.browser.isClosed
+                && rt.browser.currentURL == address && rt.browser.navigationStarts == navigation
+                && rt.translationRequest == request && rt.translation?.offersTranslation != true
+                && rt.chromiumTranslation?.neverSite != true && !self.store.settings.translateWithGoogle
+        }
+        rt.localTranslationProbe = clock.after(1.2) { [weak self, weak rt] in
+            guard let rt, current() else { return }
+            rt.browser.sendDevToolsMethod("Cra.getTranslateState", params: "{}") { [weak self, weak rt] result, _ in
+                DispatchQueue.main.async {
+                    guard let rt, current(), let result, let state = PageTranslation(json: result),
+                          state.url == address, !state.neverSite, !state.offersTranslation,
+                          !state.target.isEmpty, !state.source.isEmpty, state.source != state.target,
+                          state.source == state.current else { return }
+                    OnDeviceTranslator.availability(from: state.source, to: state.target) { [weak self, weak rt] availability in
+                        guard let self, let rt, current(),
+                              availability == .installed || availability == .supported else { return }
+                        var offer = state
+                        offer.available = true
+                        rt.chromiumTranslation = offer
+                        CraLog.note("local translate: offer \(state.source)→\(state.target)")
+                        self.delegate?.browserManagerDidUpdate(rt.tabID)
+                    }
+                }
+            }
+        }
+    }
+
     func browser(_ browser: CraBrowser, didChangeTranslateState state: String) {
         guard let id = tabID(of: browser), let rt = runtimes[id], let t = PageTranslation(json: state) else { return }
         // Cra.getTranslateState's languages stay: the pushed state doesn't carry them.
@@ -28,28 +70,69 @@ extension BrowserManager {
         runTranslation(id, "Cra.getTranslateState", params: "{}", then: done)
     }
 
-    /// Translates the page to `target`, or to the language Chromium picks (the popover's Translate): on the
-    /// Mac when Apple can (#1201), else by Chromium.
+    /// Ask before a local request falls back to Google. A different page, even a
+    /// reload at the same address, must never inherit an earlier confirmation.
     func translatePage(_ id: UUID, to target: String? = nil) {
-        guard let rt = runtimes[id], let state = rt.chromiumTranslation else { return translateWithChromium(id, to: target) }
+        guard let rt = runtimes[id], rt.translationConsent == nil, !rt.browser.isClosed else { return }
+        let request = UUID()
+        rt.translationRequest = request
+        let navigation = rt.browser.navigationStarts
+        let address = rt.browser.currentURL
+        let focus = askOnPageFocusRevision
+        let current = { [weak self, weak rt] in
+            guard let self, let rt else { return false }
+            return self.runtimes[id] === rt && !rt.browser.isClosed && rt.translationRequest == request
+                && rt.browser.navigationStarts == navigation && rt.browser.currentURL == address
+                && self.askOnPageFocusRevision == focus && self.visibleTabIDs.contains(id)
+        }
+        guard current() else { return }
+        let state = rt.chromiumTranslation ?? PageTranslation(url: address)
         let to = target ?? state.translateTarget
         OnDeviceTranslator.availability(from: state.source, to: to) { [weak self, weak rt] availability in
-            guard let self, let rt, self.runtimes[id] === rt else { return }
+            guard let self, let rt, current() else { return }
             let engine = OnDeviceTranslation.engine(macOS: ProcessInfo.processInfo.operatingSystemVersion.majorVersion,
                                                     source: state.source, target: to, availability: availability,
                                                     chromiumTranslated: state.translated, google: self.store.settings.translateWithGoogle)
-            CraLog.note("page \(rt.browser.isIncognito ? "(incognito)" : CraLog.host(state.url)) translate: "
-                        + "\(engine == .onDevice ? "on the Mac" : "by Chromium") \(state.source)→\(to)")
-            if engine == .onDevice { return self.translateOnDevice(rt, from: state.source, to: to, availability: availability) }
-            // A page Cra translated gets its own words back before Chromium reads it.
-            guard rt.onDeviceTranslation != nil else { return self.translateWithChromium(id, to: target) }
-            rt.onDeviceTranslation = nil
-            self.evaluateForTranslation(rt, MobileTranslate.restoreScript) { [weak self] _ in self?.translateWithChromium(id, to: target) }
+            let label = rt.browser.isIncognito ? "(incognito)" : CraLog.host(state.url)
+            if engine == .onDevice {
+                CraLog.note("page \(label) translate: on the Mac \(state.source)→\(to)")
+                return self.translateOnDevice(rt, from: state.source, to: to, availability: availability)
+            }
+            let send = { [weak self] in
+                guard let self, current() else { return }
+                CraLog.note("page \(label) translate: by Chromium \(state.source)→\(to)")
+                self.translateWithChromium(id, to: target)
+            }
+            let start = { [weak self, weak rt] in
+                guard let self, let rt, current() else { return }
+                guard rt.onDeviceTranslation != nil else { return send() }
+                rt.onDeviceTranslation = nil
+                self.evaluateForTranslation(rt, MobileTranslate.restoreScript) { _ in send() }
+            }
+            if self.store.settings.translateWithGoogle && !rt.browser.isIncognito { return start() }
+            guard let window = rt.browser.containerView.window, window.attachedSheet == nil else { return }
+            let alert = NSAlert()
+            alert.messageText = L10n.tr("Translate this page with Google?")
+            alert.informativeText = L10n.tr("This will send the page’s text to Google for translation. Allow this once?")
+            alert.addButton(withTitle: L10n.tr("Cancel")).keyEquivalent = "\r"
+            alert.addButton(withTitle: L10n.tr("Translate Once")).keyEquivalent = ""
+            rt.translationConsent = alert.window
+            CraLog.note("translate: asking before sending page text to Google")
+            alert.beginSheetModal(for: window) { [weak rt, weak window] response in
+                guard let rt, let window, rt.translationRequest == request else { return }
+                rt.translationConsent = nil
+                guard response == .alertSecondButtonReturn, rt.browser.containerView.window === window else {
+                    CraLog.note("translate: canceled before sending page text")
+                    return
+                }
+                start()
+            }
         }
     }
 
     private func translateWithChromium(_ id: UUID, to target: String?) {
-        let params = target.map { #"{"target":"\#($0)"}"# } ?? "{}"
+        let payload = target.map { ["target": $0] } ?? [:]
+        guard let data = try? JSONEncoder().encode(payload), let params = String(data: data, encoding: .utf8) else { return }
         runTranslation(id, "Cra.translatePage", params: params)
     }
 
@@ -69,6 +152,7 @@ extension BrowserManager {
 
     /// Arc's Show Original.
     func revertTranslation(_ id: UUID) {
+        runtimes[id]?.cancelTranslationRequest()
         guard let rt = runtimes[id], let source = rt.translation, source.translated || source.pending else { return }
         if rt.onDeviceTranslation != nil {
             rt.onDeviceTranslation = nil
@@ -85,6 +169,7 @@ extension BrowserManager {
 
     /// Arc's Never Translate This Site: the host goes on the profile's never-translate list.
     func neverTranslateSite(_ id: UUID, _ never: Bool = true) {
+        if never { runtimes[id]?.cancelTranslationRequest() }
         runTranslation(id, "Cra.neverTranslateSite", params: #"{"never":\#(never)}"#)
     }
 
@@ -94,11 +179,12 @@ extension BrowserManager {
                                    availability: OnDeviceTranslation.Availability?) {
         guard let url = rt.chromiumTranslation?.url else { return }
         let page = OnDeviceTranslation.Page(url: url, target: target, pending: true)
+        let request = rt.translationRequest
         rt.onDeviceTranslation = page
         delegate?.browserManagerDidUpdate(rt.tabID)
         let current = { [weak self, weak rt] () -> Bool in
             guard let self, let rt else { return false }
-            return self.runtimes[rt.tabID] === rt && rt.onDeviceTranslation == page
+            return self.runtimes[rt.tabID] === rt && rt.translationRequest == request && rt.onDeviceTranslation == page
         }
         evaluateForTranslation(rt, "JSON.stringify(\(MobileTranslate.collectScript))") { [weak self, weak rt] json in
             guard let self, let rt, current() else { return }
@@ -156,9 +242,12 @@ extension BrowserManager {
 
     private func runTranslation(_ id: UUID, _ method: String, params: String, then done: (() -> Void)? = nil) {
         guard let rt = runtimes[id] else { return }
+        let navigation = rt.browser.navigationStarts
+        let request = rt.translationRequest
         rt.browser.sendDevToolsMethod(method, params: params) { [weak self, weak rt] result, error in
             DispatchQueue.main.async {
-                guard let self, let rt, self.runtimes[id] === rt else { return }
+                guard let self, let rt, self.runtimes[id] === rt, rt.browser.navigationStarts == navigation,
+                      rt.translationRequest == request, !rt.browser.isClosed else { return }
                 if let error { CraLog.note("\(method) failed: \(error)") }
                 if let result, var t = PageTranslation(json: result) {
                     if t.languages.isEmpty { t.languages = rt.chromiumTranslation?.languages ?? [] }

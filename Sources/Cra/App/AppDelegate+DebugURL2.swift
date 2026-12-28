@@ -988,6 +988,7 @@ extension AppDelegate {
             case "settings": settingsWindow
             case "dialog": AppDialog.presented?.window
             case "find": main.debugFindPanel
+            case "boost": NSApp.windows.first { $0.isVisible && String(describing: type(of: $0)) == "BoostEditorPanel" }
             case "sitecontrols": main.debugSiteControlsWindow
             case "capture": main.captureOverlay?.sheetHost
             case "little": littleWindows.last?.window

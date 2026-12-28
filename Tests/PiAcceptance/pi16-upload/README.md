@@ -11,3 +11,9 @@ The test creates a fresh browser home and two synthetic profiles. The two recipi
 Each window has a different file tree with the same names. The sibling folders `Drafts` and `Drafts-old` both contain nested `same.txt` files with unique marker text. Chromium’s test protocol supplies only the chosen paths to the actual multiple-file and folder inputs. The page reads the files and reports the receiving window, trusted events, relative paths, count, contents, input focus and document focus. A cancellation must preserve other inputs. Every operation must leave the other window untouched.
 
 The suite also cancels the File System Access file and directory pickers, then routes two files through Pi’s page drag handlers. A separate AppKit test checks cleanup of a stale file promise on a unique test pasteboard. It does not exercise clicking **Open** in the native chooser, physically dragging from Finder or receiving a promised file from another application.
+
+For a foreground pass on the temporary test display, use the following command.
+
+    PI_TEST_UPLOAD_FOCUS=1 bash scripts/virtual-display.sh 1728 1117 2 -- bash Tests/PiAcceptance/pi16-upload/run.sh
+
+Before sampling focus, this variation selects the actual recipient window and clicks an empty location inside its synthetic page. It verifies the native front window and recipient DOM focus. Chromium can report DOM focus for two independent web views. All original assertions on the other page, native sheets, file contents and focus after cancel still apply. The default run keeps the prior background behavior.

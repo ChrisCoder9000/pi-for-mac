@@ -324,6 +324,22 @@ final class ImportFlowModel {
     private(set) var canUndoLearning = PiLearningImport.available
     private(set) var undoLearningMessage: String?
     private(set) var browserPending = 0
+    private(set) var browserOutcomes: [String] = []
+    private(set) var browserQueueWarning: String?
+    var browserQueue: WholeHistoryHandoff { SidebarStore.wholeHistory }
+    func refreshBrowserQueue() { store.refreshBrowserHistoryQueue() }
+    func browserTarget(_ profile: UUID?) -> String {
+        guard let profile else { return "Default" }
+        return store.profiles.first(where: { $0.id == profile })?.name ?? "Unavailable profile"
+    }
+    func retryBrowserJob(_ job: WholeHistoryImport.Job) {
+        browserQueueWarning = nil
+        store.retryBrowserHistory(job)
+    }
+    func stopBrowserJob(_ job: WholeHistoryImport.Job) {
+        browserQueueWarning = store.stopBrowserHistory(job) ? nil : "Could not stop this import. Check whether Chromium started it."
+    }
+
     private var historyTileState: ImportCategory.State {
         if browserPending > 0 { return .working }
         return browserFailed > 0 ? .failed : .done
@@ -1190,17 +1206,28 @@ extension ImportFlowModel {
         browserPending = engineSources.count
         browserFailed = 0
         browserAdded = 0
-        if let source, !engineSources.isEmpty {
-            store.queueBrowserHistory(userData: source.dataDir, sources: engineSources, kind: source.kind,
-                                     browserResult: { [weak self] count in
-                guard let self else { return }
-                self.browserPending = max(0, self.browserPending - 1)
-                if count < 0 { self.browserFailed += 1 }
-                else { self.browserAdded += count }
-                if let index = self.categories.firstIndex(where: { $0.id == "history" }) {
-                    self.categories[index].state = self.historyTileState
-                }
-            })
+        browserOutcomes.removeAll()
+        if let source {
+            for target in engineSources {
+                let name = browserTarget(target.profile)
+                store.queueBrowserHistory(userData: source.dataDir, sources: [target], kind: source.kind, reviewed: batches,
+                                         browserResult: { [weak self] count in
+                    guard let self else { return }
+                    self.browserPending = max(0, self.browserPending - 1)
+                    if count == WholeHistoryHandoff.stopped {
+                        self.browserOutcomes.append(name + " · Stopped before delivery")
+                    } else if count < 0 {
+                        self.browserFailed += 1
+                        self.browserOutcomes.append(name + " · Failed. Review this profile again to retry.")
+                    } else {
+                        self.browserAdded += count
+                        self.browserOutcomes.append(name + " · Chromium added \(count) pages")
+                    }
+                    if let index = self.categories.firstIndex(where: { $0.id == "history" }) {
+                        self.categories[index].state = self.historyTileState
+                    }
+                })
+            }
         }
         favicons.reset()
         let creds = credentials, profiles = result.profiles

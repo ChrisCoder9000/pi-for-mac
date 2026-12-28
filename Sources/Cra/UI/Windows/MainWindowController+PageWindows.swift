@@ -503,6 +503,30 @@ extension MainWindowController {
         window.makeFirstResponder(page)
     }
 
+    /// Closing Chromium's settings may send a final focus notification for
+    /// the last web view in the split. Restore only the split we dismissed
+    /// over, never a parked Peek, a different tab or a new overlay.
+    func returnFromSiteSettingsPeek(_ peek: LittleWindowController, to source: UUID) {
+        guard let window, selectedTabID == source, browsers.visibleTabID == source,
+              browsers.visibleTabIDs.count > 1, frontPeek == nil || frontPeek === peek,
+              !commandBar.isOpen, !ownFieldHasKeys, !findBarHasKeysHere,
+              window.attachedSheet == nil, !siteControlCenter.isShown else { return }
+        let panes = browsers.visibleTabIDs
+        takeKeysBack()
+        // Run after the Peek's host has detached and any synchronously
+        // delivered sibling focus has settled, without activating a window.
+        DispatchQueue.main.async { [weak self, weak window] in
+            guard let self, let window, window === self.window, self.frontPeek == nil,
+                  self.browsers.visibleTabIDs == panes, let selected = self.selectedTabID,
+                  panes.contains(selected), self.store.paneTabIDs(for: source) == panes,
+                  !self.commandBar.isOpen, !self.ownFieldHasKeys, !self.findBarHasKeysHere,
+                  window.attachedSheet == nil, !self.siteControlCenter.isShown else { return }
+            self.focusPaneNow(source)
+            self.takeKeysBack()
+            if window.isKeyWindow { self.browsers.runtime(for: source)?.browser.setFocused(true) }
+        }
+    }
+
     /// Whether a Peek drawn in this window currently holds focus.
     private var peekHasKeysHere: Bool {
         guard let window else { return false }

@@ -18,6 +18,8 @@ extension MainWindowController {
               let anchor = anchor ?? (shell.sidebarHost as? SidebarView)?.translatePopoverAnchorOnScreen else { return }
         let rect = content.convert(window.convertFromScreen(anchor), from: nil)
         var actions = TranslateActions()
+        actions.prefersGoogle = store.settings.translateWithGoogle
+        actions.isPrivate = rt.browser.isIncognito
         actions.translate = { [weak self] target in self?.browsers.translatePage(id, to: target) }
         actions.showOriginal = { [weak self] in self?.browsers.revertTranslation(id) }
         actions.neverTranslateSite = { [weak self] in self?.browsers.neverTranslateSite(id) }
@@ -537,7 +539,7 @@ extension MainWindowController {
                 self.app.openPeek(url: page, over: self, fromTab: self.selectedTabID)
             } else { self.openTab(page) }
         }
-        actions.learnAboutProtectedMedia = { [weak self] in self?.openTab(Self.protectedMediaHelp) }
+        actions.learnAboutProtectedMedia = { PiHelp.Topic.protectedMedia.show() }
         actions.pressSafariEngine = { [weak self] row in self?.pressSafariEngine(row, for: url) }
         // Arc's New Boost and the site's boosts (#478), where the page is a website and Boosts are on. A Peek's popover
         // lists them too, as Arc's does (#2309), without New Boost and the chevrons: the editor works on the tab's page.
@@ -586,7 +588,7 @@ extension MainWindowController {
         guard let window, let content = window.contentView, let tab = browsers.visibleTabID,
               let service = sidebarUI.navState(for: tab).protectedMedia, let url = currentBrowser?.currentURL else { return }
         var actions = SiteControlCenterActions()
-        actions.learnAboutProtectedMedia = { [weak self] in self?.openTab(Self.protectedMediaHelp) }
+        actions.learnAboutProtectedMedia = { PiHelp.Topic.protectedMedia.show() }
         actions.pressSafariEngine = { [weak self] row in self?.pressSafariEngine(row, for: url) }
         siteControlCenterOrigin = SiteControlCenterOrigin(space: focusedSpaceID, tab: selectedTabID)
         let theme = store.space(focusedSpaceID)?.theme.resolved(systemDark: SystemAppearance.shared.isDark)
@@ -614,9 +616,6 @@ extension MainWindowController {
         browsers.moveSiteToSafariEngine(id, url: url)
         if let service = PageEngines.sites.serviceName(for: url) { PageEngines.told(service) }
     }
-
-    /// The help centre's page on why Spotify, Netflix and the others play in Safari's engine.
-    static let protectedMediaHelp = SiteLinks.tagged("https://crabrowser.app/help/protected-media", from: .protectedMedia)
 
     func debugSiteControlsShown() -> Bool { siteControlCenter.isShown
     }
@@ -679,9 +678,6 @@ extension MainWindowController {
     var debugSiteControlsWindow: NSWindow? { siteControlCenter.debugWindow }
     func debugSiteControlsRead(label: String = "1") { siteControlCenter.debugRead(label: label) }
     func debugSiteControlsPress(_ label: String, accessory: Bool) { siteControlCenter.debugPress(label, accessory: accessory) }
-
-    /// Cra's privacy page, where the command bar's search-suggestions banner says "Learn more".
-    static let privacyPage = SiteLinks.tagged("https://crabrowser.app/privacy", from: .commandBarNotice)
 
     /// Scenario hook (#314): the command bar's (i) ("badge") or a banner button ("settings", "dismiss",
     /// "learnMore") pressed as a click would, then the bar as it stands:
@@ -890,6 +886,11 @@ extension MainWindowController {
         case "menu":
             guard let v = translatePopover.content else { return CraLog.note("translate menu: no popover") }
             CraLog.note("translate menu: " + v.optionsMenu().items.map { $0.isSeparatorItem ? "|" : $0.title }.joined(separator: ", "))
+        case "never":
+            guard let v = translatePopover.content else { return }
+            let menu = v.optionsMenu()
+            let index = menu.indexOfItem(withTitle: L10n.tr("Never Translate This Site"))
+            if index >= 0 { menu.performActionForItem(at: index) }
         default:
             guard step.hasPrefix("press:"), let v = translatePopover.content else { return }
             let title = String(step.dropFirst(6))

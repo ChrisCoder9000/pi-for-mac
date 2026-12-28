@@ -38,9 +38,9 @@ public enum CloudSyncAvailability: Equatable, Sendable {
     public var switchDetail: String {
         switch self {
         case .cloudKit:
-            return L10n.tr("Your spaces, pinned tabs, favorites, easels, settings and shortcuts stay the same on every Mac signed in to this iCloud account, with iCloud Drive on or off.")
+            return L10n.tr("Syncs Macs with iCloud Drive on or off.")
         case .documents:
-            return L10n.tr("Your spaces, pinned tabs, favorites, easels, settings and shortcuts stay the same on every Mac signed in to this iCloud account.")
+            return L10n.tr("Syncs Macs on this iCloud account.")
         case .unavailable(let line):
             return line
         }

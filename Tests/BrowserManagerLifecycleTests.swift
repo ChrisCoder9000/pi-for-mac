@@ -4272,6 +4272,9 @@ enum BrowserManagerLifecycleTests {
         rt.browser.reply(to: "Cra.getTranslateState", with: #"{"url":"https://lenta.test/","source":"ru","current":"ru","target":"en","available":true,"languages":["de","en","ru"]}"#)
         await drainMainQueue()
         manager.translatePage(id, to: "de")
+        expect(rt.browser.lastParams == "{}", "unavailable on-device translation never falls back to Google without approval")
+        store.settings.translateWithGoogle = true
+        manager.translatePage(id, to: "de")
         expect(rt.browser.lastParams == #"{"target":"de"}"#, "Choose Another Language translates to the one picked")
         rt.browser.reply(to: "Cra.translatePage", with: #"{"url":"https://lenta.test/","source":"ru","current":"ru","target":"en","available":true,"pending":true}"#)
         await drainMainQueue()

@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 /// Local content only. Dynamic values come from the installed bundle and its engine.
 struct PiHelp {
@@ -13,8 +13,8 @@ struct PiHelp {
     }
 
     var identification: String { "Pi " + version + (build.isEmpty ? "" : " (\(build))") }
-    var title: String { french ? "Aide de Pi" : "Pi Help" }
-    var shortcuts: String { french ? "Raccourcis clavier" : "Keyboard Shortcuts" }
+    var title: String { french ? "Aide de Pi" : L10n.tr("Pi Help") }
+    var shortcuts: String { french ? "Raccourcis clavier" : L10n.tr("Keyboard Shortcuts") }
     var guide: String {
         if french {
             return """
@@ -25,12 +25,49 @@ struct PiHelp {
             Pi utilise Cra et Chromium. Gérez les mises à jour dans Réglages → Général. Utilisez un profil de test.
             """
         }
-        return """
-        Choose Import from Another Browser to review profiles, categories and warnings before importing. Keep a backup of the original data.
+        return [
+            L10n.tr("Use the command bar to find a tab or action. Assign or clear keys in Settings → Shortcuts. Choose Keyboard Shortcuts below to see your current bindings."),
+            L10n.tr("Import from Another Browser lets you review profiles and categories. Keep a backup. Use a disposable Mac account and sample data in this preview."),
+            L10n.tr("Manage updates in Settings → General. Open Help → Release Notes for changes in this build."),
+        ].joined(separator: "\n\n")
+    }
 
-        Use the Command Bar to find a tab or action. In Settings, choose Shortcuts to assign or clear keys. Open Keyboard Shortcuts below to see your current bindings.
+    /// Help is available offline and does not send a site, query or profile to another browser’s help center.
+    enum Topic: CaseIterable {
+        case searchPrivacy, protectedMedia, agents, reporting
 
-        Pi uses Cra and Chromium. Manage updates in Settings → General and read about changes in Help → Release Notes. Use a test profile.
-        """
+        var title: String {
+            switch self {
+            case .searchPrivacy: L10n.tr("Search suggestions")
+            case .protectedMedia: L10n.tr("Protected media")
+            case .agents: L10n.tr("How agents use Pi")
+            case .reporting: L10n.tr("Diagnostics and privacy")
+            }
+        }
+
+        var detail: String {
+            switch self {
+            case .searchPrivacy:
+                L10n.tr("Search suggestions can send what you type to your search engine before you press Return. Turn off search suggestions in Settings to keep those lookups off. Submitting a search still sends the query.")
+            case .protectedMedia:
+                L10n.tr("Some services require protected playback. Where available, you can switch a site to Safari’s engine from Site Controls. Switching reloads the page and may transfer its sign-in cookies. Playback depends on the service and your account.")
+            case .agents:
+                L10n.tr("A connected agent can read pages and act in signed-in tabs. Only approve agents you trust. Review access in Settings → AI → Agents and turn off the connection when you finish.")
+            case .reporting:
+                L10n.tr("Automatic usage reporting is disabled in this preview. In Help → Troubleshooting → Export Diagnostics, inspect the files and exclude anything private. Pi saves the archive on this Mac. You decide whether to share it.")
+            }
+        }
+
+        @MainActor func panel() -> NSAlert {
+            let alert = NSAlert()
+            alert.messageText = title
+            alert.informativeText = detail
+            alert.addButton(withTitle: L10n.tr("OK"))
+            return alert
+        }
+
+        @MainActor func show() {
+            panel().runModal()
+        }
     }
 }

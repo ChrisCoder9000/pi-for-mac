@@ -118,7 +118,7 @@
 	<!-- macOS can keep another browser's folder from other apps (#757). Cra reads one only after
 	     the browser is picked in the import, and with this text macOS asks instead of blocking. -->
 	<key>NSAppDataUsageDescription</key>
-	<string>Pi reads the browser you picked to import from: its spaces, tabs, bookmarks, passwords and sign-ins, and the desktop apps its extensions talk to, like 1Password. Nothing leaves your Mac.</string>
+	<string>Pi needs access to the browser you chose so you can preview its data and select what to import. Browser folders may contain saved passwords and sign-ins.</string>
 	<key>NSUserActivityTypes</key>
 	<array>
 		<string>NSUserActivityTypeBrowsingWeb</string>

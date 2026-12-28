@@ -170,6 +170,69 @@ private enum HistoryScenario {
             complete?(2)
             precondition(answers == [-1, 2] && !handoff.taking && handoff.reviewedJobs.isEmpty && jobs().isEmpty)
             print("PASS interrupted file removed, damaged profile failed independently, other profile stayed pending through final acknowledgement")
+        case "freeze":
+            let filtered = PiHistoryBatch.read(dataDir: source, folder: "Filtered", kind: .chromium, parts: [.browser])
+            precondition(filtered.browserCount == 1 && filtered.browserSnapshot?.skipped == 4)
+            precondition(filtered.latest == ImportedTypedHistory.chromiumDate(13420000000200000))
+            let approved = ["Filtered": filtered, "Other": read([.browser])]
+            let picked = ImportHistorySource(folder: "Filtered", profile: nil)
+            try Data("Changed after approval".utf8).write(to: source.appendingPathComponent("Filtered/History"))
+            let q = SidebarStore.wholeHistory
+            var asked = Set<String>(), outcomes: [Int] = []
+            q.engine = { file, sql, profile, answer in
+                let rows = SQLiteSnapshot(copying: file)!.rows(sql)
+                let mode = try! FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions] as! NSNumber
+                precondition(mode.intValue == 0o600)
+                if profile == nil {
+                    precondition(rows.count == 1 && rows.first?["url"] as? String == "https://kept.example/")
+                } else { precondition(rows.count == 2 && profile == s.profilePath(profile: work)) }
+                precondition(asked.insert(file.lastPathComponent).inserted)
+                answer(-2)
+            }
+            s.queueBrowserHistory(userData: source, sources: [target, picked], kind: .chromium,
+                                  reviewed: approved) { outcomes.append($0) }
+            for _ in 0..<500 where q.copying > 0 { try await Task.sleep(nanoseconds: 20_000_000) }
+            precondition(q.copying == 0 && asked.count == 2 && q.deferred.count == 2 && q.queue.count == 2)
+            precondition(outcomes.isEmpty && !q.taking && jobs().count == 2)
+            s.takeWholeHistory()
+            precondition(asked.count == 2)
+            print("PASS approved snapshot survived changed source, excluded four unsupported URL totals, queued both protected files without confirmation")
+        case "cancel":
+            let q = SidebarStore.wholeHistory
+            s.refreshBrowserHistoryQueue()
+            precondition(q.queue.count == 2)
+            let stopped = q.queue.first(where: { $0.profile == nil })!
+            precondition(s.stopBrowserHistory(stopped))
+            precondition(!s.stopBrowserHistory(stopped))
+            precondition(jobs().count == 1 && q.queue.count == 1 && q.queue.first?.profile == work)
+            print("PASS after interruption the chosen queued profile was removed without changing the other")
+        case "retry":
+            let q = SidebarStore.wholeHistory
+            var reply: (@MainActor (Int) -> Void)?
+            var attempts = 0
+            q.engine = { _, _, profile, answer in
+                precondition(profile == s.profilePath(profile: work))
+                attempts += 1
+                reply = answer
+            }
+            s.takeWholeHistory(atLaunch: true)
+            let job = q.active!, stale = reply!
+            precondition(attempts == 1 && jobs().count == 1 && !s.stopBrowserHistory(job))
+            stale(-2)
+            precondition(!q.taking && q.deferred == [job] && jobs().count == 1)
+            s.retryBrowserHistory(job)
+            precondition(attempts == 2 && q.active == job)
+            stale(99)
+            precondition(q.active == job && jobs().count == 1)
+            reply?(0)
+            precondition(!q.taking && q.queue.isEmpty && jobs().isEmpty)
+            print("PASS isolated retry waited for final confirmation, ignored stale callback, kept an in-flight job and accepted zero new pages")
+        case "drained":
+            SidebarStore.wholeHistory.engine = { _, _, _, _ in fatalError("Unexpected job") }
+            s.takeWholeHistory(atLaunch: true)
+            precondition(jobs().isEmpty && SidebarStore.wholeHistory.queue.isEmpty)
+            precondition(s.history[shared]?.title == "Keep my title" && s.history[recent]?.title == "Later change")
+            print("PASS restart retained prior typed and edited pages without resurrecting cancelled history")
         case "review":
             precondition(!PiLearningImport.available && jobs().isEmpty)
             try await HistoryReviewProbe(source).run()

@@ -1709,7 +1709,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         menu.addItem(.separator())
         menu.addItem(item("settings"))
         menu.addItem(.separator())
-        menu.addItem(withTitle: L10n.tr("Quit Cra"), action: #selector(quitFromMenuBar), keyEquivalent: "").target = self
+        menu.addItem(withTitle: L10n.tr("Quit Pi"), action: #selector(quitFromMenuBar), keyEquivalent: "").target = self
     }
 
     /// The menu bar item's Quit, and `cra://debug?quit=1`: Cra quits for real.
@@ -4041,11 +4041,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let menubar = PiEditMenu(title: "")
 
         let appMenu = NSMenu(title: "Pi")
-        appMenu.addItem(withTitle: L10n.tr("About Cra"), action: #selector(showAbout), keyEquivalent: "").target = self
+        appMenu.addItem(withTitle: L10n.tr("About Pi"), action: #selector(showAbout), keyEquivalent: "").target = self
         appMenu.addItem(.separator())
         // Keep Arc’s short main menu. Pi’s local recovery, AI, and extra controls
         // stay reachable by name from the command bar and under Pi Tools.
-        let tools = NSMenu(title: "Pi Tools")
+        let tools = NSMenu(title: L10n.tr("Pi Tools"))
         let groups = [
             ["arcSidebarRestore", "piExportSpaces", "piUndoSidebarRestore", "piShortcutImport"],
             ["piDocumentRecovery", "piWindowRecovery", "piMediaRecovery", "piPasswords"],
@@ -4075,11 +4075,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             }
             appMenu.addItem(.separator())
         }
-        appMenu.addItem(std(L10n.tr("Hide Cra"), #selector(NSApplication.hide(_:)), "h", beforePage: true))
+        appMenu.addItem(std(L10n.tr("Hide Pi"), #selector(NSApplication.hide(_:)), "h", beforePage: true))
         appMenu.addItem(std(L10n.tr("Hide Others"), #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option], beforePage: true))
         appMenu.addItem(std(L10n.tr("Show All"), #selector(NSApplication.unhideAllApplications(_:))))
         appMenu.addItem(.separator())
-        appMenu.addItem(std(L10n.tr("Quit Cra"), #selector(NSApplication.terminate(_:)), "q", beforePage: true))
+        appMenu.addItem(std(L10n.tr("Quit Pi"), #selector(NSApplication.terminate(_:)), "q", beforePage: true))
         menubar.addItem(submenu: appMenu, title: "Pi")
 
         // Arc's File menu, its sections and rows (FileMenu, #279).

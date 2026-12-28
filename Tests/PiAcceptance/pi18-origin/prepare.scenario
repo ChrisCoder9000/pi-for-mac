@@ -1,0 +1,11 @@
+# Two secure-context loopback origins with independent cookie jars.
+arg --disable-background-networking
+arg --host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost
+env CRA_WEBKIT_HOSTS=disabled.invalid
+env CRA_DIA_DIR=${FIXTURES}/Dia
+home
+budget rss=1250 stalls50=45
+seed settings.json {"hasSeenImportPrompt":true,"toolbarDefaultMigrated":true,"showToolbar":true,"searchSuggestions":false}
+cra://debug?installExtension=${FIXTURES}/CommandsExtension
+wait 1
+reject-log fault:

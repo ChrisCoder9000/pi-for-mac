@@ -19,6 +19,14 @@ class CKRecord {
     let recordID: ID
     let recordType: String
     var share: CKRecord?
+    struct Reference {
+        enum Action { case none }
+        let recordID: ID
+        let action: Action
+    }
+    var parent: Reference?
+    var modificationDate: Date?
+    var creatorUserRecordID: ID?
     var lastModifiedUserRecordID: ID?
     var values: [String:Any] = [:]
     init(recordType: String, recordID: ID) { self.recordID = recordID; self.recordType = recordType }
@@ -26,6 +34,7 @@ class CKRecord {
     func detached() -> CKRecord {
         let c = CKRecord(recordType: recordType, recordID: recordID)
         c.share = share; c.lastModifiedUserRecordID = lastModifiedUserRecordID; c.values = values
+        c.parent = parent; c.modificationDate = modificationDate; c.creatorUserRecordID = creatorUserRecordID
         return c
     }
 }
@@ -41,7 +50,9 @@ final class CKShare: CKRecord {
     enum Status { case pending,accepted }
     enum Permission { case none,readWrite,readOnly }
     enum Role { case owner,privateUser }
+    typealias Participant = Person
     final class Person {
+        let participantID = UUID().uuidString
         var userIdentity: CKUserIdentity
         var permission: Permission = .none
         var role: Role = .privateUser
@@ -81,6 +92,8 @@ final class CKDatabase {
     let shared: Bool
     init(_ shared: Bool) { self.shared = shared }
     static var zones = Set<CKRecordZone.ID>()
+    static let now = Date(timeIntervalSince1970: 1_000)
+    static var pulses = 0
     static var records = [CKRecord.ID:CKRecord]()
     static var interrupted = false, half = 0, revisions = 0, requests = 0, reads = 0
     static var share: CKShare? { records.values.compactMap { $0 as? CKShare }.first }
@@ -95,12 +108,30 @@ final class CKDatabase {
         precondition(shared == (CKContainer.user != CKCurrentUserDefaultName))
         return x.recordType == "share" ? x : x.detached()
     }
+    func records(for ids: [CKRecord.ID], desiredKeys: [String]?) async throws -> [CKRecord.ID: Result<CKRecord, Error>] {
+        var entries: [CKRecord.ID: Result<CKRecord, Error>] = [:]
+        for id in ids {
+            do {
+                let row = try await record(for: id)
+                precondition(desiredKeys == (row.recordType == "PiDocument" ? [] : ["pulse"]))
+                row.values = row.values.filter { desiredKeys?.contains($0.key) == true }
+                entries[id] = .success(row)
+            } catch { entries[id] = .failure(error) }
+        }
+        return entries
+    }
     func modifyRecords(saving: [CKRecord], deleting: [CKRecord.ID], savePolicy: Policy, atomically: Bool) async throws -> Change {
         precondition(atomically && deleting.isEmpty && savePolicy == .ifServerRecordUnchanged)
         var change = Change()
         for row in saving {
             precondition(Self.zones.contains(row.recordID.zoneID))
-            if row.recordType != "share" {
+            if row.recordType == "PiPresence" {
+                precondition(row.parent?.recordID == Self.share?.rootID)
+                row.creatorUserRecordID = row.creatorUserRecordID ?? CKUserIdentity(CKContainer.user).userRecordID
+                row.lastModifiedUserRecordID = CKUserIdentity(CKContainer.user).userRecordID
+                row.modificationDate = Self.now
+                Self.pulses += 1
+            } else if row.recordType != "share" {
                 Self.requests += 1
                 let temp = (row["revision"] as! CKAsset).fileURL!
                 let data = try Data(contentsOf: temp)

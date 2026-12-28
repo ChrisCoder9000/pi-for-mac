@@ -68,6 +68,7 @@ struct Probe {
         case "empty":
             for provider in providers { try check(provider, present: false) }
         case "insert":
+            guard PiAIKeys.canPersist else { throw Failure("fixture lacks an application identifier or Keychain group") }
             for provider in providers {
                 try PiAIKeys.save("fixture-" + provider.host, for: provider)
             }

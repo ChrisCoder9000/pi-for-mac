@@ -568,12 +568,12 @@ extension AppDelegate {
             CraLog.note("menu rows \(dict["label"] ?? title): \(rows.joined(separator: "|"))")
             return true
         }
-        // servicesMenu=<label> (#2205): whether AppKit has Cra's Services menu (NSApp.servicesMenu), the menu macOS
-        // routes Services and Shortcuts-app keyboard shortcuts through, and whether it is the Cra menu's Services row.
+        // servicesMenu=<label> (#2205): whether AppKit has Pi's Services menu (NSApp.servicesMenu), the menu macOS
+        // routes Services and Shortcuts-app keyboard shortcuts through, and whether it is the Pi menu's Services row.
         if let label = dict["servicesMenu"] {
             let services = NSApp.servicesMenu
-            let craMenu = NSApp.mainMenu?.items.first { $0.title == "Cra" }?.submenu
-            let row = craMenu?.items.first { $0.title == AppMenu.servicesTitle }
+            let appMenu = NSApp.mainMenu?.items.first { $0.title == "Pi" }?.submenu
+            let row = appMenu?.items.first { $0.title == AppMenu.servicesTitle }
             let same = row?.submenu != nil && row?.submenu === services
             CraLog.note("services menu \(label): registered=\(services == nil ? 0 : 1) row=\(row == nil ? "none" : same ? "Services" : "other")")
             return true
@@ -636,6 +636,32 @@ extension AppDelegate {
         // exportData=1: Settings ▸ Advanced ▸ Export Data's click (#1200). With CRA_TEST_EXPORT_DATA the file goes to
         // the data folder instead of the save panel.
         if dict["exportData"] != nil { SidebarExport.runDataExport(store, in: nil); return true }
+        #if DEBUG
+        // The Chromium print panel runs AppKit's nested modal loop. The command file
+        // cannot deliver endSheets until that loop exits. Only arm this for local
+        // fixture pages in the isolated background test process.
+        if dict["cancelNextTestPrint"] == "1" {
+            let env = ProcessInfo.processInfo.environment
+            guard env["PI_TEST_CANCEL_PRINT"] == "1", env["CRA_TEST_BACKGROUND"] == "1",
+                  env["CRA_COMMAND_FILE"]?.isEmpty == false, env["CRA_DATA_DIR"]?.isEmpty == false,
+                  let page = main.currentBrowser, page.currentURL.hasPrefix("file:"),
+                  NSApp.modalWindow == nil else { return true }
+            let deadline = Date().addingTimeInterval(12)
+            let timer = Timer(timeInterval: 0.1, repeats: true) { [weak page] timer in
+                MainActor.assumeIsolated {
+                    guard Date() < deadline, page != nil else { timer.invalidate(); return }
+                    guard NSApp.modalWindow != nil,
+                          Thread.callStackSymbols.contains(where: { $0.contains("NSPrintPanel runModal") }) else { return }
+                    timer.invalidate()
+                    CraLog.note("Pi test cancelling native print panel")
+                    NSApp.stopModal(withCode: .cancel)
+                }
+            }
+            RunLoop.main.add(timer, forMode: .modalPanel)
+            CraLog.note("Pi test print cancellation armed")
+            return true
+        }
+        #endif
         // endSheets=1: every open sheet (a save panel, a dialog) cancelled, as Escape would.
         if dict["endSheets"] != nil {
             for w in NSApp.windows { if let sheet = w.attachedSheet { w.endSheet(sheet, returnCode: .cancel) } }

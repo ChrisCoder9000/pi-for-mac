@@ -177,6 +177,19 @@ final class TabRuntime {
     var pageRetry: ScheduledWork?
     /// Chromium's translate state for the page (#310).
     var chromiumTranslation: PageTranslation?
+    var localTranslationProbe: ScheduledWork?
+    // A reply to a language check or confirmation is valid for one request on one document.
+    var translationRequest = UUID()
+    weak var translationConsent: NSWindow?
+
+    func cancelTranslationRequest() {
+        localTranslationProbe = nil
+        translationRequest = UUID()
+        if let sheet = translationConsent {
+            translationConsent = nil
+            sheet.sheetParent?.endSheet(sheet, returnCode: .cancel)
+        }
+    }
     /// A translation Cra made on the Mac (#1201), while the page shows it.
     var onDeviceTranslation: OnDeviceTranslation.Page?
     /// What Arc's translate button and popover draw: Chromium's state, with Cra's own translation on top.
@@ -708,6 +721,7 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
         if findOwner?.tabID == tabID { stopFinding(false) }
         let wasPlayingVideo = isShowingPlayingVideo
         guard let rt = runtimes.removeValue(forKey: tabID) else { return nil }
+        rt.cancelTranslationRequest()
         rt.browser.endCaptureFreeze()
         reportVideoChange(since: wasPlayingVideo)
         nowPlaying?.remove(tabID)
@@ -2792,6 +2806,8 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
             runtimes[id]?.historyTitle.leaves()
             runtimes[id]?.errorPageTitle.leaves()
             // A new document has the page's own words (#1201).
+            runtimes[id]?.cancelTranslationRequest()
+            runtimes[id]?.chromiumTranslation = nil
             runtimes[id]?.onDeviceTranslation = nil
             // Another page: Reader showed the one before (#1202).
             leaveReader(id)
@@ -2888,6 +2904,9 @@ final class BrowserManager: NSObject, @preconcurrency CraBrowserDelegate, WebKit
         if wasShowingLoad != browser.showsPageLoading { delegate?.browserManagerDidUpdate(id) }
         log(id, "loaded \(site(url, id, browser)) (HTTP \(statusCode))")
         probeReader(id, browser)
+        if (200..<400).contains(statusCode), let rt = runtimes[id] {
+            probeLocalTranslation(rt)
+        }
         runtimes[id]?.historyTitle.finished(at: clock.now, visit: url)
         if statusCode != 0 {
             runtimes[id]?.extensionPageRetries = 0

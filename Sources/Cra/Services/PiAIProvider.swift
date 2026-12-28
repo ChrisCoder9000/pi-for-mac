@@ -9,6 +9,12 @@ enum PiAIProvider: String, CaseIterable, Identifiable, Sendable {
     case anthropic = "Claude API"
     case gemini = "Gemini API"
 
+    /// Stored and window-only keys must be suitable for a single HTTP header.
+    func validateKey(_ key: String) throws {
+        guard self != .apple, !key.isEmpty, key.utf8.count < 4096,
+              key.utf8.allSatisfy({ (33...126).contains($0) }) else { throw PiAIError.invalidKey }
+    }
+
     var id: String { rawValue }
     var host: String {
         switch self {
@@ -82,8 +88,7 @@ struct PiAIRequest: Equatable, Sendable {
     /// The caller can only send a snapshot after a separate review step.
     fileprivate func request(key: String) throws -> URLRequest {
         try validate()
-        guard !key.isEmpty, key.utf8.count < 4096,
-              key.utf8.allSatisfy({ (33...126).contains($0) }) else { throw PiAIError.invalidKey }
+        try provider.validateKey(key)
         let path: String, body: [String: Any], headers: [String: String]
         switch provider {
         case .apple: throw PiAIError.permission
@@ -246,7 +251,7 @@ enum PiAIKeys {
          kSecAttrSynchronizable as String: false]
     }
     static func save(_ key: String, for provider: PiAIProvider) throws {
-        guard provider != .apple, !key.isEmpty else { throw PiAIError.invalidKey }
+        try provider.validateKey(key)
         let attributes: [String: Any] = [kSecValueData as String: Data(key.utf8),
                                          kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly]
         let item = query(provider)
@@ -265,6 +270,7 @@ enum PiAIKeys {
         if status == errSecItemNotFound { throw PiAIError.missingKey }
         try requireSuccess(status)
         guard let data = result as? Data, let key = String(data: data, encoding: .utf8) else { throw PiAIError.credentials }
+        try provider.validateKey(key)
         return key
     }
 

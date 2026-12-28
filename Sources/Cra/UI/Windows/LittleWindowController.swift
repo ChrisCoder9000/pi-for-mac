@@ -233,6 +233,8 @@ final class LittleWindowController: NSWindowController, NSWindowDelegate, @preco
     /// The tab the Peek came from: links that leave the Peek open as tabs placed from it, and
     /// the Peek waits on it while another tab is on screen (#242).
     let peekSourceTab: UUID?
+    /// Capture the reason for the Peek before its browser clears its URL on close.
+    let siteSettingsPeek: Bool
     /// Names this window's page for Pause All Media (#438), as a tab's id names a tab's.
     let pageID = UUID()
     /// The page's sound as it starts or stops (the speaker's audible state holds 2 s), for Pause
@@ -388,6 +390,7 @@ final class LittleWindowController: NSWindowController, NSWindowDelegate, @preco
         isIncognito = parent?.isIncognito == true
         peekParent = parent
         peekSourceTab = parent == nil ? nil : fromTab
+        siteSettingsPeek = parent != nil && url?.hasPrefix("chrome://settings/content/siteDetails?site=") == true
         // Little Windows are normal browsing: they target the last normal window's space
         // (a Peek: the space of the window it covers; a cra://open: the space it names; a link to a
         // site whose profile was picked in a Little Window: a space on that profile).
@@ -540,7 +543,7 @@ final class LittleWindowController: NSWindowController, NSWindowDelegate, @preco
             }
         }
         commandBar.onNoticeSettings = { [weak self] in self?.app.showSettingsWindow(on: SettingsPlace(.profiles)) }
-        commandBar.onNoticeLearnMore = { [weak self] in self?.app.openInNormalWindow(MainWindowController.privacyPage) }
+        commandBar.onNoticeLearnMore = { PiHelp.Topic.searchPrivacy.show() }
 
         // The page's sign-ins (#172). Arc's Little Arc takes the profile of the space it opens into
         // and keeps it; a Peek uses its tab's, so a shared favorite peeks in its list's profile. A

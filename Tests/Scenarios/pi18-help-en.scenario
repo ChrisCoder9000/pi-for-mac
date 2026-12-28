@@ -1,0 +1,28 @@
+# Run with Tests/PiAcceptance/pi18-help/browser.sh for ZIP and restart checks.
+home
+budget rss=1200 stalls50=45
+arg --disable-background-networking
+arg --host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1
+env CRA_L10N_LANGUAGE=en
+seed settings.json {"hasSeenImportPrompt":true,"toolbarDefaultMigrated":true,"searchSuggestions":false,"perfHidesSiteNames":true,"memberName":"PI18_MEMBER_FIXTURE"}
+cra://open?url=${PAGE}?id=PI18_QUERY_FIXTURE
+expect-log loaded 127\.0\.0\.1 \(HTTP 200\)
+wait 1
+cra://debug?menuRows=Pi&label=identity
+expect-log menu rows identity: About Pi\|──\|Settings…\|Share Pi Spaces…\|Set as Default Browser\|──\|Import from Another Browser…\|Check for Updates…\|Pi Tools\|Services\|──\|Hide Pi\|Hide Others\|Show All\|──\|Quit Pi$
+cra://debug?servicesMenu=main
+expect-log services menu main: registered=1 row=Services$
+cra://debug?menuRows=Pi&submenu=Pi%20Tools&label=tools
+expect-log menu rows tools: Restore Arc Sidebar…\|Export Pi Spaces…\|Undo Last Sidebar Import\|Import Shortcuts…\|──\|Import & Export Documents…\|Restore Window Layout…\|Reconnect Downloads & Captures…\|Open Password Manager…\|──\|Shared Documents…\|Share Selected Quote…\|Ask Pi…\|Notes\|──\|Motion Settings…\|Clear Browsing Data…$
+cra://debug?menuRows=Help&label=help
+expect-log menu rows help: .*Pi Help\|Essential Keyboard Shortcuts\|Release Notes\|──\|Troubleshooting
+cra://debug?menuRows=Help&submenu=Troubleshooting&label=troubleshooting
+expect-log menu rows troubleshooting: Export Diagnostics…\|──\|Open Task Manager\|Reveal Pi Data\|Copy Pi Info$
+reject-log menu rows (identity|tools|help|troubleshooting): .*(crabrowser|Discord|\bCra\b)
+cra://action/copyAppInfo
+wait 0.6
+cra://debug?pasteboard=info
+expect-log pasteboard info: Pi 0\.1\.0-pi\.[0-9]+ \([0-9]+\)
+cra://debug?exportDiagnostics=${DATA}/diagnostics-en.zip
+expect-log diagnostics exported
+reject-log fault:

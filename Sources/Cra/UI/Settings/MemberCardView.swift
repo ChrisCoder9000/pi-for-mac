@@ -519,13 +519,13 @@ private struct ShareCraCard: View {
     var body: some View {
         SettingsCard {
             SettingsCardRow {
-                Text("Share Pi Spaces").font(.system(size: 13))
+                Text(L10n.tr("Share Pi Spaces")).font(.system(size: 13))
             } trailing: {
-                Button(action: share) { Label("Open Reader", systemImage: "gift") }
+                Button(action: share) { Label(L10n.tr("Open Reader"), systemImage: "gift") }
                     .piSheetFocus(presented: presented)
             }
             SettingsCardDivider()
-            Text("Review an exported Spaces file and choose which links to include in a static copy.")
+            Text(L10n.tr("Review an exported Spaces file and choose which links to include in a static copy."))
                 .font(.system(size: 13)).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, SettingsMetrics.cardRowInset)
@@ -551,17 +551,17 @@ struct ShareCraSheet: View {
             HStack(spacing: 14) {
                 BrandMark(size: 62)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Share Pi Spaces").font(.title2.bold())
-                    Text("Make a fixed copy that works offline.").foregroundStyle(.secondary)
+                    Text(L10n.tr("Share Pi Spaces")).font(.title2.bold())
+                    Text(L10n.tr("Make a fixed copy that works offline.")).foregroundStyle(.secondary)
                 }
             }
             Divider()
-            Text("Start with Pi → Export Pi Spaces. Your original export contains full URLs and profile names. Keep it private.")
-            Text("Open your file in the reader, choose which pages to keep, then review the addresses. Anyone with the resulting file can read it. You can’t revoke a copy.")
+            Text(L10n.tr("Choose Pi → Pi Tools → Export Pi Spaces. Your original export contains full URLs and profile names. Keep it private."))
+            Text(L10n.tr("Open your file in the reader, choose which pages to keep, then review the addresses. Anyone with the resulting file can read it. You can’t revoke a copy."))
             HStack {
-                Button("Cancel") { leave() }.keyboardShortcut(.cancelAction)
+                Button(L10n.tr("Cancel")) { leave() }.keyboardShortcut(.cancelAction)
                 Spacer()
-                Button("Open Space Reader") {
+                Button(L10n.tr("Open Space Reader")) {
                     guard let reader = Bundle.main.url(forResource: "Pi-Space-Reader", withExtension: "html"),
                           let app = NSApp.delegate as? AppDelegate else { NSSound.beep(); return }
                     leave()

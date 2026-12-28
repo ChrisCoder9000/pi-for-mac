@@ -22,7 +22,15 @@ plutil -insert CFBundleIdentifier -string "local.pi.fixture.keys.$uuid" "$app/Co
 plutil -insert CFBundleExecutable -string Probe "$app/Contents/Info.plist"
 plutil -insert CFBundlePackageType -string APPL "$app/Contents/Info.plist"
 xcrun swiftc -parse-as-library Sources/Cra/Services/PiAIProvider.swift Tests/PiAcceptance/pi17-keychain/Probe.swift -o "$bin"
-codesign --sign "$PI_TEST_IDENTITY" --options runtime --timestamp=none "$app"
+if [[ -n "${PI_TEST_PROFILE:-}" ]]; then
+  [[ "${1:-}" != --expect-denied ]] || { echo "Unset PI_TEST_PROFILE for the denial test." >&2; exit 64; }
+  cp "$PI_TEST_PROFILE" "$app/Contents/embedded.provisionprofile"
+  security cms -D -i "$app/Contents/embedded.provisionprofile" |
+    python3 -I Tests/PiAcceptance/pi17-keychain/fixture_entitlements.py "$uuid" >"$tmp/fixture.plist"
+  codesign --sign "$PI_TEST_IDENTITY" --options runtime --timestamp=none --entitlements "$tmp/fixture.plist" "$app"
+else
+  codesign --sign "$PI_TEST_IDENTITY" --options runtime --timestamp=none "$app"
+fi
 codesign --verify --strict "$app"
 "$bin" "$uuid" empty
 dirty=1

@@ -133,16 +133,25 @@ function parseHTML(html) {
     }
     return unique(items);
 }
-function read(url) {
-    const response = cra.session.fetch(url, {headers: {Accept: "application/json", "X-Requested-With": "XMLHttpRequest", "GitHub-Verified-Fetch": "true"}});
+// A sign-out or rate limit applies to the whole refresh, including the
+// optional SSO lookup and fallback search. Do not publish a partial snapshot.
+function terminalError(error) {
+    return error.message === "notSignedIn" || error.message === "rateLimited";
+}
+function checkedPath(response) {
     const body = response.body, path = response.url.replace(/^https?:\/\/[^/]+/, "").split(/[?#]/)[0];
     const enterprise = /^\/enterprises\/([^/]+)\/sso$/.exec(path)?.[1];
     if (enterprise) currentState.enterprise = enterprise;
     if (response.status === 0) fail("network");
     if (path === "/login" || path.startsWith("/session") || /^\/(enterprises|orgs)\/[^/]+\/sso$/.test(path)) fail("notSignedIn");
     if (response.status === 429 || (response.status === 403 && /rate limit/i.test(body))) fail("rateLimited");
-    if (response.status === 401 || (body.length < 2000 && /authenticate you/i.test(body)) || body.includes('"logged_in":false')) fail("notSignedIn");
+    if (response.status === 401 || (body.length < 2000 && /authenticate you/i.test(body)) || /"logged_in"\s*:\s*false\b/.test(body)) fail("notSignedIn");
     if (response.status < 200 || response.status >= 300) fail("unexpectedPage");
+    return path;
+}
+function read(url) {
+    const response = cra.session.fetch(url, {headers: {Accept: "application/json", "X-Requested-With": "XMLHttpRequest", "GitHub-Verified-Fetch": "true"}});
+    const body = response.body, path = checkedPath(response);
     const elsewhere = path && !path.startsWith("/pulls") && !path.startsWith("/search");
     const sso = ssoOrganizations(body);
     let parsed;
@@ -183,9 +192,13 @@ function ssoOrganizations(body) {
 function pageSSO() {
     try {
         const response = cra.session.fetch("https://github.com/pulls", {headers: {Accept: "text/html"}});
-        return response.status >= 200 && response.status < 300 && /^https:\/\/github\.com\/pulls(?:[?#]|$)/.test(response.url)
+        checkedPath(response);
+        return /^https:\/\/github\.com\/pulls(?:[?#]|$)/.test(response.url)
             ? ssoOrganizations(response.body) : [];
-    } catch (_) { return []; }
+    } catch (e) {
+        if (terminalError(e)) throw e;
+        return [];
+    }
 }
 function search(query) {
     let first, error;
@@ -194,7 +207,11 @@ function search(query) {
         if (first.items.length) return first;
     } catch (e) { if (e.message !== "unexpectedPage") throw e; error = e; }
     try { return read("https://github.com/search?q=" + encodeURIComponent(query) + "&type=pullrequests"); }
-    catch (_) { if (first) return first; throw error; }
+    catch (e) {
+        if (terminalError(e)) throw e;
+        if (first) return first;
+        throw error;
+    }
 }
 function refresh(input) {
     currentState = {...input.state};
@@ -204,7 +221,10 @@ function refresh(input) {
     for (const filter of presentation.filters) {
         if (!input.filters.includes(filter.id)) continue;
         try { pages.push({filter: filter.id, ...search("is:pr is:open archived:false " + queries[filter.id] + " sort:updated-desc")}); }
-        catch (e) { if (failure?.message !== "notSignedIn") failure = e; }
+        catch (e) {
+            if (terminalError(e)) throw e;
+            failure = e;
+        }
     }
     if (failure) throw failure;
     const viewer = pages.find(page => page.viewer)?.viewer;

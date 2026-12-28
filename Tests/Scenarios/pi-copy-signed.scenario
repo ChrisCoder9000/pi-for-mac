@@ -1,0 +1,20 @@
+# Confirm the entire raw query survives Copy URL and a second navigation.
+home
+arg --disable-background-networking
+arg --host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1
+env CRA_TEST_PASTEBOARD=local.pi.synthetic.signed-links
+seed settings.json {"hasSeenImportPrompt":true,"toolbarDefaultMigrated":true,"showToolbar":false}
+cra://open?url=${PAGE}?x=1%26utm_source=required%26x=2%26sig=fixture%252Bmark
+expect-log loaded 127\.0\.0\.1
+wait 1
+cra://debug?pickedCopy=&label=signed
+expect-log picked copy signed: \S*\?x=1&utm_source=required&x=2&sig=fixture%2Bmark picks=0$
+# pickedCopy restores the previous clipboard. Copy again, leaving the URL
+# on the scenario's own pasteboard for Paste and Go.
+cra://action/copyURL
+cra://debug?key=v,9,1572864&page=1
+expect-log paste and go: address
+wait 2
+cra://debug?cdp=Runtime.evaluate&params={"expression":"location.search + '|' + document.readyState","returnByValue":true}
+expect-log "value":"\?x=1&utm_source=required&x=2&sig=fixture%2Bmark\|complete"
+reject-log fault:

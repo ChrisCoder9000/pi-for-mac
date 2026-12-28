@@ -1,13 +1,11 @@
-Preview 17
+Preview 18
 
-Type pi://password-manager to open your profile’s passwords. From Incognito or a private Peek, Pi opens the manager in a normal window.
+Pi asks before switching from on-device page translation to Google. Check Options to see whether a language needs a download.
 
-Double-click a floating video to return to its original desktop, even when another app is in full screen. A single click keeps you where you are.
+Copying a signed link now preserves its full query, even when it includes campaign tags. Links inside page fragments keep their routing information.
 
-Keep drawings and text aligned when the capture editor moves between displays. Switch tabs during Save Page As or Copy as Quote without applying the action to the wrong page.
+Review individual files before exporting diagnostics. The Help menu opens Pi’s local guides.
 
-Downloads handle retries, name collisions and folder changes more reliably. If two profiles share a download ID, use the Downloads page for the matching profile.
+Review history queues by profile. Retry failed work or stop a pending import without clearing existing browsing history.
 
-Review cards, quotes and shared documents before sharing. Inspect the files in a diagnostic report before saving it. The AI panel now explains when API keys can only be used in the current window.
-
-Open About Pi to find the browser and engine versions, source code and licenses.
+See recent activity on a shared document when CloudKit access is available. Sharing your own activity is optional.

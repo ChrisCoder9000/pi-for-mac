@@ -1,0 +1,28 @@
+# Run with Tests/PiAcceptance/pi18-help/browser.sh for ZIP and restart checks.
+home
+budget rss=1200 stalls50=45
+arg --disable-background-networking
+arg --host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1
+env CRA_L10N_LANGUAGE=tr
+seed settings.json {"hasSeenImportPrompt":true,"toolbarDefaultMigrated":true,"searchSuggestions":false,"perfHidesSiteNames":true,"memberName":"PI18_MEMBER_FIXTURE"}
+cra://open?url=${PAGE}?id=PI18_QUERY_FIXTURE
+expect-log loaded 127\.0\.0\.1 \(HTTP 200\)
+wait 1
+cra://debug?menuRows=Pi&label=identity
+expect-log menu rows identity: Pi Hakkında\|──\|Ayarlar…\|Pi Alanlarını Paylaş…\|Varsayılan Tarayıcı Yap\|──\|Başka Tarayıcıdan İçe Aktar…\|Güncellemeleri Denetle…\|Pi Araçları\|Servisler\|──\|Pi’yi Gizle\|Diğerlerini Gizle\|Tümünü Göster\|──\|Pi’den Çık$
+cra://debug?servicesMenu=main
+expect-log services menu main: registered=1 row=Services$
+cra://debug?menuRows=Pi&submenu=Pi%20Ara%C3%A7lar%C4%B1&label=tools
+expect-log menu rows tools: Arc Kenar Çubuğunu Geri Yükle…\|Pi Alanlarını Dışa Aktar…\|Son Kenar Çubuğu İçe Aktarımını Geri Al\|Kısayolları İçe Aktar…\|──\|Belgeleri İçe ve Dışa Aktar…\|Pencere Düzenini Geri Yükle…\|İndirmeleri ve Ekran Görüntülerini Yeniden Bağla…\|Parola Yöneticisini Aç…\|──\|Paylaşılan Belgeler…\|Seçili Alıntıyı Paylaş…\|Pi’ye Sor…\|Notlar\|──\|Hareket Ayarları…\|Tarama Verilerini Temizle…$
+cra://debug?menuRows=Yard%C4%B1m&label=help
+expect-log menu rows help: .*Pi Yardımı\|Temel Klavye Kısayolları\|Sürüm Notları\|──\|Sorun Giderme
+cra://debug?menuRows=Yard%C4%B1m&submenu=Sorun%20Giderme&label=troubleshooting
+expect-log menu rows troubleshooting: Tanılama Verilerini Dışa Aktar…\|──\|Görev Yöneticisini Aç\|Pi Verilerini Göster\|Pi Bilgilerini Kopyala$
+reject-log menu rows (identity|tools|help|troubleshooting): .*(crabrowser|Discord|\bCra\b)
+cra://action/copyAppInfo
+wait 0.6
+cra://debug?pasteboard=info
+expect-log pasteboard info: Pi 0\.1\.0-pi\.[0-9]+ \([0-9]+\)
+cra://debug?exportDiagnostics=${DATA}/diagnostics-tr.zip
+expect-log diagnostics exported
+reject-log fault:

@@ -174,6 +174,8 @@ final class PiAIModel: ObservableObject {
             switch action {
             case "Load":
                 guard enabled else { return }
+                // A failed reload must not leave the previous account's key active.
+                key = ""
                 key = try PiAIKeys.load(provider)
                 message = "Loaded this provider’s key for this window."
             case "Save":
@@ -194,7 +196,7 @@ final class PiAIModel: ObservableObject {
         invalidate()
         do {
             let snapshot = draft
-            guard !key.isEmpty else { throw PiAIError.invalidKey }
+            try provider.validateKey(key)
             try approval.review(snapshot, enabled: enabled)
             review = snapshot
         } catch { message = error.localizedDescription }

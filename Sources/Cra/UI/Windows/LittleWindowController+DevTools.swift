@@ -291,6 +291,11 @@ extension LittleWindowController {
     }
 
     func browserDidClose(_ browser: CraBrowser) {
+        // Removing the Peek's responder first lets AppKit pick a different
+        // split pane. Give the originating page its keys while the host exists.
+        if self.browser === browser, siteSettingsPeek, !isParked, !promoted, let source = peekSourceTab {
+            peekParent?.returnFromSiteSettingsPeek(self, to: source)
+        }
         browser.containerView.removeFromSuperview()
         guard self.browser === browser else { return }
         // Leave on "Leave site?", or a page with nothing to ask (#944): the window goes with it below.

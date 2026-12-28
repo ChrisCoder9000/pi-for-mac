@@ -135,7 +135,8 @@ final class AppDelegate:ToastHost {
         let id=app.store.selectedTabID!, second=UUID()
         app.store.tabs[id]=Item(tab:Tab(url:parent.currentURL))
         let duplicate="https://x.invalid/q?x=1&x=2&sig=a%2Bb%2F%3D&utm_source=x#π"
-        let kept="https://x.invalid/q?x=1&x=2&sig=a%2Bb%2F%3D#π"
+        // A signature can cover the entire raw query, including the campaign field.
+        let kept=duplicate
         app.store.tabs[second]=Item(tab:Tab(url:duplicate))
         app.store.listed=[second,id]
         app.perform("copyURL")

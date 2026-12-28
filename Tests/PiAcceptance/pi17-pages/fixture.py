@@ -35,8 +35,10 @@ for title, count in [('Left', 2), ('Right', 3)]:
 """
     (pages / (title+'.html')).write_text(html)
 
-for operation in ['export', 'cancel', 'contexts', 'drop']:
+for operation in ['export', 'cancel', 'contexts', 'drop', 'print']:
     plan = [seed]
+    if operation == 'print':
+        plan += ['env PI_TEST_CANCEL_PRINT=1']
     if operation in ('export', 'drop'):
         plan += ['env CRA_TEST_SAVE_PAGE_HTML=1']
     for title in ['Left','Right']:
@@ -62,6 +64,13 @@ for operation in ['export', 'cancel', 'contexts', 'drop']:
                      'expect-file saved-page.html <img alt="Picture '+title+'"',
                      'cra://debug?cdp=Page.printToPDF&params={"preferCSSPageSize":true,"printBackground":true}',
                      'wait 1']
+        elif operation == 'print':
+            plan += [cdp("document.getElementById('link').focus()"),
+                     'cra://debug?cancelNextTestPrint=1',
+                     'expect-log Pi test print cancellation armed',
+                     'cra://action/print',
+                     'expect-log Pi test cancelling native print panel',
+                     'until-log '+cdp('document.activeElement.id+document.title')+' "value":"link'+title+'"']
         elif operation=='cancel':
             plan += [cdp("document.getElementById('link').focus()")]
             for attempt in ['first','retry']:

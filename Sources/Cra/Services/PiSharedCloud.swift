@@ -43,27 +43,85 @@ final class PiSharedCloud: PiSharingTransport {
               zoneID: .init(zoneName: "PiDocument_" + id.uuidString, ownerName: address.owner))
     }
 
+    private func access(to record: CKRecord, address: PiShareAddress, in db: CKDatabase) async throws -> (CKShare, PiShareRole) {
+        guard record.recordType == "PiDocument", let shareID = record.share?.recordID,
+              let share = try await db.record(for: shareID) as? CKShare, share.publicPermission == .none,
+              let participant = share.currentUserParticipant, participant.acceptanceStatus == .accepted else { throw PiShareIssue.denied }
+        if !address.participant && participant.role == .owner { return (share, .owner) }
+        if address.participant && participant.permission == .readWrite { return (share, .editor) }
+        if address.participant && participant.permission == .readOnly { return (share, .viewer) }
+        throw PiShareIssue.denied
+    }
+
+    private static func roster(_ share: CKShare) -> [String] {
+        share.participants.compactMap { person in
+            guard person.acceptanceStatus == .accepted || person.acceptanceStatus == .pending,
+                  person.role == .owner || person.permission == .readOnly || person.permission == .readWrite else { return nil }
+            let access = person.role == .owner ? "Owner" : person.permission == .readWrite ? "Editor" : "Viewer"
+            let status = person.acceptanceStatus == .accepted ? "" : " · Invited"
+            return displayName(person.userIdentity) + " · " + access + status
+        }
+    }
+
+    /// One child record per participant per private share. Known record IDs
+    /// avoid a zone-wide query and the root's revision asset is never loaded.
+    /// This path has no write access to revisions or the user's pending queue.
+    func activity(_ id: UUID, address: PiShareAddress, announce: Bool) async throws -> PiDocumentActivity {
+        let db = try await database(address)
+        let parent = root(id, address)
+        let roots = try await db.records(for: [parent], desiredKeys: [])
+        guard let record = try roots[parent]?.get() else { throw PiShareIssue.denied }
+        let (share, role) = try await access(to: record, address: address, in: db)
+        guard let me = share.currentUserParticipant, !announce || role.writes else { throw PiShareIssue.denied }
+        let writers = share.participants.filter {
+            $0.acceptanceStatus == .accepted && ($0.role == .owner || $0.permission == .readWrite)
+        }
+        func marker(_ person: CKShare.Participant) -> CKRecord.ID {
+            CKRecord.ID(recordName: "PiPresence_" + person.participantID, zoneID: parent.zoneID)
+        }
+        let ids = writers.map(marker)
+        try Task.checkCancellation()
+        let rows = try await db.records(for: ids, desiredKeys: ["pulse"])
+        func existing(_ person: CKShare.Participant) throws -> CKRecord? {
+            guard let result = rows[marker(person)] else { throw PiShareIssue.offline }
+            do {
+                let row = try result.get()
+                guard row.recordType == "PiPresence", row.parent?.recordID == parent,
+                      let pulse = row["pulse"] as? String, UUID(uuidString: pulse) != nil else { throw PiShareIssue.invalid }
+                return row
+            } catch let error as CKError where error.code == .unknownItem { return nil }
+        }
+        let signals = try writers.compactMap { person -> PiDocumentActivity.Signal? in
+            guard person.participantID != me.participantID,
+                  let identity = person.userIdentity.userRecordID?.recordName,
+                  let row = try existing(person) else { return nil }
+            return .init(name: Self.displayName(person.userIdentity), participant: identity,
+                         creator: row.creatorUserRecordID?.recordName, writer: row.lastModifiedUserRecordID?.recordName,
+                         modified: row.modificationDate)
+        }
+        // Recheck identity after awaiting CloudKit and immediately before a
+        // write. A switch, close or cancellation cannot restart the heartbeat.
+        _ = try await database(address)
+        try Task.checkCancellation()
+        if announce {
+            let row = try existing(me) ?? CKRecord(recordType: "PiPresence", recordID: marker(me))
+            row.parent = CKRecord.Reference(recordID: parent, action: .none)
+            row["pulse"] = UUID().uuidString as CKRecordValue
+            try await commit([row], in: db)
+        }
+        return PiDocumentActivity(document: id, members: Self.roster(share), signals: signals)
+    }
+
     private func read(_ id: UUID, _ address: PiShareAddress) async throws -> (CKRecord, CKShare, PiRemoteCopy) {
         do {
             let db = try await database(address)
             let record = try await db.record(for: root(id, address))
-            guard record.recordType == "PiDocument", let shareID = record.share?.recordID,
-                  let share = try await db.record(for: shareID) as? CKShare, share.publicPermission == .none,
-                  let participant = share.currentUserParticipant, participant.acceptanceStatus == .accepted else { throw PiShareIssue.denied }
-            let role: PiShareRole
-            if !address.participant && participant.role == .owner { role = .owner }
-            else if address.participant && participant.permission == .readWrite { role = .editor }
-            else if address.participant && participant.permission == .readOnly { role = .viewer }
-            else { throw PiShareIssue.denied }
+            let (share, role) = try await access(to: record, address: address, in: db)
             guard let asset = record["revision"] as? CKAsset, let file = asset.fileURL else { throw PiShareIssue.invalid }
             let data = try PiDocumentArchive.bytes(file, limit: 4_100_000)
             let revision = try JSONDecoder().decode(PiShareRevision.self, from: data)
             try revision.content.validate()
-            let names = share.participants.map { person in
-                let access = person.role == .owner ? "Owner" : person.permission == .readWrite ? "Editor" : "Viewer"
-                let status = person.acceptanceStatus == .accepted ? "" : " · Invited"
-                return Self.displayName(person.userIdentity) + " · " + access + status
-            }
+            let names = Self.roster(share)
             let author = record.lastModifiedUserRecordID.flatMap { id in
                 share.participants.first { $0.userIdentity.userRecordID == id }.map { Self.displayName($0.userIdentity) }
             } ?? "Shared copy"

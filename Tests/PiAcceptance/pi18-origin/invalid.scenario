@@ -1,0 +1,33 @@
+# A private, untrusted, self-signed certificate. Read the error, never proceed.
+arg --disable-background-networking
+arg --host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost
+env CRA_WEBKIT_HOSTS=disabled.invalid
+env CRA_DIA_DIR=${FIXTURES}/Dia
+home
+budget rss=1250 stalls50=45
+seed settings.json {"hasSeenImportPrompt":true,"toolbarDefaultMigrated":true,"showToolbar":false,"searchSuggestions":false}
+cra://debug?windowSize=1320x820
+cra://open?url=${PAGE}?n=safe
+expect-log loaded 127\.0\.0\.1 \(HTTP 200\)
+wait 1
+cra://action/addRightSplit
+cra://navigate?url=https://127.0.0.1:@TLS@/blocked
+wait 3
+cra://dismiss
+wait 1
+cra://debug?split=blocked
+cra://debug?cdp=Runtime.evaluate&params={"expression":"'warning '+document.title+' '+(document.getElementById('error-code')?.innerText||'absent')"}
+expect-log "value":"warning .*ERR_CERT_AUTHORITY_INVALID
+cra://debug?siteControls=1
+wait 0.6
+cra://debug?siteControlsRead=blocked
+expect-log site controls page blocked: https://127\.0\.0\.1:@TLS@/blocked$
+expect-log site controls hover blocked: .*Not Secure=1\.000
+cra://dismiss
+wait 0.5
+cra://action/previousSplitPane
+wait 0.7
+cra://debug?cdp=Runtime.evaluate&params={"expression":"'still safe '+location.href"}
+expect-log "value":"still safe http://127\.0\.0\.1:${PORT}/page.html\?n=safe"
+cra://debug?checkStore=1
+reject-log fault:

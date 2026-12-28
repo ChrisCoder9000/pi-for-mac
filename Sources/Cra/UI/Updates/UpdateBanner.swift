@@ -699,9 +699,7 @@ final class SharingCard: BannerCard {
     init() {
         rows = [BannerRow(symbol: "chart.bar", text: L10n.tr("Share usage stats")) { SharingCard.answer(share: true) },
                 BannerRow(symbol: "lock", text: L10n.tr("What’s sent")) {
-                    guard let app = NSApp.delegate as? AppDelegate else { return }
-                    app.store.createTab(url: SiteLinks.tagged("https://crabrowser.app/privacy", from: .sharingCard), select: true)
-                    app.main.showWindow(nil)
+                    PiHelp.Topic.reporting.show()
                 }]
         super.init(frame: .zero)
         title.stringValue = L10n.tr("Help improve Cra")

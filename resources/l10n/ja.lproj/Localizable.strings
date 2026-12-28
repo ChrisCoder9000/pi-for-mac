@@ -818,7 +818,7 @@
 "Share Favorites across Spaces" = "お気に入りをスペース間で共有";
 "Spaces on the same profile share their Favorites." = "同じプロファイルのスペースで、お気に入りを共有します。";
 "Open pinned tabs in Today" = "固定したタブを“今日”で開く";
-"Clicking a pinned tab opens its saved page in a new Today tab. The pin stays unchanged." = "固定したタブをクリックすると、保存したページを“今日”の新しいタブで開きます。固定したタブは変わりません。";
+"Opens the saved page in a new Today tab without changing the pin." = "固定タブをそのまま残し、保存済みのページを新しい「今日」のタブで開きます。";
 "Show a toast when tabs are archived" = "タブをアーカイブしたらメッセージを表示";
 "A toast says how many tabs were archived." = "アーカイブしたタブの数をメッセージで知らせます。";
 "Follow sidebar order when closing tabs" = "タブを閉じたらサイドバーの順に移動";
@@ -1104,3 +1104,34 @@
 "Secure DNS is unavailable right now." = "現在、セキュア DNS を利用できません。";
 "Pi can’t edit this DNS mode." = "この DNS モードは Pi では編集できません。";
 "Pi couldn’t apply the DNS change. Check the current setting and try again." = "Pi は DNS の変更を適用できませんでした。現在の設定を確認してからもう一度お試しください。";
+
+/* Pi for Mac */
+"About Pi" = "Piについて";
+"Hide Pi" = "Piを非表示";
+"Quit Pi" = "Piを終了";
+"Pi Tools" = "Piツール";
+"Pi Help" = "Piヘルプ";
+"Keyboard Shortcuts" = "キーボードショートカット";
+"Notifications for Pi are off in System Settings. Matches will only appear in Pi." = "システム設定でPiの通知がオフになっています。一致した項目はPiにのみ表示されます。";
+"This build lacks permission to use passkeys saved on this Mac." = "このバージョンには、このMacに保存されたパスキーを使用する権限がありません。";
+
+// Pi menu and offline sharing
+"Services" = "サービス";
+"Share Pi Spaces…" = "Pi のスペースを共有…";
+"Import from Another Browser…" = "ほかのブラウザから読み込む…";
+"Restore Arc Sidebar…" = "Arc のサイドバーを復元…";
+"Export Pi Spaces…" = "Pi のスペースを書き出す…";
+"Undo Last Sidebar Import" = "サイドバーの前回の読み込みを取り消す";
+"Import Shortcuts…" = "ショートカットを読み込む…";
+"Import & Export Documents…" = "書類を読み込む・書き出す…";
+"Restore Window Layout…" = "ウインドウの配置を復元…";
+"Reconnect Downloads & Captures…" = "ダウンロードとキャプチャを再接続…";
+"Open Password Manager…" = "パスワードマネージャを開く…";
+"Shared Documents…" = "共有書類…";
+"Share Selected Quote…" = "選択した引用を共有…";
+"Ask Pi…" = "Pi に質問…";
+"Motion Settings…" = "視差効果の設定…";
+"Syncs Macs with iCloud Drive on or off." = "iCloud Drive がオフでも同期します。";
+"Syncs Macs on this iCloud account." = "同じ iCloud アカウントの Mac 間で同期します。";
+"Sends page text to Google. When off, Pi tries on-device first and asks before sending." = "ページのテキストを Google に送信します。オフではまずデバイス上で翻訳し、送信前に確認します。";
+"Selected copies are one-way. For two-way folder sync, choose the same categories on both Macs. iCloud syncs regular Spaces, pinned tabs, Favorites, Easels, settings and shortcuts across Macs on this account." = "選択したコピーは一方向です。フォルダを双方向に同期するには、両方の Mac で同じカテゴリを選択してください。iCloud はこのアカウントの Mac 間で通常のスペース、固定タブ、お気に入り、イーゼル、設定、ショートカットを同期します。";

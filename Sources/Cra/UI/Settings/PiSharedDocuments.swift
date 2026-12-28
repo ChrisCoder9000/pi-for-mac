@@ -38,7 +38,12 @@ final class PiSharedDocuments: NSObject, NSWindowDelegate {
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool { !model.busy && model.mayDiscard() }
-    func windowWillClose(_ notification: Notification) { window.contentView = nil; Self.current = nil }
+    func windowDidMiniaturize(_ notification: Notification) { model.stopActivity() }
+    func windowWillClose(_ notification: Notification) {
+        model.stopActivity()
+        window.contentView = nil
+        Self.current = nil
+    }
 }
 
 @MainActor private final class PiDocumentPanel: ObservableObject {
@@ -54,6 +59,12 @@ final class PiSharedDocuments: NSObject, NSWindowDelegate {
     @Published var text = ""
     @Published var message = ""
     @Published private(set) var people: [String] = []
+    @Published private(set) var activitySession: UUID?
+    @Published private(set) var activePeople: [String]?
+    private var activityTask: Task<Void, Never>?
+    private var activityExpiry: Task<Void, Never>?
+    private let activityInterval: Duration
+    private let activityNow: () -> Date
     private let accessLifetime: Duration
     private var accessExpiry: Task<Void, Never>?
     @Published var busy = false
@@ -64,11 +75,77 @@ final class PiSharedDocuments: NSObject, NSWindowDelegate {
         return title != content.title || (content.lines != nil && text != content.body)
     }
 
-    init(profile: UUID?, accessLifetime: Duration = .seconds(60)) {
+    init(profile: UUID?, accessLifetime: Duration = .seconds(60),
+         activityInterval: Duration = .seconds(20), activityNow: @escaping () -> Date = Date.init) {
+        self.activityInterval = activityInterval
+        self.activityNow = activityNow
         self.profile = profile
         self.accessLifetime = accessLifetime
         viewer = PiViewer(directory: AppPaths.supportDir.appendingPathComponent("ViewerLinks-" + (profile?.uuidString ?? "Default"), isDirectory: true))
         library = PiShareLibrary(folder: AppPaths.supportDir.appendingPathComponent("SharedCopies-" + (profile?.uuidString ?? "Default")))
+    }
+
+    /// Viewing or refreshing a revision is not consent to publish activity.
+    /// Opt-in belongs to this selection, never to the saved book or profile.
+    func startActivity() {
+        guard PiSharedCloud.supported, !busy, activitySession == nil,
+              let item = book, item.remote != nil, let address = item.address, item.role != .revoked else { return }
+        let announce = item.role.writes
+        let detail = announce
+            ? "While this copy is open, Pi checks iCloud every 20 seconds and shares an activity timestamp with the invited participants. The last timestamp can remain in iCloud. It disappears from the active list after one minute. No edits are sent."
+            : "Pi checks this document’s activity in iCloud every 20 seconds. As a viewer, you won’t publish an activity timestamp or send edits."
+        guard confirm(announce ? "Share activity in “\(item.current.content.title)”?" : "Check activity for this document?",
+                      detail, announce ? "Share Activity" : "Check Activity"),
+              book?.id == item.id, book?.role == item.role, book?.address == address, !busy else { return }
+        let document = item.id
+        let session = UUID()
+        activitySession = session
+        activityTask = Task { [weak self] in
+            guard self?.activitySession == session, !Task.isCancelled else { return }
+            do {
+                let service = try await PiSharedCloud.connect()
+                while !Task.isCancelled, self?.activitySession == session {
+                    let result = try await service.activity(document, address: address, announce: announce)
+                    guard self?.activitySession == session, !Task.isCancelled else { return }
+                    guard result.document == document else { throw PiShareIssue.invalid }
+                    self?.showAccess(result.members, for: document)
+                    self?.setActivity(result, session: session)
+                    try await Task.sleep(for: self?.activityInterval ?? .seconds(20))
+                }
+            } catch {
+                guard let self, self.activitySession == session else { return }
+                self.stopActivity()
+                self.message = "Activity stopped. Refresh access to try again. Local edits are unchanged."
+            }
+        }
+    }
+
+    /// Keep a separate expiry timer. An offline peer, a stalled request or a
+    /// canceled poll must never keep another person's indicator alive.
+    private func setActivity(_ snapshot: PiDocumentActivity, session: UUID) {
+        guard session == activitySession, selected == snapshot.document else { return }
+        activityExpiry?.cancel()
+        let now = activityNow()
+        let recent = snapshot.recent(at: now)
+        activePeople = recent.map(\.name)
+        guard let oldest = recent.last else { activityExpiry = nil; return }
+        let delay = PiDocumentActivity.lifetime - now.timeIntervalSince(oldest.date)
+        activityExpiry = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+            guard !Task.isCancelled else { return }
+            self?.setActivity(snapshot, session: session)
+        }
+    }
+
+    func stopActivity() {
+        guard activitySession != nil else { return }
+        activitySession = nil
+        activityTask?.cancel()
+        activityTask = nil
+        activityExpiry?.cancel()
+        activityExpiry = nil
+        activePeople = nil
+        clearAccess()
     }
 
     // These are access snapshots, never a claim that someone is online.
@@ -94,6 +171,7 @@ final class PiSharedDocuments: NSObject, NSWindowDelegate {
     }
 
     func reload() {
+        stopActivity()
         clearAccess()
         perform {
             books = try library.list()
@@ -135,7 +213,10 @@ final class PiSharedDocuments: NSObject, NSWindowDelegate {
 
     func select(_ item: PiShareBook, revision: PiShareRevision? = nil) {
         let row = revision ?? item.current
-        if selected != item.id || item.role == .revoked { clearAccess() }
+        if selected != item.id || item.role == .revoked {
+            stopActivity()
+            clearAccess()
+        }
         selected = item.id
         version = row.id
         refreshViewer()
@@ -440,6 +521,7 @@ final class PiSharedDocuments: NSObject, NSWindowDelegate {
     func cloud(_ action: @escaping @MainActor (PiSharedCloud) async throws -> Void) {
         guard !busy, PiSharedCloud.supported else { return }
         let requested = selected
+        stopActivity()
         clearAccess()
         busy = true
         message = "Checking the Apple Account…"
@@ -627,6 +709,9 @@ final class PiSharedDocuments: NSObject, NSWindowDelegate {
                 Spacer()
             }.padding(14)
         }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
+            model.stopActivity()
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             model.refreshViewer()
         }
@@ -682,7 +767,7 @@ final class PiSharedDocuments: NSObject, NSWindowDelegate {
         let editable = book.canEdit && book.head == row.id
         return VStack(alignment: .leading, spacing: 13) {
             HStack {
-                Text(row.content.kind + "   ·   " + label(book)).font(.callout).foregroundStyle(.secondary)
+                Text(row.content.kind + "   ·   " + (model.dirty ? "Unsaved edits" : label(book))).font(.callout).foregroundStyle(.secondary)
                 Spacer()
                 Menu("History (\(book.history.count))") {
                     ForEach(Array(book.history.reversed())) { r in
@@ -740,9 +825,8 @@ final class PiSharedDocuments: NSObject, NSWindowDelegate {
                     }.fixedSize()
                 }
             }
-            if !model.people.isEmpty {
-                Text("Last checked access · " + model.people.joined(separator: "   /   "))
-                    .font(.caption).foregroundStyle(.secondary).lineLimit(3)
+            if PiSharedCloud.supported && book.remote != nil && book.role != .revoked {
+                participants(book)
             }
             Divider()
             editActions(book, row)
@@ -758,6 +842,37 @@ final class PiSharedDocuments: NSObject, NSWindowDelegate {
                 }
             }
         }.padding(21)
+    }
+
+    private func participants(_ book: PiShareBook) -> some View {
+        HStack(spacing: 10) {
+            if !model.people.isEmpty {
+                Menu {
+                    Section("Last checked access") {
+                        ForEach(Array(model.people.enumerated()), id: \.offset) { _, member in Text(verbatim: member) }
+                    }
+                    if let active = model.activePeople, !active.isEmpty {
+                        Section("Active in the last minute") {
+                            ForEach(Array(active.enumerated()), id: \.offset) { _, member in Text(verbatim: member) }
+                        }
+                    }
+                } label: {
+                    Label("People (\(model.people.count))", systemImage: "person.2")
+                }.fixedSize()
+            }
+            if let active = model.activePeople {
+                Text(active.isEmpty ? "No recent activity from others" : "Active in the last minute · " + active.joined(separator: ", "))
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            } else if model.activitySession != nil {
+                Text("Checking activity…").font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            if model.activitySession != nil {
+                Button("Stop Activity") { model.stopActivity() }
+            } else {
+                Button(book.role.writes ? "Share Activity…" : "Check Activity…") { model.startActivity() }
+            }
+        }
     }
 
     private func historyLabel(_ row: PiShareRevision, _ book: PiShareBook) -> String {

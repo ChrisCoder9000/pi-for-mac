@@ -1714,8 +1714,8 @@
 "Soft" = "柔和";
 "Full" = "强烈";
 "Tinted" = "着色";
-"Your spaces, pinned tabs, favorites, easels, settings and shortcuts stay the same on every Mac signed in to this iCloud account, with iCloud Drive on or off." = "登录此 iCloud 账户的所有 Mac 都会同步空间、固定标签页、收藏、画板、设置和快捷键，无需开启 iCloud 云盘。";
-"Your spaces, pinned tabs, favorites, easels, settings and shortcuts stay the same on every Mac signed in to this iCloud account." = "登录此 iCloud 账户的所有 Mac 都会同步空间、固定标签页、收藏、画板、设置和快捷键。";
+"Syncs Macs with iCloud Drive on or off." = "即使关闭 iCloud 云盘也能同步。";
+"Syncs Macs on this iCloud account." = "同步此 iCloud 账户下的 Mac。";
 "Sign in to iCloud in System Settings to sync this way." = "请在“系统设置”中登录 iCloud 以使用此同步方式。";
 "On for this copy of Cra, which was opened with %@=1." = "此 Cra 实例以 %@=1 启动，已开启此功能。";
 "This build of Cra isn't signed for CloudKit, so it can't sync this way. The signed release can." = "此构建版本没有 CloudKit 签名，无法使用此同步方式。请使用已签名的发行版。";
@@ -3074,7 +3074,7 @@
 "Search with the Profile’s engine" = "使用配置文件的搜索引擎";
 "Reset %@’s search engine" = "重置“%@”的搜索引擎";
 "Open pinned tabs in Today" = "在“今天”中打开固定标签页";
-"Clicking a pinned tab opens its saved page in a new Today tab. The pin stays unchanged." = "点击固定标签页时，会在新的“今天”标签页中打开其保存的网页。固定标签页本身保持不变。";
+"Opens the saved page in a new Today tab without changing the pin." = "在新的“今天”标签页中打开已保存的页面，固定标签页保持不变。";
 "Open All in New Tabs" = "全部在新标签页中打开";
 "Are you sure you’d like to Clear Archive?" = "确定要清空归档吗？";
 "This action is permanent." = "此操作不可撤销。";
@@ -3211,3 +3211,32 @@
 "Secure DNS is unavailable right now." = "安全 DNS 暂时不可用。";
 "Pi can’t edit this DNS mode." = "Pi 无法编辑此 DNS 模式。";
 "Pi couldn’t apply the DNS change. Check the current setting and try again." = "Pi 未能应用 DNS 更改。请检查当前设置并重试。";
+
+/* Pi for Mac */
+"About Pi" = "关于 Pi";
+"Hide Pi" = "隐藏 Pi";
+"Quit Pi" = "退出 Pi";
+"Pi Tools" = "Pi 工具";
+"Pi Help" = "Pi 帮助";
+"Keyboard Shortcuts" = "键盘快捷键";
+"Notifications for Pi are off in System Settings. Matches will only appear in Pi." = "“系统设置”中已关闭 Pi 的通知。匹配结果只会在 Pi 中显示。";
+"This build lacks permission to use passkeys saved on this Mac." = "此版本无权使用保存在这台 Mac 上的通行密钥。";
+
+// Pi menu and offline sharing
+"Services" = "服务";
+"Share Pi Spaces…" = "共享 Pi 空间…";
+"Import from Another Browser…" = "从其他浏览器导入…";
+"Restore Arc Sidebar…" = "恢复 Arc 侧边栏…";
+"Export Pi Spaces…" = "导出 Pi 空间…";
+"Undo Last Sidebar Import" = "撤销上次侧边栏导入";
+"Import Shortcuts…" = "导入快捷键…";
+"Import & Export Documents…" = "导入和导出文档…";
+"Restore Window Layout…" = "恢复窗口布局…";
+"Reconnect Downloads & Captures…" = "重新关联下载和截图…";
+"Open Password Manager…" = "打开密码管理器…";
+"Shared Documents…" = "共享文档…";
+"Share Selected Quote…" = "分享所选引文…";
+"Ask Pi…" = "询问 Pi…";
+"Motion Settings…" = "动效设置…";
+"Sends page text to Google. When off, Pi tries on-device first and asks before sending." = "将页面文本发送给 Google。关闭后，Pi 会先尝试在设备上翻译，发送前征求同意。";
+"Selected copies are one-way. For two-way folder sync, choose the same categories on both Macs. iCloud syncs regular Spaces, pinned tabs, Favorites, Easels, settings and shortcuts across Macs on this account." = "所选副本为单向复制。要双向同步文件夹，请在两台 Mac 上选择相同的类别。iCloud 会在此账户下的 Mac 之间同步普通空间、固定标签页、收藏、画板、设置和快捷键。";

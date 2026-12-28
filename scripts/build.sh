@@ -177,6 +177,14 @@ if [ -f LICENSE ]; then
   mkdir -p "$APP/Contents/Resources/licenses"
   cp LICENSE "$APP/Contents/Resources/licenses/Pi-and-Cra.txt"
 fi
+if [ "$EXE" = Pi ]; then
+  # In-app updates arrive as a ZIP, without the DMG's separate Licenses folder.
+  notices="$APP/Contents/Resources/licenses"
+  mkdir -p "$notices"
+  cp resources/dmg/pi/Sparkle.txt "$notices/Sparkle.txt"
+  cp brand/arc-icons/LICENSE "$notices/Upstream-icons-MIT.txt"
+  cp engine/chromium/patches/ungoogled/LICENSE "$notices/ungoogled-Chromium.txt"
+fi
 # Cra's own text in other languages (#240): every language's file, shipped or not (shipped.txt says which).
 cp -R resources/l10n "$APP/Contents/Resources/l10n"
 # macOS asks for a permission in the words of <language>.lproj/InfoPlist.strings, which it reads itself.

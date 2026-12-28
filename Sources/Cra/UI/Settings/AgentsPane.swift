@@ -64,7 +64,7 @@ struct AgentsPane: View {
     private var guide: some View {
         HStack {
             Spacer()
-            Button(L10n.tr("How agents use Cra")) { actions.openURL(AgentsPane.guide) }
+            Button(L10n.tr("How agents use Cra")) { PiHelp.Topic.agents.show() }
                 .buttonStyle(.link)
                 .font(.system(size: 11))
         }
@@ -229,7 +229,4 @@ struct AgentsPane: View {
                              : L10n.tr("An agent you forget asks again the next time it wants to use Cra."))
         }
     }
-
-    /// The tools agents get and what each may reach (docs/mcp.md).
-    static let guide = "https://github.com/crabrowser/cra/blob/main/docs/mcp.md"
 }

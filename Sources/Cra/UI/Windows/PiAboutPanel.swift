@@ -26,7 +26,7 @@ final class PiAboutPanel {
         let content = NSWindow.contentRect(forFrameRect: frame, styleMask: style)
         let window = NSWindow(contentRect: content, styleMask: style, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
-        window.title = "About Pi"
+        window.title = L10n.tr("About Pi")
         window.titleVisibility = .hidden
         window.isMovableByWindowBackground = true
         window.identifier = NSUserInterfaceItemIdentifier("PiAbout")
@@ -48,27 +48,32 @@ final class PiAboutPanel {
             view.addSubview(field)
         }
         line("Pi", centerY: 133, heading: true)
-        line("Version \(version) (\(build))", centerY: 109)
-        line("Chromium Engine Version \(chromium)", centerY: 95)
-        line("Open source under the MIT License", centerY: 73)
+        line(L10n.tr("Version \(version) (\(build))"), centerY: 109)
+        line(L10n.tr("Chromium Engine Version \(chromium)"), centerY: 95)
+        line(L10n.tr("Open source under the MIT License"), centerY: 73)
 
-        let credits = NSMutableAttributedString(string: "Pi is built on Cra and Chromium.\n")
-        credits.append(NSAttributedString(string: "Explore the Pi source code and\nthird-party licenses."))
+        // Preserve the actual upstream credit even in Pi’s branded catalogs.
+        let upstream = "Cra"
+        let source = L10n.tr("Pi source code")
+        let notices = L10n.tr("third-party licenses")
+        let credits = NSMutableAttributedString(string: L10n.tr("Pi is built on \(upstream) and Chromium.") + "\n")
+        credits.append(NSAttributedString(string: L10n.tr("Explore the \(source) and\n\(notices).")))
         let paragraph = NSMutableParagraphStyle()
         paragraph.alignment = .center
         let full = NSRange(location: 0, length: credits.length)
         credits.addAttributes([.font: NSFont.systemFont(ofSize: 11), .paragraphStyle: paragraph,
                                .foregroundColor: NSColor.labelColor], range: full)
         func link(_ name: String, to url: URL?) {
-            guard let url else { return }
+            let range = (credits.string as NSString).range(of: name)
+            guard let url, range.location != NSNotFound else { return }
             credits.addAttributes([.link: url, .foregroundColor: NSColor.linkColor,
                                    .underlineStyle: NSUnderlineStyle.single.rawValue],
-                                  range: (credits.string as NSString).range(of: name))
+                                  range: range)
         }
         link("Cra", to: URL(string: "https://github.com/crabrowser/cra"))
         link("Chromium", to: URL(string: "https://www.chromium.org/"))
-        link("Pi source code", to: URL(string: "https://github.com/ChrisCoder9000/pi-for-mac"))
-        link("third-party licenses", to: licenses ?? URL(string: "https://github.com/ChrisCoder9000/pi-for-mac/tree/main/resources/licenses"))
+        link(source, to: URL(string: "https://github.com/ChrisCoder9000/pi-for-mac"))
+        link(notices, to: licenses ?? URL(string: "https://github.com/ChrisCoder9000/pi-for-mac/tree/main/resources/licenses"))
         let links = NSTextView(frame: NSRect(x: 12, y: 15, width: 336, height: 45))
         links.isEditable = false
         links.isSelectable = true

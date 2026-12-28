@@ -1250,7 +1250,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, BrowserM
         commandBar.onInstantLinks = { [weak self] phrase, engine in self?.runInstantLinks(phrase, engine: engine) }
         commandBar.onClose = { [weak self] in self?.hideCommandPanel() }
         commandBar.onNoticeSettings = { [weak self] in self?.app.showSettingsWindow(on: SettingsPlace(.profiles)) }
-        commandBar.onNoticeLearnMore = { [weak self] in self?.openTab(Self.privacyPage) }
+        commandBar.onNoticeLearnMore = { PiHelp.Topic.searchPrivacy.show() }
     }
 
     // MARK: Protected videos on mixed sites (docs/protected-media.md)

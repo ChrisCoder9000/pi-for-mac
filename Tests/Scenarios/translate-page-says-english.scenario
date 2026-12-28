@@ -6,6 +6,8 @@
 # Chromium (Apple can't translate from a language Chromium couldn't name), and Arc's UI then shows the page as
 # translated, with Use Original to go back. GOOGLE_API_KEY makes Chromium translate, as in translate.scenario.
 env GOOGLE_API_KEY=cra-scenario
+# Explicit opt-in for this online translation fixture.
+seed settings.json {"hasSeenImportPrompt":true,"toolbarDefaultMigrated":true,"translateWithGoogle":true}
 env CRA_TEST_FAKE_TRANSLATE=1
 cra://open?url=${PAGE}/../translate-says-english.html
 expect-log loaded 127.0.0.1

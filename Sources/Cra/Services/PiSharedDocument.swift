@@ -274,6 +274,36 @@ struct PiRemoteCopy {
     var author: String = "Shared copy"
 }
 
+/// Transient document activity. Keep it out of saved revisions, snapshots,
+/// diagnostic files and the profile library. Timestamps come from the service.
+struct PiDocumentActivity {
+    struct Signal {
+        let name: String
+        let date: Date
+
+        // The roster supplies the name. A writable marker never supplies an
+        // identity or its own timestamp, even when an editor tampers with it.
+        init?(name: String, participant: String, creator: String?, writer: String?, modified: Date?) {
+            guard !participant.isEmpty, creator == participant, writer == participant,
+                  let modified else { return nil }
+            self.name = name
+            date = modified
+        }
+    }
+
+    static let lifetime: TimeInterval = 60
+    let document: UUID
+    let members: [String]
+    let signals: [Signal]
+
+    func recent(at now: Date) -> [Signal] {
+        signals.filter {
+            let age = now.timeIntervalSince($0.date)
+            return age >= 0 && age < Self.lifetime
+        }.sorted { $0.date > $1.date }
+    }
+}
+
 @MainActor protocol PiSharingTransport {
     func fetch(_ id: UUID, address: PiShareAddress) async throws -> PiRemoteCopy
     func save(_ id: UUID, address: PiShareAddress, expected: UUID?, revision: PiShareRevision) async throws

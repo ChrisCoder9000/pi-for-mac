@@ -95,7 +95,7 @@ struct BehaviorPage: View {
                                   isOn: Binding(get: { store.settings.sharedFavorites }, set: { store.setFavoritesShared($0) }))
                 SettingsCardDivider()
                 SettingsToggleRow("Open pinned tabs in Today",
-                                  detail: "Clicking a pinned tab opens its saved page in a new Today tab. The pin stays unchanged.",
+                                  detail: "Opens the saved page in a new Today tab without changing the pin.",
                                   isOn: $store.settings.openPinnedTabsInToday)
                 SettingsCardDivider()
                 // GitHub #1422, not in Arc: Arc's "Auto archived N tabs" toast always shows (AutoArchiveNotice).

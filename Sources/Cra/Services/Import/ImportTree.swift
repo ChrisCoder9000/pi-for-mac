@@ -46,7 +46,16 @@ enum ImportFavicons {
 
     /// Each item's favicon: one it has, else its own file in `stores`, else its host's from the databases,
     /// written as PNGs of at most 64 px in a new folder under `folder`.
-    static func attach(to plan: inout ImportPlan, folder: String, from stores: Stores) {
+    static func attach(to plan: inout ImportPlan, folder: String, from stores: Stores, profile: String? = nil) {
+        // Only use a profile's icon database for URLs belonging to it. An
+        // archived tab without an unambiguous owner keeps its existing icon.
+        let titles = profile == nil ? [:] : Dictionary(grouping: plan.spaces, by: \.title)
+        func matches(_ title: String?) -> Bool {
+            guard let profile else { return true }
+            guard let title, let matches = titles[title], matches.count == 1 else { return false }
+            return matches.first?.historySource == profile
+        }
+
         func visit(_ body: (String, inout String?) -> Void) {
             func walk(_ items: inout [ImportedItem]) {
                 for i in items.indices {
@@ -54,9 +63,13 @@ enum ImportFavicons {
                     if let url = items[i].url { body(url, &items[i].faviconPath) }
                 }
             }
-            walk(&plan.favorites)
-            for s in plan.spaces.indices { walk(&plan.spaces[s].favorites); walk(&plan.spaces[s].pinned); walk(&plan.spaces[s].today) }
-            for a in plan.archive.indices { body(plan.archive[a].url, &plan.archive[a].faviconPath) }
+            if profile == nil { walk(&plan.favorites) }
+            for s in plan.spaces.indices where profile == nil || plan.spaces[s].historySource == profile {
+                walk(&plan.spaces[s].favorites); walk(&plan.spaces[s].pinned); walk(&plan.spaces[s].today)
+            }
+            for a in plan.archive.indices where matches(plan.archive[a].spaceTitle) {
+                body(plan.archive[a].url, &plan.archive[a].faviconPath)
+            }
         }
         // Each plan writes its own files: the import preview caches icons by path.
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("\(folder)/\(UUID().uuidString)", isDirectory: true)

@@ -150,6 +150,42 @@ private struct DefaultBrowserStep: View {
     }
 }
 
+private struct PiPendingHistory: View {
+    let model: ImportFlowModel
+    @State private var stopping: WholeHistoryImport.Job?
+    var body: some View {
+        let queue = model.browserQueue
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(queue.queue, id: \.self) { job in
+                let working = queue.active == job
+                let delayed = queue.deferred.contains(job)
+                HStack {
+                    Text(verbatim: model.browserTarget(job.profile) + " · " +
+                         (working ? "Waiting for Chromium" : delayed ? "Retry at next launch" : "Queued history"))
+                        .lineLimit(2)
+                    Spacer()
+                    if !working {
+                        if delayed {
+                            Button("Retry") { model.retryBrowserJob(job) }.disabled(queue.taking || queue.engine == nil)
+                        }
+                        Button("Stop…") { stopping = job }
+                    }
+                }
+            }
+            if let message = model.browserQueueWarning { Text(verbatim: message) }
+        }
+        .font(.caption)
+        .onAppear { model.refreshBrowserQueue() }
+        .alert("Stop this history import?", isPresented: Binding(get: { stopping != nil }, set: { if !$0 { stopping = nil } }),
+               presenting: stopping) { job in
+            Button("Stop Import", role: .destructive) { model.stopBrowserJob(job) }
+            Button("Cancel", role: .cancel) {}
+        } message: { job in
+            Text("Pi will remove the queued history for \(model.browserTarget(job.profile)). Pages already added to Chromium and local suggestions stay in place.")
+        }
+    }
+}
+
 private struct PiLearningUndoButton: View {
     let model: ImportFlowModel
     @State private var confirm = false
@@ -196,6 +232,7 @@ private struct SourceStep: View {
             ImportList(bottom: 8, rise: ImportMetrics.sourceListRise) {
                 VStack(alignment: .leading, spacing: 8) {
                     PiLearningUndoButton(model: model)
+                    PiPendingHistory(model: model)
                     LazyVGrid(columns: cols, alignment: .leading, spacing: ImportMetrics.gap) {
                         ForEach(model.listedSources) { s in
                             BrowserCard(source: s, model: model, c: c) { pick(s) }
@@ -237,7 +274,9 @@ private struct SourceStep: View {
         }
         .sheet(item: $choosing) { source in
             if source.kind == .arc {
-                ArcPreviewPicker(preview: model.arcPreview) { model.select(.arc, arc: $0) }
+                ArcPreviewPicker(preview: model.arcPreview, loadProfiles: {
+                    ChromiumImporter.profiles(userData: source.dataDir, metadataOnly: true).map { ($0.id, $0.name) }
+                }) { model.select(.arc, arc: $0) }
             } else {
                 let previous = model.source == source ? model.chromiumPreview : nil
                 ChromiumPreviewPicker(source: source, preview: previous ?? PiChromiumPreview()) {
@@ -332,7 +371,20 @@ private struct ChromiumPreviewPicker: View {
 private struct ArcPreviewPicker: View {
     @Environment(\.dismiss) private var dismiss
     @State var preview: PiArcPreview
+    let loadProfiles: @Sendable () -> [(id: String, name: String)]
     let apply: (PiArcPreview) -> Void
+    @State private var profiles: [(id: String, name: String)]?
+
+    private func selection(_ id: String) -> Binding<Bool> {
+        Binding(get: { preview.profileFolders?.contains(id) == true }, set: { on in
+            if on { preview.profileFolders?.insert(id) }
+            else { preview.profileFolders?.remove(id) }
+        })
+    }
+
+    private var waiting: Bool {
+        preview.needsProfiles && (profiles == nil || preview.profileFolders?.isEmpty != false)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -340,7 +392,10 @@ private struct ArcPreviewPicker: View {
             Text("Pi opens Arc’s sidebar for Spaces, tabs, Favorites and themes. Choose any extra data to preview. You’ll decide what to import next.")
                 .foregroundStyle(.primary.opacity(0.82)).fixedSize(horizontal: false, vertical: true)
             HStack {
-                Button("Select All") { preview = .all }
+                Button("Select All") {
+                    preview = .all
+                    preview.profileFolders = profiles.map { Set($0.map(\.id)) }
+                }
                 Button("Sidebar Only") { preview = PiArcPreview() }
             }.buttonStyle(.link)
             Divider()
@@ -355,22 +410,48 @@ private struct ArcPreviewPicker: View {
                 Toggle("Website icons", isOn: $preview.icons)
                 Toggle("Extensions and toolbar pins", isOn: $preview.extensions)
                 Toggle("Profiles for passwords and sign-ins", isOn: $preview.signIns)
-                Text("These options check all Arc profiles. Passwords and sign-ins require separate approval. Choose history by profile in the next steps.")
+                if preview.needsProfiles {
+                    if let profiles {
+                        if profiles.isEmpty {
+                            Text("No profile folders found. Deselect these options to continue.").font(.callout)
+                        } else {
+                            ScrollView {
+                                VStack(alignment: .leading, spacing: 7) {
+                                    ForEach(profiles, id: \.id) { profile in
+                                        Toggle(profile.id == profile.name ? profile.id : "\(profile.name) · \(profile.id)",
+                                               isOn: selection(profile.id)).lineLimit(1)
+                                    }
+                                }.frame(maxWidth: .infinity, alignment: .leading)
+                            }.frame(height: 74).padding(.leading, 18)
+                        }
+                    } else { ProgressView().controlSize(.small).frame(height: 74) }
+                }
+                Text("Only selected profiles supply icons, extensions and sign-ins. Passwords and history require separate approval.")
                     .font(.callout).foregroundStyle(.primary.opacity(0.82)).fixedSize(horizontal: false, vertical: true)
             }.toggleStyle(.checkbox)
             HStack {
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Preview Arc") {
+                    if !preview.needsProfiles { preview.profileFolders = nil }
                     dismiss()
                     apply(preview)
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(Color(red: 0.30, green: 0.24, blue: 0.82))
-                .keyboardShortcut(.defaultAction)
+                .keyboardShortcut(.defaultAction).disabled(waiting)
             }
         }
         .padding(24).frame(width: 440)
+        .task(id: preview.needsProfiles) {
+            guard preview.needsProfiles else { profiles = nil; return }
+            let load = loadProfiles
+            let rows = await Task.detached { load() }.value
+            guard !Task.isCancelled else { return }
+            let ids = Set(rows.map(\.id))
+            preview.profileFolders = preview.profileFolders?.intersection(ids) ?? ids
+            profiles = rows
+        }
     }
 }
 
@@ -666,6 +747,10 @@ private struct ProgressStep: View {
                 if model.finished {
                     VStack(alignment: .leading, spacing: 4) {
                         ForEach(model.failures, id: \.self) { Text($0).lineLimit(2) }
+                        if model.browserPending > 0 { PiPendingHistory(model: model) }
+                        ForEach(model.browserOutcomes.indices, id: \.self) { index in
+                            Text(verbatim: model.browserOutcomes[index])
+                        }
                         if model.importedExtensionCount > 0 {
                             Text(L10n.tr("Cra restarts once to load your extensions. Their settings and sign-ins stay in \(model.source?.rawValue ?? "Arc")."))
                         } else if model.credentialsStaged {

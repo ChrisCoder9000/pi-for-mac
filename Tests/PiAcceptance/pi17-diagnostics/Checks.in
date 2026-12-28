@@ -19,12 +19,36 @@ enum Fixture {
         let text = view.scroll.documentView as! NSTextView
         precondition(!text.isEditable && !text.isRichText && !text.isAutomaticLinkDetectionEnabled)
         precondition(view.picker.titleOfSelectedItem == "summary.txt" && text.string.hasPrefix("Pi 0.1.17"))
-        precondition(alert.buttons.count == 2 && alert.buttons[0].title == "Cancel")
-        precondition(alert.informativeText.contains(mode == "hidden" ? "hidden" : "visible"))
+        let tr = L10n.language == "tr"
+        precondition(alert.buttons.count == 2 && alert.buttons[0].title == (tr ? "Vazgeç" : "Cancel"))
+        precondition(alert.informativeText.contains(tr ? "gizli" : mode == "hidden" ? "hidden" : "visible"))
+        precondition(alert.messageText == (tr ? "Tanılama verilerini inceleyin" : "Review diagnostics"))
+        precondition(view.include.title == (tr ? "Bu dosyayı ZIP arşivine ekle" : "Include this file in the ZIP"))
+        precondition(view.include.intrinsicContentSize.width <= view.include.frame.width)
+        precondition(view.included.count == view.picker.numberOfItems)
+        if mode.hasPrefix("exclude") {
+            for index in 0..<view.picker.numberOfItems {
+                view.picker.selectItem(at: index)
+                precondition(view.picker.sendAction(view.picker.action, to: view.picker.target))
+                precondition(view.include.state == .on)
+                view.include.performClick(nil)
+            }
+            precondition(!alert.buttons[1].isEnabled && view.included.isEmpty)
+            if mode == "exclude-all" { return .alertSecondButtonReturn }
+            for file in ["summary.txt", "perf/hang-1.json"] {
+                view.picker.selectItem(withTitle: file)
+                precondition(view.picker.sendAction(view.picker.action, to: view.picker.target))
+                precondition(view.include.state == .off)
+                view.include.performClick(nil)
+            }
+            precondition(alert.buttons[1].isEnabled && view.included == ["summary.txt", "perf/hang-1.json"])
+        }
         let dir = home.appendingPathComponent(mode)
         for (index, file) in view.picker.itemTitles.enumerated() {
             view.picker.selectItem(at: index)
             precondition(view.picker.sendAction(view.picker.action, to: view.picker.target))
+            precondition((view.include.state == .on) == view.included.contains(file))
+            if view.include.state == .off { continue }
             let output = dir.appendingPathComponent(file)
             try! FileManager.default.createDirectory(at: output.deletingLastPathComponent(), withIntermediateDirectories: true)
             try! Data(text.string.utf8).write(to: output)
@@ -40,7 +64,7 @@ enum Fixture {
         var url: URL? { Fixture.zip }
         func runModal() -> NSApplication.ModalResponse {
             Fixture.saveRequests += 1
-            precondition(message.contains("private information") && allowedContentTypes == [.zip])
+            precondition(message.contains(L10n.language == "tr" ? "özel bilgiler" : "private information") && allowedContentTypes == [.zip])
             return Fixture.mode == "cancel-save" ? .cancel : .OK
         }
     }
@@ -133,20 +157,23 @@ final class SidebarStore {
             try Data(raw.utf8).write(to: reports.appendingPathComponent(file))
         }
         try fm.createSymbolicLink(at: reports.appendingPathComponent("Pi-link.ips"), withDestinationURL: root.appendingPathComponent("manifest.json"))
-        for mode in ["cancel", "cancel-save", "visible", "hidden"] {
+        for mode in ["cancel", "cancel-save", "visible", "hidden", "exclude-all", "exclude-en", "exclude-tr"] {
+            if mode == "exclude-tr" {
+                L10n.install(.load(language: "tr", from: URL(fileURLWithPath: "resources/l10n")))
+            }
             Fixture.mode = mode
-            store.settings.perfHidesSiteNames = mode == "hidden"
+            store.settings.perfHidesSiteNames = mode == "hidden" || mode == "exclude-tr"
             let prior = Data("previous destination".utf8)
             try prior.write(to: Fixture.zip)
             Diagnostics.save(pages: raw, gpu: #"{"query":"SECRET_GPU","token":"SECRET_TOKEN","ok":true}"#,
                 perf: perf + [("perf/../escape",raw)],
                 perfSites: sites, extensions: ["SECRET_BACKGROUND answered in 8 ms"], store: store, to: nil)
             let after = try Data(contentsOf: Fixture.zip)
-            precondition((after == prior) == mode.hasPrefix("cancel"))
+            precondition((after == prior) == (mode.hasPrefix("cancel") || mode == "exclude-all"))
             let scratch = try fm.contentsOfDirectory(atPath: Fixture.staging.path)
             precondition(!scratch.contains { UUID(uuidString: $0) != nil })
         }
-        precondition(Fixture.revealed == 2 && Fixture.saveRequests == 3)
+        precondition(Fixture.revealed == 4 && Fixture.saveRequests == 5)
         print("PASS R06 Review and save cancellation preserved prior destinations and removed temporary report folders.")
     }
 }

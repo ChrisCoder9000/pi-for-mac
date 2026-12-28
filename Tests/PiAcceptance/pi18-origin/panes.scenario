@@ -1,0 +1,89 @@
+# Two secure-context loopback origins with independent cookie jars.
+arg --disable-background-networking
+arg --host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost
+env CRA_WEBKIT_HOSTS=disabled.invalid
+env CRA_DIA_DIR=${FIXTURES}/Dia
+home
+budget rss=1250 stalls50=45
+seed settings.json {"hasSeenImportPrompt":true,"toolbarDefaultMigrated":true,"showToolbar":true,"searchSuggestions":false}
+cra://debug?windowSize=1320x820
+cra://open?url=${PAGE}?n=left
+expect-log loaded 127\.0\.0\.1 \(HTTP 200\)
+wait 1
+cra://debug?cdp=Runtime.evaluate&params={"expression":"(localStorage.setItem('pane','left'),document.cookie='fixture=left; path=/','seed '+location.hostname+' '+document.cookie)"}
+expect-log "value":"seed 127\.0\.0\.1 fixture=left"
+cra://debug?pinExtension=${COMMANDS_EXTENSION_ID}
+wait 1
+cra://action/addRightSplit
+cra://navigate?url=${ORIGIN}/redirect?to=http://localhost:${PORT}/page.html?n=right
+expect-log GET /redirect.* 302
+expect-log GET /page.html\?n=right
+cra://dismiss
+wait 1.5
+cra://debug?split=right
+expect-log split right: panes=.* selected=http://localhost:${PORT}/page.html\?n=right[ ]
+cra://debug?cdp=Runtime.evaluate&params={"expression":"(localStorage.setItem('pane','right'),document.cookie='fixture=right; path=/','seed '+location.hostname+' '+document.cookie)"}
+expect-log "value":"seed localhost fixture=right"
+cra://debug?cdp=Runtime.evaluate&params={"expression":"'scope '+location.hostname+' '+(document.documentElement.dataset.piScope||'none')"}
+cra://debug?siteControls=1
+wait 0.6
+cra://debug?siteControlsRead=landed
+expect-log site controls page landed: http://localhost:${PORT}/page.html\?n=right$
+expect-log site controls hover landed: .*\| Secure=1\.000
+cra://debug?siteControlsPress=More:All%20Site%20Settings
+expect-log site controls more menu picked All Site Settings
+until-log cra://debug?peeks=landed Cra peeks landed: shown .*chrome://settings/content/siteDetails\?site=http%3A%2F%2Flocalhost%3A${PORT}$
+cra://action/closeTab
+wait 0.6
+cra://debug?split=afterRightDetails
+expect-log split afterRightDetails: panes=http://127\.0\.0\.1:${PORT}/page.html\?n=left \| http://localhost:${PORT}/page.html\?n=right selected=http://localhost:${PORT}/page.html\?n=right[ ]
+cra://debug?cdp=Runtime.evaluate&params={"expression":"'after right settings '+location.href"}
+expect-log "value":"after right settings http://localhost:${PORT}/page.html\?n=right"
+cra://debug?cdp=Runtime.evaluate&params={"expression":"Notification.requestPermission().then(x=>window.reply=x);'requested right'","userGesture":true}
+expect-log permission card: http://localhost:${PORT}/? wants to show notifications$
+cra://debug?permissionCard=Not%20Now
+expect-log permission card: popover: .*notifications.*pressed Not Now
+wait 0.5
+cra://debug?cdp=Runtime.evaluate&params={"expression":"'right reply '+window.reply"}
+expect-log "value":"right reply denied"
+cra://action/clearCookies
+expect-log clearing cookies for localhost: Storage\.clearDataForOrigin cookies
+wait 2
+cra://debug?cdp=Runtime.evaluate&params={"expression":"'right cookie ['+document.cookie+'] '+localStorage.pane"}
+expect-log "value":"right cookie \[\] right"
+cra://action/previousSplitPane
+wait 0.7
+cra://debug?split=left
+expect-log split left: panes=.* selected=http://127\.0\.0\.1:${PORT}/page.html\?n=left[ ]
+cra://debug?cdp=Runtime.evaluate&params={"expression":"'left cookie ['+document.cookie+'] '+localStorage.pane"}
+expect-log "value":"left cookie \[fixture=left\] left"
+cra://debug?cdp=Runtime.evaluate&params={"expression":"'scope '+location.hostname+' '+(document.documentElement.dataset.piScope||'none')"}
+cra://debug?extensionMenu=${COMMANDS_EXTENSION_ID}&label=leftAccess&submenu=This%20Can%20Read%20and%20Change%20Site%20Data
+expect-log extension menu leftAccess: When You Click the Extension \| On 127\.0\.0\.1 ✓
+cra://debug?siteControls=1
+wait 0.6
+cra://debug?siteControlsRead=source
+expect-log site controls page source: http://127\.0\.0\.1:${PORT}/page.html\?n=left$
+expect-log site controls hover source: .*\| Secure=1\.000
+cra://debug?siteControlsPress=Section:Settings
+until-log cra://debug?peeks=source Cra peeks source: shown .*chrome://settings/content/siteDetails\?site=http%3A%2F%2F127%2E0%2E0%2E1%3A${PORT}$
+cra://action/closeTab
+wait 0.6
+cra://debug?split=afterDetails
+expect-log split afterDetails: panes=http://127\.0\.0\.1:${PORT}/page.html\?n=left \| http://localhost:${PORT}/page.html\?n=right selected=http://127\.0\.0\.1:${PORT}/page.html\?n=left[ ]
+cra://debug?cdp=Runtime.evaluate&params={"expression":"'after left settings '+location.href"}
+expect-log "value":"after left settings http://127\.0\.0\.1:${PORT}/page.html\?n=left"
+cra://debug?cdp=Runtime.evaluate&params={"expression":"Notification.requestPermission().then(x=>window.reply=x);'requested left'","userGesture":true}
+expect-log permission card: http://127\.0\.0\.1:${PORT}/? wants to show notifications$
+cra://debug?permissionCard=Not%20Now
+wait 0.5
+cra://debug?cdp=Runtime.evaluate&params={"expression":"'left reply '+window.reply"}
+expect-log "value":"left reply denied"
+cra://action/nextSplitPane
+wait 0.8
+cra://debug?split=back
+expect-log split back: panes=.* selected=http://localhost:${PORT}/page.html\?n=right[ ]
+expect-log "value":"scope localhost none"
+expect-log "value":"scope 127\.0\.0\.1 127\.0\.0\.1"
+cra://debug?checkStore=1
+reject-log fault:

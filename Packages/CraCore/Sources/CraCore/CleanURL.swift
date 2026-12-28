@@ -27,17 +27,25 @@ public enum CleanURL {
         return siteTrackerKeys.first { host == $0.site || host.hasSuffix("." + $0.site) }?.keys ?? []
     }
 
-    /// The address without tracking parameters (the families, click ids and site keys above). Anything that isn't
-    /// an http(s) URL with such a parameter comes back unchanged, byte for byte.
+    // A signed download may authenticate every query item, even a campaign tag.
+    // Leave the entire request target intact. No URL re-serialization is needed.
+    private static let signatureKeys: Set<String> = [
+        "sig", "signature", "x-amz-signature", "x-goog-signature", "oauth_signature",
+    ]
+
+    /// Only filter a real HTTP(S) query. A '?' inside a fragment belongs to the page.
     public static func withoutTrackers(_ url: String) -> String {
-        guard let q = url.firstIndex(of: "?"), url.hasPrefix("http://") || url.hasPrefix("https://") else { return url }
-        let hash = url[q...].firstIndex(of: "#") ?? url.endIndex
+        let hash = url.firstIndex(of: "#") ?? url.endIndex
+        guard let q = url[..<hash].firstIndex(of: "?"), url.hasPrefix("http://") || url.hasPrefix("https://") else { return url }
         let pairs = url[url.index(after: q)..<hash].split(separator: "&", omittingEmptySubsequences: false)
         let siteKeys = siteKeys(String(url[..<q]))
-        let kept = pairs.filter { pair in
-            let key = pair.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? ""
-            let lower = key.lowercased()
-            return !(trackerPrefixes.contains { lower.hasPrefix($0) } || trackerKeys.contains(lower) || siteKeys.contains(lower))
+        var kept: [Substring] = []
+        for pair in pairs {
+            let key = String(pair.prefix { $0 != "=" })
+            let lower = (key.removingPercentEncoding ?? key).lowercased()
+            if signatureKeys.contains(lower) { return url }
+            if trackerPrefixes.contains(where: { lower.hasPrefix($0) }) || trackerKeys.contains(lower) || siteKeys.contains(lower) { continue }
+            kept.append(pair)
         }
         guard kept.count != pairs.count else { return url }
         return String(url[..<q]) + (kept.isEmpty ? "" : "?" + kept.joined(separator: "&")) + String(url[hash...])

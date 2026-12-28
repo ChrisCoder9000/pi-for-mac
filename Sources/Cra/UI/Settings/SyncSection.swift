@@ -50,7 +50,7 @@ struct SyncSection: View {
                     .piSheetFocus(presented: showsSelection)
             }
         }
-        SettingsFootnote("Selected copies are one-way. For two-way folder sync, choose the same categories on both Macs. iCloud sync includes all regular Spaces, settings, shortcuts and Easels.")
+        SettingsFootnote("Selected copies are one-way. For two-way folder sync, choose the same categories on both Macs. iCloud syncs regular Spaces, pinned tabs, Favorites, Easels, settings and shortcuts across Macs on this account.")
         SettingsFeatureCard {
             SettingsPlainRow(SettingsTab.syncSwitch,
                                detail: sync.iCloudAvailable

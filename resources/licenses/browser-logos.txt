@@ -1,8 +1,36 @@
-Browser icons in resources/browsers (Brave, Chrome, Chromium, Edge, Firefox, Opera, Opera GX, Vivaldi)
+Browser and engine artwork in Pi
+=================================
 
-The marks come from https://github.com/alrra/browser-logos (npm @browser-logos/*), placed by Cra on a
-plain macOS-style tile. They are trademarks of their owners and are shown only to name the browsers Cra
-can import from. Arc, Dia and Zen are their apps' own icons. Helium, Phi and Crest are their apps' own icons
-too, from their open-source repositories: Helium's resources/assets/app.icns (imputnet/helium-macos, GPL-3.0),
-Phi's Resources/PhiIcon.icon as actool draws it (phibrowser/phibrowser-mac, Apache-2.0) and Crest's
-CrestDockLight preview (crest-browser/Crest, MPL-2.0).
+These marks identify the browsers supported by the importer and the engines
+offered in Settings. They belong to their respective owners. The images came
+with the upstream Cra resources. Pi uses them independently of those apps.
+
+Browser choices (resources/browsers)
+------------------------------------
+
+Brave, Chrome, Chromium, Edge, Firefox, Opera, Opera GX and Vivaldi use marks
+from https://github.com/alrra/browser-logos (npm @browser-logos/*), placed
+by Cra on a plain macOS-style tile.
+
+Arc, Dia and Zen use their apps' own icons.
+
+Helium, Phi and Crest use icons from their open-source repositories. The
+upstream notice identifies the following sources and project licenses.
+
+* Helium — resources/assets/app.icns in imputnet/helium-macos (GPL-3.0)
+* Phi — actool rendering of Resources/PhiIcon.icon in
+  phibrowser/phibrowser-mac (Apache-2.0)
+* Crest — CrestDockLight preview in crest-browser/Crest (MPL-2.0)
+
+Yab (yab.png, dev.serafim.fast) and Ardia (ardia.png, com.ardia.browser)
+identify their respective import sources. The supplied Cra snapshot does
+not specify the original artwork revisions or separate terms for these files.
+
+Engine choices (resources/browsers)
+------------------------------------
+
+* engine-chromium.png — Chromium product_logo_256
+* engine-webkit.png — WebKit logo from https://webkit.org/
+
+Pi uses the Chromium framework supplied by Cra and the system WebKit
+framework. Neither logo identifies a separate browser bundled with Pi.

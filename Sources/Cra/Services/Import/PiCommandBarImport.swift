@@ -26,6 +26,7 @@ struct PiHistoryBatch: Sendable {
     var typed: [ImportedTypedHistory.Row] = []
     var visits: [ImportedTypedHistory.Row] = []
     var browserCount: Int?
+    var browserSnapshot: PiBrowserHistory?
     var latest: Date?
     var readable = true
 
@@ -96,10 +97,10 @@ struct PiHistoryBatch: Sendable {
             batch.visits = rows(firefox ? ImportedVisitHistory.firefoxQuery : chromium, typed: false)
         }
         if parts.contains(.browser) {
-            let aggregate = db.rows("SELECT COUNT(*) AS n, MAX(\(time)) AS latest FROM \(table) WHERE hidden = 0 AND visit_count > 0 AND \(time) > 0").first
-            guard let count = aggregate?["n"] as? Int64 else { return PiHistoryBatch(readable: false) }
-            batch.browserCount = Int(count)
-            if let t = aggregate?["latest"] as? Int64 { batch.latest = date(t) }
+            guard let snapshot = PiBrowserHistory(db, firefox: firefox) else { return PiHistoryBatch(readable: false) }
+            batch.browserSnapshot = snapshot
+            batch.browserCount = snapshot.count
+            batch.latest = snapshot.lastVisit
         }
         let times = batch.typed.map(\.lastVisit) + batch.visits.map(\.lastVisit) + [batch.latest].compactMap { $0 }
         batch.latest = times.max()
@@ -118,6 +119,7 @@ struct PiHistoryBatch: Sendable {
             details.append("\(n) recent pages")
         }
         if let n = browserCount { details.append("\(n) browser URL totals, no individual visit events") }
+        if let excluded = browserSnapshot?.skipped, excluded > 0 { details.append("\(excluded) unsupported rows excluded") }
         if let latest { details.append("Latest " + latest.formatted(date: .abbreviated, time: .shortened)) }
         return details.joined(separator: " · ")
     }
@@ -225,6 +227,7 @@ extension SidebarStore {
     /// A -2 answer leaves the job queued. Failures remove the observer only after a final answer.
     @MainActor
     func queueBrowserHistory(userData: URL, sources: [ImportHistorySource], kind: ImportSource.Kind,
+                             reviewed: [String: PiHistoryBatch]? = nil,
                              browserResult: @escaping @MainActor (Int) -> Void) {
         let handoff = Self.wholeHistory
         let destination = AppPaths.file(WholeHistoryImport.folder)
@@ -235,21 +238,17 @@ extension SidebarStore {
                 browserResult(-1)
                 continue
             }
-            if kind.keepsChromiumHistory {
-                let root = userData.resolvingSymlinksInPath().standardizedFileURL.path + "/"
-                let input = userData.appendingPathComponent(folder).appendingPathComponent("History")
-                guard input.resolvingSymlinksInPath().standardizedFileURL.path.hasPrefix(root) else {
-                    browserResult(-1)
-                    continue
-                }
-            }
             let job = WholeHistoryImport.Job(profile: source.profile)
             handoff.reviewedJobs[job.fileName] = browserResult
             handoff.copying += 1
             DispatchQueue.global(qos: .utility).async { [weak self] in
-                try? FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
-                let copied = kind.copyWholeHistory(dataDir: userData, folder: folder,
-                                                   to: destination.appendingPathComponent(job.fileName))
+                // A missing reviewed snapshot must never trigger a fresh, unapproved source read.
+                let snapshot: PiBrowserHistory?
+                if let reviewed { snapshot = reviewed[folder]?.browserSnapshot }
+                else {
+                    snapshot = PiHistoryBatch.read(dataDir: userData, folder: folder, kind: kind, parts: [.browser]).browserSnapshot
+                }
+                let copied = snapshot.map { (try? $0.enqueue(job, in: destination)) != nil } ?? false
                 DispatchQueue.main.async {
                     handoff.copying -= 1
                     if copied { self?.takeWholeHistory() }

@@ -70,6 +70,22 @@ struct CleanURLTests {
             == "https://example.com/?b=2&a=1#top")
     }
 
+    @Test(arguments: ["sig", "Signature", "X-Amz-Signature", "x-goog-signature", "oauth_signature", "%73ig"])
+    func preservesCompleteSignedRequest(key: String) {
+        let link = "https://cdn.example/p?utm_source=x&x=1&x=2&\(key)=a%2Bb%2F%3D&fbclid=z"
+        #expect(CleanURL.withoutTrackers(link + "#π") == link + "#π")
+        #expect(CleanURL.markdown(title: "Café", url: link) == "[Café](\(link))")
+        #expect(CleanURL.quote("Hello", url: link) == "“Hello”\n\(link)#:~:text=Hello")
+    }
+
+    @Test func fragmentRouteAndQueryAreIndependent() {
+        let base = "https://example.test/"
+        let route = "#/settings?utm_name=page&x=1"
+        #expect(CleanURL.withoutTrackers(base + route) == base + route)
+        #expect(CleanURL.withoutTrackers(base + "?%75tm_source=x&k=a%2Bb&k=%2f" + route) == base + "?k=a%2Bb&k=%2f" + route)
+        #expect(CleanURL.withoutTrackers(base + "?next=signature%3Dyes&utm_name=drop") == base + "?next=signature%3Dyes")
+    }
+
     @Test(arguments: ["https://example.com/", "https://example.com/?q=utm_source", "https://www.google.com/search?q=cra+browser",
                       "file:///Users/me/a.html", "chrome://settings", "not a url", "https://example.com/?utm=1"])
     func leavesEverythingElseAlone(url: String) {

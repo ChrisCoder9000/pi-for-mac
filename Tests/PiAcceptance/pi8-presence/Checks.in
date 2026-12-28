@@ -4,9 +4,13 @@
     var messageText = "", informativeText = ""
     var accessoryView: NSView?
     var window: NSWindow { fatalError("Unexpected alert") }
+    static var allowActivity = false
     var actions = [String]()
     func addButton(withTitle title: String) { actions.append(title) }
     func runModal() -> NSApplication.ModalResponse {
+        if actions == ["Cancel", "Share Activity"] || actions == ["Cancel", "Check Activity"] {
+            return Self.allowActivity ? .alertSecondButtonReturn : .alertFirstButtonReturn
+        }
         precondition(actions == ["Cancel", "Send This Revision"])
         return .alertSecondButtonReturn
     }
@@ -51,6 +55,28 @@
         latest = revision
         author = address.account
     }
+    var activityRequests = 0
+    var notices = [String: Date]()
+    var pauseActivity = false
+    var wrongDocument = false
+    var activityGate: CheckedContinuation<Void, Never>?
+    var now: Date { Date(timeIntervalSince1970: TimeInterval(seconds)) }
+    func activity(_ id: UUID, address: PiShareAddress, announce: Bool) async throws -> PiDocumentActivity {
+        activityRequests += 1
+        let role = try access(id, address)
+        guard !announce || role.writes else { throw PiShareIssue.denied }
+        if announce { notices[address.account] = now }
+        let signals = notices.compactMap { name, date -> PiDocumentActivity.Signal? in
+            guard name != address.account, grants[name]?.writes == true else { return nil }
+            return .init(name: name, participant: name, creator: name, writer: name, modified: date)
+        }
+        let response = PiDocumentActivity(document: wrongDocument ? UUID() : id, members: grants.keys.sorted(), signals: signals)
+        if pauseActivity {
+            pauseActivity = false
+            await withCheckedContinuation { activityGate = $0 }
+        }
+        return response
+    }
     struct Invitation { let id: UUID, title: String, owner: String, role: PiShareRole }
     func inspect(_ u: URL) async throws -> Invitation { fatalError() }
     func accept(_ i: Invitation) async throws -> PiShareBook { fatalError() }
@@ -87,11 +113,113 @@
 }
 
 @main private struct CollaborationCheck {
+    @MainActor static func waitFor(_ predicate: () -> Bool) async throws {
+        for _ in 0..<500 {
+            if predicate() { return }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        fatalError("Timed out waiting for document activity")
+    }
+
+    @MainActor static func activity(owner: PiDocumentPanel, editor: PiDocumentPanel) async throws {
+        let host = PiSharedCloud.server
+        let writes = host.writes
+        precondition(host.activityRequests == 0 && owner.activitySession == nil)
+        NSAlert.allowActivity = false
+        owner.startActivity()
+        precondition(host.activityRequests == 0 && owner.activitySession == nil)
+        NSAlert.allowActivity = true
+        editor.startActivity()
+        try await waitFor { editor.activePeople == [] }
+        owner.startActivity()
+        try await waitFor { owner.activePeople == ["B"] && editor.activePeople == ["A"] }
+        precondition(owner.people == ["A", "B"] && host.writes == writes)
+        print("PASS activity requires confirmation. Two editors see only the other participant, no revision write")
+
+        host.offline.insert("B")
+        try await waitFor { editor.activitySession == nil }
+        precondition(editor.activePeople == nil && editor.people.isEmpty)
+        host.seconds += 60
+        try await waitFor { owner.activePeople == [] }
+        precondition(owner.people == ["A", "B"] && host.writes == writes)
+        print("PASS disconnect and one simulated minute expire the editor indicator without revoking access")
+        host.offline.remove("B")
+        host.notices["B"] = host.now.addingTimeInterval(-59.5)
+        try await waitFor { owner.activePeople == ["B"] }
+        host.pauseActivity = true
+        try await waitFor { host.activityGate != nil }
+        host.seconds += 1
+        let stalledAt = host.activityRequests
+        try await waitFor { owner.activePeople == [] }
+        precondition(host.activityGate != nil && host.activityRequests == stalledAt)
+        print("PASS a blocked activity response cannot keep an expired name visible")
+        let shared = owner.book!
+        try owner.put(PiShareBook(.note("Other", "independent")), "")
+        owner.text = "still editing"
+        precondition(owner.activitySession == nil && owner.activePeople == nil && owner.people.isEmpty)
+        let calls = host.activityRequests
+        host.activityGate?.resume()
+        host.activityGate = nil
+        try await Task.sleep(for: .milliseconds(130))
+        precondition(owner.text == "still editing" && owner.activePeople == nil && owner.people.isEmpty)
+        precondition(host.activityRequests == calls && host.writes == writes)
+        owner.select(shared)
+        precondition(owner.activitySession == nil && owner.activePeople == nil)
+        print("PASS delayed activity and draft isolation after switching documents. Returning does not opt in")
+
+        // A late response from the same document must also match the session.
+        // Leave the next poll pending so it cannot hide a stale result.
+        host.notices["B"] = host.now
+        host.pauseActivity = true
+        owner.startActivity()
+        try await waitFor { host.activityGate != nil }
+        let prior = host.activityGate!, firstSession = owner.activitySession!
+        host.activityGate = nil
+        owner.stopActivity()
+        precondition(owner.people.isEmpty && owner.activePeople == nil)
+        host.notices.removeValue(forKey: "B")
+        owner.startActivity()
+        try await waitFor { owner.activePeople == [] }
+        let replacement = owner.activitySession!
+        precondition(firstSession != replacement)
+        host.pauseActivity = true
+        try await waitFor { host.activityGate != nil }
+        prior.resume()
+        try await Task.sleep(for: .milliseconds(50))
+        precondition(owner.activePeople == [] && owner.activitySession == replacement)
+        owner.stopActivity()
+        host.activityGate?.resume()
+        host.activityGate = nil
+        print("PASS stopping and restarting the same document ignores the prior session’s delayed response")
+
+        host.wrongDocument = true
+        let previousCalls = host.activityRequests
+        owner.startActivity()
+        try await waitFor { owner.activitySession == nil && host.activityRequests > previousCalls }
+        precondition(owner.activePeople == nil && owner.people.isEmpty && owner.book?.head == shared.head)
+        host.wrongDocument = false
+        print("PASS mismatched document response clears activity and preserves the selected revision")
+
+        host.grants["B"] = .viewer
+        await editor.sync()
+        host.notices.removeValue(forKey: "B")
+        editor.startActivity()
+        try await waitFor { editor.activePeople == ["A"] }
+        precondition(host.notices["B"] == nil)
+        host.grants.removeValue(forKey: "B")
+        try await waitFor { editor.activitySession == nil }
+        precondition(editor.people.isEmpty && editor.activePeople == nil && host.writes == writes)
+        host.grants["B"] = .editor
+        await editor.sync()
+        print("PASS read-only activity never writes. Revoked clients stop observing and clear names")
+    }
+
+
     @MainActor static func main() async throws {
         let host = PiSharedCloud.server
         let profile = UUID()
-        var owner = PiDocumentPanel(profile: profile)
-        let editor = PiDocumentPanel(profile: UUID())
+        var owner = PiDocumentPanel(profile: profile, activityInterval: .milliseconds(50), activityNow: { host.now })
+        let editor = PiDocumentPanel(profile: UUID(), activityInterval: .milliseconds(50), activityNow: { host.now })
         precondition(editor.library.folder != owner.library.folder)
         let first = try PiShareBook(.note("Fixture", "original\nsecond"))
         host.document = first.id
@@ -116,6 +244,8 @@
         await editor.sync()
         precondition(editor.people == owner.people)
         print("PASS two isolated profiles, explicit access refresh, document switch clears members")
+
+        try await activity(owner: owner, editor: editor)
 
         // Select an earlier row and use the exact Restore as New Revision action.
         owner.select(owner.book!, revision: first.current)

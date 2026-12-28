@@ -10,10 +10,19 @@ struct PiArcPreview: Equatable, Sendable {
     var icons = false
     var extensions = false
     var signIns = false
+    // nil retains the unscoped programmatic import. The picker freezes its
+    // reviewed folder IDs so later additions never expand the selection.
+    var profileFolders: Set<String>?
 
     static let all = Self(archive: true, preferences: true, routing: true, ranking: true,
                           icons: true, extensions: true, signIns: true)
     var needsProfiles: Bool { icons || extensions || signIns }
+}
+
+extension PiArcPreview {
+    func profiles(in root: URL) -> [ChromiumProfile] {
+        ChromiumImporter.profiles(userData: root, metadataOnly: true).filter { profileFolders?.contains($0.id) != false }
+    }
 }
 
 /// A selection is a snapshot of named directories. A profile created while
@@ -51,14 +60,20 @@ struct PiSourcePreview {
 
     var credentialProfiles: [ChromiumProfile] {
         if let chromium { return chromium.signIns ? chromium.profiles : [] }
-        return source.kind != .arc || arc.signIns ? source.credentialProfiles : []
+        guard source.kind == .arc else { return source.credentialProfiles }
+        guard arc.signIns else { return [] }
+        return arc.profileFolders == nil ? source.credentialProfiles : arc.profiles(in: source.dataDir)
     }
 
     var extensions: [ImportableExtension] {
         if let chromium {
             return chromium.extensions ? ExtensionImporter.extensions(inUserData: source.dataDir, folders: chromium.folders) : []
         }
-        return source.kind != .arc || arc.extensions ? source.extensions() : []
+        guard source.kind == .arc else { return source.extensions() }
+        guard arc.extensions else { return [] }
+        guard arc.profileFolders != nil else { return source.extensions() }
+        let folders = Set(arc.profiles(in: source.dataDir).map(\.id))
+        return ExtensionImporter.extensions(inUserData: source.dataDir, folders: folders)
     }
 
     func plan() throws -> ImportPlan {

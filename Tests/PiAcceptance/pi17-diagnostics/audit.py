@@ -20,3 +20,12 @@ for mode in ['hidden', 'visible']:
                     'webRequestBlocking','off in 1 profiles','1 answered','"memberName" : true']:
         assert control in summary, control
     print(f'PASS R06 {mode} ZIP matched all 13 previewed files byte for byte, retained safe summary data, and excluded private content and filenames.')
+
+for mode in ['exclude-en', 'exclude-tr']:
+    reviewed = {str(f.relative_to(home / mode)): f.read_bytes() for f in (home / mode).rglob('*') if f.is_file()}
+    with zipfile.ZipFile(home / (mode + '.zip')) as archive:
+        members = {n.split('/', 1)[1]: archive.read(n) for n in archive.namelist() if not n.endswith('/')}
+    assert members == reviewed and set(members) == {'summary.txt', 'perf/hang-1.json'}
+    assert b'min (Pi)' in members['summary.txt'] and b'min (Cra)' not in members['summary.txt']
+    assert all(b"SECRET" not in body for body in members.values())
+    print(f'PASS F12 {mode} excluded 11 files including both crash reports, kept only the two selected files byte for byte.')

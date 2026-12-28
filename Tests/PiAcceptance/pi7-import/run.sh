@@ -21,6 +21,16 @@ for folder in ("Default","Other"):
             ("https://alpine.example/","Alpine",25,count,13420000000200000,0),
             ("https://recent.example/","Recent",12,0,13420000000800000,0),
             ("https://hidden.example/","Hidden",5,3,13420000000900000,1)])
+(src/"Filtered").mkdir()
+with sqlite3.connect(src/"Filtered"/"History") as conn:
+    conn.execute("CREATE TABLE urls(url TEXT,title TEXT,visit_count INTEGER,typed_count INTEGER,last_visit_time INTEGER,hidden INTEGER)")
+    conn.executemany("INSERT INTO urls VALUES(?,?,?,?,?,?)",[
+        ("https://kept.example/","Kept",8,5,13420000000200000,0),
+        ("file:///never","Local",1,1,13420000000900000,0),
+        ("https://","No host",1,1,13420000000900000,0),
+        ("https://user@example.com/","Credentials",1,1,13420000000900000,0),
+        ("https://broken.example/","Counter",2147483648,1,13420000000900000,0),
+        ("https://hidden.example/","Hidden",5,3,13420000000900000,1)])
 for folder in ("Broken","NoCounts","Link"):
     (src/folder).mkdir()
 (src/"Broken"/"History").write_bytes(b"synthetic unreadable history")
@@ -54,8 +64,11 @@ flow=Sources/Cra/UI/Onboarding/ImportFlow.swift
 sed -n '/^xcrun swiftc /,/^  Tests\/Support\/ManualScheduler/p' scripts/test-store.sh |
     sed 's@Tests/StoreTests.swift@"$here/History.swift" "$testdir/Scope.swift"@' > "$testdir/store.sh"
 source "$testdir/store.sh"
-for phase in typed visits picks undo engine resume clean scope recheck pending review; do
+for phase in typed visits picks undo engine resume clean scope recheck pending review freeze cancel retry drained drained; do
     "$testdir/store-tests" "$phase" > "$testdir/$phase.log" 2>&1 || { tail -12 "$testdir/$phase.log"; exit 1; }
     grep '^PASS' "$testdir/$phase.log"
 done
 ! grep -R -F --include='*.log' 'synthetic-query-for-pi' "$testdir"
+if [[ "${1:-}" == --browser ]]; then
+    bash Tests/PiAcceptance/pi18-history/browser.sh "$testdir/store-tests"
+fi

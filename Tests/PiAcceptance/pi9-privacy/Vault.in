@@ -90,6 +90,7 @@ actor FailOnSend: PiAITransport {
         precondition(!restored.busy)
         restored.keyAction("Forget")
         restored.enabled = true
+        restored.key = "offline-fake-key-stale"
         restored.keyAction("Load")
         precondition(restored.key.isEmpty && restored.message == PiAIError.missingKey.localizedDescription)
         for p in [PiAIProvider.openAI,.gemini] {
@@ -98,6 +99,24 @@ actor FailOnSend: PiAITransport {
             restored.keyAction("Load")
             precondition(!restored.key.isEmpty)
         }
+        let original = restored.key
+        let before = Fixture.actions
+        for malformed in ["", " ", "line\nbreak", "a\0b", "π", String(repeating: "x", count: 4096)] {
+            restored.key = malformed
+            restored.keyAction("Save")
+            precondition(restored.message == PiAIError.invalidKey.localizedDescription)
+            restored.preview()
+            precondition(restored.review == nil && restored.message == PiAIError.invalidKey.localizedDescription)
+        }
+        precondition(Fixture.actions == before)
+        restored.keyAction("Load")
+        precondition(restored.key == original)
+        Fixture.vault[restored.provider.host] = Data("invalid key".utf8)
+        restored.keyAction("Load")
+        precondition(restored.key.isEmpty && restored.message == PiAIError.invalidKey.localizedDescription)
+        restored.key = original
+        restored.keyAction("Save")
+        print("PASS stale key clearing, malformed credential rejection and valid key preservation")
         Fixture.denied = true
         restored.keyAction("Save")
         precondition(restored.message == PiAIError.keychainEntitlement.localizedDescription)

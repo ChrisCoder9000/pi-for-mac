@@ -237,7 +237,7 @@ struct CloudSyncTests {
         let cloudKit = CloudSyncAvailability.cloudKit.switchDetail
         let documents = CloudSyncAvailability.documents.switchDetail
         #expect(cloudKit.contains("iCloud Drive on or off"))
-        #expect(documents == "Your spaces, pinned tabs, favorites, easels, settings and shortcuts stay the same on every Mac signed in to this iCloud account.")
+        #expect(documents == "Syncs Macs on this iCloud account.")
         #expect(CloudSyncAvailability.unavailable("Sign in.").switchDetail == "Sign in.")
     }
 

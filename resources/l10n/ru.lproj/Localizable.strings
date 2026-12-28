@@ -1450,8 +1450,8 @@
 "Not exported: %@" = "Экспорт не выполнен. %@";
 "Exported to %@/Cra." = "Данные экспортированы в %@/Cra.";
 "Choose the folder that holds the exported “Cra” folder, or that folder itself." = "Выберите экспортированную папку «Cra» или папку, в которой она находится.";
-"Your spaces, pinned tabs, favorites, easels, settings and shortcuts stay the same on every Mac signed in to this iCloud account, with iCloud Drive on or off." = "Пространства, закреплённые вкладки, избранное, доски, настройки и сочетания клавиш синхронизируются на всех компьютерах Mac с этой учётной записью iCloud, даже если iCloud Drive выключен.";
-"Your spaces, pinned tabs, favorites, easels, settings and shortcuts stay the same on every Mac signed in to this iCloud account." = "Пространства, закреплённые вкладки, избранное, доски, настройки и сочетания клавиш синхронизируются на всех компьютерах Mac с этой учётной записью iCloud.";
+"Syncs Macs with iCloud Drive on or off." = "Работает и без iCloud Drive.";
+"Syncs Macs on this iCloud account." = "Синхронизирует Mac этой учётной записи iCloud.";
 "Sign in to iCloud in System Settings to sync this way." = "Чтобы включить эту синхронизацию, войдите в iCloud в системных настройках.";
 "On for this copy of Cra, which was opened with %@=1." = "Включено для этой копии Cra, запущенной с параметром %@=1.";
 "This build of Cra isn't signed for CloudKit, so it can't sync this way. The signed release can." = "У этой сборки Cra нет подписи для работы с CloudKit. Для синхронизации установите подписанную версию Cra.";
@@ -3245,7 +3245,7 @@
 /* Закреплённые вкладки в разделе «Сегодня» */
 "Open All in New Tabs" = "Открыть все в новых вкладках";
 "Open pinned tabs in Today" = "Открывать закреплённые вкладки в разделе «Сегодня»";
-"Clicking a pinned tab opens its saved page in a new Today tab. The pin stays unchanged." = "При нажатии на закреплённую вкладку её сохранённая страница открывается в новой вкладке раздела «Сегодня». Закреплённая вкладка остаётся без изменений.";
+"Opens the saved page in a new Today tab without changing the pin." = "Открывает страницу в новой вкладке «Сегодня», сохраняя закреплённую.";
 
 /* Значки расширений и папок */
 "Shield" = "Щит";
@@ -3306,3 +3306,32 @@
 "Secure DNS is unavailable right now." = "Безопасный DNS сейчас недоступен.";
 "Pi can’t edit this DNS mode." = "Pi не может изменить этот режим DNS.";
 "Pi couldn’t apply the DNS change. Check the current setting and try again." = "Pi не удалось изменить настройки DNS. Проверьте текущие настройки и повторите попытку.";
+
+/* Pi for Mac */
+"About Pi" = "О программе Pi";
+"Hide Pi" = "Скрыть Pi";
+"Quit Pi" = "Выйти из Pi";
+"Pi Tools" = "Инструменты Pi";
+"Pi Help" = "Справка Pi";
+"Keyboard Shortcuts" = "Сочетания клавиш";
+"Notifications for Pi are off in System Settings. Matches will only appear in Pi." = "Уведомления для Pi отключены в Системных настройках. Совпадения будут видны только в Pi.";
+"This build lacks permission to use passkeys saved on this Mac." = "У этой сборки нет доступа к ключам входа, сохранённым на этом Mac.";
+
+// Pi menu and offline sharing
+"Services" = "Службы";
+"Share Pi Spaces…" = "Поделиться пространствами Pi…";
+"Import from Another Browser…" = "Импортировать из другого браузера…";
+"Restore Arc Sidebar…" = "Восстановить боковую панель Arc…";
+"Export Pi Spaces…" = "Экспортировать пространства Pi…";
+"Undo Last Sidebar Import" = "Отменить последний импорт боковой панели";
+"Import Shortcuts…" = "Импортировать сочетания клавиш…";
+"Import & Export Documents…" = "Импорт и экспорт документов…";
+"Restore Window Layout…" = "Восстановить расположение окон…";
+"Reconnect Downloads & Captures…" = "Восстановить связи с загрузками и снимками…";
+"Open Password Manager…" = "Открыть менеджер паролей…";
+"Shared Documents…" = "Общие документы…";
+"Share Selected Quote…" = "Поделиться выделенной цитатой…";
+"Ask Pi…" = "Спросить Pi…";
+"Motion Settings…" = "Настройки анимации…";
+"Sends page text to Google. When off, Pi tries on-device first and asks before sending." = "Текст отправляется в Google. Иначе Pi сначала переводит локально и спрашивает перед отправкой.";
+"Selected copies are one-way. For two-way folder sync, choose the same categories on both Macs. iCloud syncs regular Spaces, pinned tabs, Favorites, Easels, settings and shortcuts across Macs on this account." = "Копирование одностороннее. Для двусторонней синхронизации папок выберите одинаковые категории на обоих Mac. iCloud синхронизирует обычные пространства, закреплённые вкладки, избранное, холсты, настройки и сочетания клавиш между Mac с этой учётной записью.";

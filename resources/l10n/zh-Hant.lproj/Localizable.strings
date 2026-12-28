@@ -1669,8 +1669,8 @@
 "Soft" = "柔和";
 "Full" = "強烈";
 "Tinted" = "著色";
-"Your spaces, pinned tabs, favorites, easels, settings and shortcuts stay the same on every Mac signed in to this iCloud account, with iCloud Drive on or off." = "無論是否開啟 iCloud 雲碟，只要登入同一個 iCloud 帳號，你的空間、釘選分頁、最愛、畫板、設定和快捷鍵都會在每部 Mac 上保持同步。";
-"Your spaces, pinned tabs, favorites, easels, settings and shortcuts stay the same on every Mac signed in to this iCloud account." = "只要登入同一個 iCloud 帳號，你的空間、釘選分頁、最愛、畫板、設定和快捷鍵都會在每部 Mac 上保持同步。";
+"Syncs Macs with iCloud Drive on or off." = "即使關閉 iCloud 雲碟也能同步。";
+"Syncs Macs on this iCloud account." = "同步此 iCloud 帳號下的 Mac。";
 "Sign in to iCloud in System Settings to sync this way." = "請在「系統設定」中登入 iCloud 以使用此同步方式。";
 "On for this copy of Cra, which was opened with %@=1." = "已為此版本的 Cra 開啟（啟動參數為 %@=1）。";
 "This build of Cra isn't signed for CloudKit, so it can't sync this way. The signed release can." = "此組建的 Cra 未經 CloudKit 簽署，因此無法使用此方式同步。正式簽署版本可正常同步。";
@@ -3132,7 +3132,7 @@
 "The top of the sidebar and the toolbar still move the window." = "仍可從側邊欄頂端與工具列拖移視窗。";
 "Open All in New Tabs" = "全部在新分頁中開啟";
 "Open pinned tabs in Today" = "在「今天」中開啟釘選分頁";
-"Clicking a pinned tab opens its saved page in a new Today tab. The pin stays unchanged." = "點按釘選分頁時，會在新的「今天」分頁中開啟其儲存的網頁。釘選分頁維持不變。";
+"Opens the saved page in a new Today tab without changing the pin." = "在新的「今天」分頁中打開已儲存的網頁，釘選分頁保持不變。";
 "Cra didn’t find %@ on this Mac." = "未在此 Mac 上找到 %@。";
 "Cra is in %@’s MCP settings." = "Cra 已加入 %@ 的 MCP 設定中。";
 "%@ has Cra at another location. Click to point it at this Cra." = "%@ 中記錄的 Cra 位於其他位置。點按即可更新為目前的 Cra。";
@@ -3212,3 +3212,32 @@
 "Secure DNS is unavailable right now." = "目前無法使用安全 DNS。";
 "Pi can’t edit this DNS mode." = "Pi 無法編輯此 DNS 模式。";
 "Pi couldn’t apply the DNS change. Check the current setting and try again." = "Pi 未能套用 DNS 變更。請檢查目前設定後再試一次。";
+
+/* Pi for Mac */
+"About Pi" = "關於 Pi";
+"Hide Pi" = "隱藏 Pi";
+"Quit Pi" = "結束 Pi";
+"Pi Tools" = "Pi 工具";
+"Pi Help" = "Pi 輔助說明";
+"Keyboard Shortcuts" = "鍵盤快速鍵";
+"Notifications for Pi are off in System Settings. Matches will only appear in Pi." = "「系統設定」中已關閉 Pi 的通知。符合的項目只會在 Pi 中顯示。";
+"This build lacks permission to use passkeys saved on this Mac." = "此版本沒有權限使用儲存在這部 Mac 上的通行密鑰。";
+
+// Pi menu and offline sharing
+"Services" = "服務";
+"Share Pi Spaces…" = "分享 Pi 空間…";
+"Import from Another Browser…" = "從其他瀏覽器輸入…";
+"Restore Arc Sidebar…" = "回復 Arc 側邊欄…";
+"Export Pi Spaces…" = "輸出 Pi 空間…";
+"Undo Last Sidebar Import" = "還原上次側邊欄輸入";
+"Import Shortcuts…" = "輸入快速鍵…";
+"Import & Export Documents…" = "輸入和輸出文件…";
+"Restore Window Layout…" = "回復視窗佈局…";
+"Reconnect Downloads & Captures…" = "重新連結下載項目和截圖…";
+"Open Password Manager…" = "打開密碼管理器…";
+"Shared Documents…" = "共享文件…";
+"Share Selected Quote…" = "分享所選引文…";
+"Ask Pi…" = "詢問 Pi…";
+"Motion Settings…" = "動態效果設定…";
+"Sends page text to Google. When off, Pi tries on-device first and asks before sending." = "將網頁文字傳送給 Google。關閉後，Pi 會先嘗試在裝置上翻譯，傳送前徵求同意。";
+"Selected copies are one-way. For two-way folder sync, choose the same categories on both Macs. iCloud syncs regular Spaces, pinned tabs, Favorites, Easels, settings and shortcuts across Macs on this account." = "選取的副本為單向拷貝。若要雙向同步檔案夾，請在兩部 Mac 上選取相同的類別。iCloud 會在此帳號下的 Mac 之間同步一般空間、釘選分頁、喜好項目、畫板、設定和快速鍵。";

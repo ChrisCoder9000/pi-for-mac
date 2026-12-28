@@ -581,8 +581,8 @@
 "Install…" = "Yükle…";
 "Replace…" = "Değiştir…";
 "Remove Old Copy" = "Eski Kopyayı Kaldır";
-"Adds EasyList and EasyPrivacy. Catches more, breaks a page now and then." = "EasyList ve EasyPrivacy’yi ekler. Daha fazlasını yakalar, arada bir sayfayı bozabilir.";
-"Well-known ad servers and YouTube ads. Rarely breaks a page." = "Bilinen reklam sunucuları ve YouTube reklamları. Sayfayı nadiren bozar.";
+"Adds EasyList and EasyPrivacy. Catches more, breaks a page now and then." = "EasyList ve EasyPrivacy’yi ekler. Bazı siteler bozulabilir.";
+"Well-known ad servers and YouTube ads. Rarely breaks a page." = "Yaygın reklam ağları ve YouTube reklamları. Düşük risk.";
 "Blocking" = "Engelleme";
 "Standard" = "Standart";
 "Strict" = "Sıkı";
@@ -692,7 +692,7 @@
 "Sites you moved to Safari’s engine or back." = "Safari motoruna taşıdığınız veya geri aldığınız siteler.";
 "Unused tabs are freed from memory and reload when opened." = "Kullanılmayan sekmeler bellekten boşaltılır ve açılınca yeniden yüklenir.";
 "When memory runs short, the longest-hidden tabs are freed." = "Bellek azalınca en uzun süredir gizli olan sekmeler boşaltılır.";
-"Windows drop their shadow to save power, like Arc’s Battery Saver." = "Arc’ın Pil Tasarrufu gibi, güç tasarrufu için pencerelerin gölgesi kaldırılır.";
+"Windows drop their shadow to save power, like Arc’s Battery Saver." = "Güç tasarrufu için pencere gölgelerini kapatır.";
 "A Reader button on article pages. %@ opens Reader either way." = "Makale sayfalarında bir Okuyucu düğmesi. %@ her durumda Okuyucu’yu açar.";
 "Space header" = "Alan başlığı";
 "Liquid Glass sidebar controls" = "Liquid Glass kenar çubuğu denetimleri";
@@ -846,7 +846,7 @@
 "Pinned tabs load in the background when Cra opens." = "Cra açılınca sabitlenmiş sekmeler arka planda yüklenir.";
 "A renamed pinned tab shows the page’s title once you browse away." = "Yeniden adlandırılmış sabit sekme, başka sayfaya geçince o sayfanın başlığını gösterir.";
 "Sites like Gmail that open email links instead of an app." = "E-posta bağlantılarını bir uygulama yerine açan, Gmail gibi siteler.";
-"Each has its own window and Dock icon. Open or remove them here." = "Her birinin kendi penceresi ve Dock simgesi vardır. Onları buradan açın veya kaldırın.";
+"Each has its own window and Dock icon. Open or remove them here." = "Her birinin ayrı penceresi ve Dock simgesi var. Açın veya kaldırın.";
 "A full-screen video gets its own Space; the window stays put." = "Tam ekran video kendi masaüstünü alır; pencere yerinde kalır.";
 "A new tab goes above your other tabs instead of below them." = "Yeni sekme diğer sekmelerinizin altına değil üstüne gelir.";
 "New folders go above your pinned tabs." = "Yeni klasörler sabitlenmiş sekmelerinizin üstüne gelir.";
@@ -1241,8 +1241,8 @@
 "This Intel copy of Cra can’t use it. Get Cra for Apple silicon." = "Cra’nın bu Intel sürümü onu kullanamaz. Apple silikon için olan Cra’yı edinin.";
 "Apple doesn’t offer its model to apps on this Mac yet." = "Apple, modelini bu Mac’te uygulamalara henüz sunmuyor.";
 "Apple Intelligence needs macOS 26 or later." = "Apple Intelligence için macOS 26 veya sonrası gerekir.";
-"Your spaces, pinned tabs, favorites, easels, settings and shortcuts stay the same on every Mac signed in to this iCloud account, with iCloud Drive on or off." = "Alanlarınız, sabitlenmiş sekmeleriniz, favorileriniz, tuvalleriniz, ayarlarınız ve kısayollarınız, iCloud Drive açık olsa da olmasa da bu iCloud hesabıyla oturum açılmış tüm Mac’lerde aynı kalır.";
-"Your spaces, pinned tabs, favorites, easels, settings and shortcuts stay the same on every Mac signed in to this iCloud account." = "Alanlarınız, sabitlenmiş sekmeleriniz, favorileriniz, tuvalleriniz, ayarlarınız ve kısayollarınız bu iCloud hesabıyla oturum açılmış tüm Mac’lerde aynı kalır.";
+"Syncs Macs with iCloud Drive on or off." = "Drive kapalıyken de aynı hesaptaki Mac’leri eşzamanlar.";
+"Syncs Macs on this iCloud account." = "Aynı iCloud hesabındaki Mac’leri eşzamanlar.";
 "Sign in to iCloud in System Settings to sync this way." = "Bu yolla eşzamanlamak için Sistem Ayarları’nda iCloud’da oturum açın.";
 "On for this copy of Cra, which was opened with %@=1." = "%@=1 ile açılan bu Cra kopyasında açık.";
 "This build of Cra isn't signed for CloudKit, so it can't sync this way. The signed release can." = "Cra’nın bu derlemesi CloudKit için imzalanmadığından bu yolla eşzamanlayamaz. İmzalı sürüm eşzamanlayabilir.";
@@ -1417,7 +1417,7 @@
 "Links from other apps open in Little Window" = "Diğer uygulamalardaki bağlantılar Küçük Pencere’de açılsın";
 "Hide the Little Window toolbar until you need it" = "Küçük Pencere araç çubuğunu gerekene kadar gizle";
 "Open a Peek window when clicking on links with Shift held" = "Shift basılıyken bağlantılara tıklayınca Peek penceresi aç";
-"Open a Peek window when clicking on links to other sites" = "Başka sitelere giden bağlantılara tıklayınca Peek penceresi aç";
+"Open a Peek window when clicking on links to other sites" = "Diğer sitelere giden bağlantıları Peek’te aç";
 "Peek at links to other sites in every tab" = "Tüm sekmelerde başka sitelere giden bağlantıları Peek’te aç";
 "⌘-click Expand opens in the tab" = "⌘ ile Genişlet’e tıklamak sekmede açsın";
 "Hide the Peek toolbar until you need it" = "Peek araç çubuğunu gerekene kadar gizle";
@@ -1432,7 +1432,7 @@
 "Links from other apps open in a Little Window." = "Diğer uygulamalardaki bağlantılar Küçük Pencere’de açılır.";
 "Unused Little Windows close after this long." = "Kullanılmayan Küçük Pencereler bu süre sonunda kapanır.";
 "⇧-click opens a link in a Peek over the page." = "⇧ ile tıklama bağlantıyı sayfanın üzerinde Peek’te açar.";
-"Links to other sites from pinned tabs open in a Peek." = "Sabitlenmiş sekmelerden başka sitelere giden bağlantılar Peek’te açılır.";
+"Links to other sites from pinned tabs open in a Peek." = "Sabit sekmelerde site dışı bağlantılar Peek’te açılır.";
 "Today’s tabs open other sites’ links in a Peek too." = "Günlük sekmeler de başka sitelerin bağlantılarını Peek’te açar.";
 "⌘-click Expand to open the page in the tab you peeked from." = "Sayfayı Peek’i açtığınız sekmede açmak için ⌘ ile Genişlet’e tıklayın.";
 "The Peek’s toolbar slides in when the pointer reaches the top." = "İmleç en üste gelince Peek’in araç çubuğu kayarak gelir.";
@@ -3068,7 +3068,7 @@
 /* Sabitlenmiş sekmeleri günlük sekme olarak açma */
 "Open All in New Tabs" = "Tümünü Yeni Sekmelerde Aç";
 "Open pinned tabs in Today" = "Sabitlenmiş sekmeleri günlük sekme olarak aç";
-"Clicking a pinned tab opens its saved page in a new Today tab. The pin stays unchanged." = "Sabitlenmiş bir sekmeye tıklayınca kayıtlı sayfası yeni bir günlük sekmede açılır. Sabitlenmiş sekme değişmez.";
+"Opens the saved page in a new Today tab without changing the pin." = "Tıklayınca sayfa yeni bir günlük sekmede açılır. Sabit sekme değişmez.";
 
 /* Connection security */
 "Proxy extensions" = "Proxy uzantıları";
@@ -3078,3 +3078,87 @@
 "Secure DNS is unavailable right now." = "Güvenli DNS şu anda kullanılamıyor.";
 "Pi can’t edit this DNS mode." = "Pi bu DNS modunu düzenleyemiyor.";
 "Pi couldn’t apply the DNS change. Check the current setting and try again." = "Pi DNS değişikliğini uygulayamadı. Mevcut ayarı kontrol edip tekrar deneyin.";
+
+/* Pi for Mac */
+"About Pi" = "Pi Hakkında";
+"Hide Pi" = "Pi’yi Gizle";
+"Quit Pi" = "Pi’den Çık";
+"Pi Tools" = "Pi Araçları";
+"Pi Help" = "Pi Yardımı";
+"Keyboard Shortcuts" = "Klavye Kısayolları";
+"Notifications for Pi are off in System Settings. Matches will only appear in Pi." = "Sistem Ayarları’nda Pi bildirimleri kapalı. Eşleşmeler yalnızca Pi’de görünür.";
+"This build lacks permission to use passkeys saved on this Mac." = "Bu sürümün Mac’te kayıtlı geçiş anahtarlarını kullanma izni yok.";
+"Search suggestions" = "Arama önerileri";
+"Protected media" = "Korumalı medya";
+"How agents use Pi" = "Ajanlar Pi’yi nasıl kullanır";
+"Diagnostics and privacy" = "Tanılama ve gizlilik";
+"Version %@ (%@)" = "Sürüm %@ (%@)";
+"Chromium Engine Version %@" = "Chromium motoru sürümü %@";
+"Open source under the MIT License" = "MIT Lisansı kapsamında açık kaynak";
+"Pi source code" = "Pi kaynak kodu";
+"third-party licenses" = "üçüncü taraf lisansları";
+"Pi is built on %@ and Chromium." = "Pi, %@ ve Chromium tabanlıdır.";
+"Explore the %@ and\n%@." = "%@ ve\n%@ hakkında bilgi.";
+"Pi couldn’t save the diagnostics" = "Pi tanılama verilerini kaydedemedi";
+"Review diagnostics" = "Tanılama verilerini inceleyin";
+"Recognized site names are hidden." = "Tanınan site adları gizli.";
+"Site names are visible." = "Site adları görünür.";
+"Logs may still contain private text. Inspect each file before saving. Pi won’t send this archive." = "Günlüklerde özel bilgiler kalmış olabilir. Kaydetmeden önce her dosyayı inceleyin. Pi bu arşivi göndermez.";
+"Save ZIP…" = "ZIP olarak kaydet…";
+"Save a local archive of logs, performance data, page state and recent crash reports. Review the files for private information before sharing." = "Günlükleri, performans verilerini, sayfa durumunu ve son çökme raporlarını bu Mac’e kaydedin. Paylaşmadan önce dosyaları özel bilgiler açısından inceleyin.";
+"Include this file in the ZIP" = "Bu dosyayı ZIP arşivine ekle";
+"Diagnostic file" = "Tanılama dosyası";
+"Diagnostic file contents" = "Tanılama dosyasının içeriği";
+"Unable to read this file. Cancel and try again." = "Dosya okunamadı. İptal edip yeniden deneyin.";
+"%@ of %@ included" = "%@ / %@ dosya seçildi";
+"Use the command bar to find a tab or action. Assign or clear keys in Settings → Shortcuts. Choose Keyboard Shortcuts below to see your current bindings." = "Sekme veya eylem bulmak için komut çubuğunu kullanın. Ayarlar → Kısayollar bölümünde tuş atayabilir veya atamaları silebilirsiniz. Mevcut kısayollar için aşağıdaki Klavye Kısayolları düğmesine basın.";
+"Import from Another Browser lets you review profiles and categories. Keep a backup. Use a disposable Mac account and sample data in this preview." = "Başka Tarayıcıdan İçe Aktar ile profilleri ve kategorileri inceleyin. Yedek alın. Bu önizlemede geçici bir Mac hesabı ve örnek veriler kullanın.";
+"Manage updates in Settings → General. Open Help → Release Notes for changes in this build." = "Güncellemeleri Ayarlar → Genel bölümünden yönetin. Bu sürümdeki değişiklikler için Yardım → Sürüm Notları’nı açın.";
+"Search suggestions can send what you type to your search engine before you press Return. Turn off search suggestions in Settings to keep those lookups off. Submitting a search still sends the query." = "Arama önerileri, Return tuşuna basmadan önce yazdıklarınızı arama motorunuza gönderebilir. Bunu önlemek için Ayarlar’da arama önerilerini kapatın. Bir aramayı gönderdiğinizde sorgu yine arama motoruna iletilir.";
+"Some services require protected playback. Where available, you can switch a site to Safari’s engine from Site Controls. Switching reloads the page and may transfer its sign-in cookies. Playback depends on the service and your account." = "Bazı hizmetler korumalı oynatma gerektirir. Desteklenen sitelerde Site Denetimleri’nden Safari motoruna geçebilirsiniz. Bu işlem sayfayı yeniden yükler ve oturum çerezlerini aktarabilir. Oynatma, hizmete ve hesabınıza bağlıdır.";
+"A connected agent can read pages and act in signed-in tabs. Only approve agents you trust. Review access in Settings → AI → Agents and turn off the connection when you finish." = "Bağlı bir ajan sayfaları okuyabilir ve oturum açtığınız sekmelerde işlem yapabilir. Yalnızca güvendiğiniz ajanları onaylayın. Ayarlar → Yapay Zekâ → Ajanlar bölümünde erişimi inceleyin ve işiniz bittiğinde bağlantıyı kapatın.";
+"Automatic usage reporting is disabled in this preview. In Help → Troubleshooting → Export Diagnostics, inspect the files and exclude anything private. Pi saves the archive on this Mac. You decide whether to share it." = "Bu önizlemede otomatik kullanım raporları kapalıdır. Yardım → Sorun Giderme → Tanılama Verilerini Dışa Aktar bölümünde dosyaları inceleyin ve özel bilgi içerenleri çıkarın. Pi arşivi bu Mac’e kaydeder. Paylaşmak size kalır.";
+"Web sites you visit can ask to use the camera." = "Ziyaret ettiğiniz web siteleri kamerayı kullanmak için izin isteyebilir.";
+"Web sites you visit can ask to use the microphone." = "Ziyaret ettiğiniz web siteleri mikrofonu kullanmak için izin isteyebilir.";
+"Web sites you share your screen with can ask to include the sound your Mac plays." = "Ekranınızı paylaştığınız web siteleri Mac’inizde çalınan sesleri de paylaşmanızı isteyebilir.";
+"Web sites you visit can ask for your location." = "Ziyaret ettiğiniz web siteleri konumunuzu isteyebilir.";
+"Web sites you visit can ask to connect to Bluetooth devices, and passkey sign-ins can use your phone nearby." = "Siteler Bluetooth aygıtlarına bağlanmak için izin isteyebilir. Geçiş anahtarıyla oturum açarken yakındaki telefonunuzu kullanabilirsiniz.";
+"Video calls and other web sites can connect to devices on your network, like someone on the same Wi-Fi or your router's settings page." = "Görüntülü aramalar ve web siteleri, aynı Wi-Fi ağındaki aygıtlara veya yönelticinizin ayarlar sayfasına bağlanabilir.";
+"Pi needs access to the browser you chose so you can preview its data and select what to import. Browser folders may contain saved passwords and sign-ins." = "Verileri önizleyip neleri içe aktaracağınızı seçebilmeniz için Pi’nin seçtiğiniz tarayıcıya erişmesi gerekir. Tarayıcı klasörlerinde kayıtlı parolalar ve oturum bilgileri bulunabilir.";
+
+// Page translation
+"Translate this page with Google?" = "Bu sayfa Google ile çevrilsin mi?";
+"This will send the page’s text to Google for translation. Allow this once?" = "Sayfanın metni çeviri için Google’a gönderilecek. Bu kez izin verilsin mi?";
+"Translate Once" = "Bir Kez Çevir";
+"On this Mac" = "Bu Mac’te";
+"Language download required" = "Dil paketi indirilmeli";
+"Google Translate · Ask first" = "Google Çeviri · Önce sor";
+
+// Pi app menu and Pi Tools
+"Share Pi Spaces…" = "Pi Alanlarını Paylaş…";
+"Import from Another Browser…" = "Başka Tarayıcıdan İçe Aktar…";
+"Restore Arc Sidebar…" = "Arc Kenar Çubuğunu Geri Yükle…";
+"Export Pi Spaces…" = "Pi Alanlarını Dışa Aktar…";
+"Undo Last Sidebar Import" = "Son Kenar Çubuğu İçe Aktarımını Geri Al";
+"Import Shortcuts…" = "Kısayolları İçe Aktar…";
+"Import & Export Documents…" = "Belgeleri İçe ve Dışa Aktar…";
+"Restore Window Layout…" = "Pencere Düzenini Geri Yükle…";
+"Reconnect Downloads & Captures…" = "İndirmeleri ve Ekran Görüntülerini Yeniden Bağla…";
+"Open Password Manager…" = "Parola Yöneticisini Aç…";
+"Shared Documents…" = "Paylaşılan Belgeler…";
+"Share Selected Quote…" = "Seçili Alıntıyı Paylaş…";
+"Ask Pi…" = "Pi’ye Sor…";
+"Motion Settings…" = "Hareket Ayarları…";
+
+// Pi menu and offline sharing
+"Services" = "Servisler";
+"Share Pi Spaces" = "Pi Alanlarını Paylaş";
+"Open Reader" = "Okuyucuyu Aç";
+"Review an exported Spaces file and choose which links to include in a static copy." = "Dışa aktarılan Alanlar dosyasını inceleyin ve sabit kopyaya eklenecek bağlantıları seçin.";
+"Make a fixed copy that works offline." = "Çevrimdışı çalışan sabit bir kopya oluşturun.";
+"Choose Pi → Pi Tools → Export Pi Spaces. Your original export contains full URLs and profile names. Keep it private." = "Pi → Pi Araçları → Pi Alanlarını Dışa Aktar’ı seçin. Asıl dosyada tam adresler ve profil adları bulunur. Bu dosyayı paylaşmayın.";
+"Open your file in the reader, choose which pages to keep, then review the addresses. Anyone with the resulting file can read it. You can’t revoke a copy." = "Dosyanızı okuyucuda açın, saklamak istediğiniz sayfaları seçin ve adresleri gözden geçirin. Oluşturulan dosyayı elinde bulunduran herkes okuyabilir. Kopyayı geri alamazsınız.";
+"Open Space Reader" = "Alan Okuyucusunu Aç";
+"Sends page text to Google. When off, Pi tries on-device first and asks before sending." = "Çeviride metin Google’a gider. Kapalıysa önce cihazı dener, Google için izin ister.";
+"iCloud sync is unavailable." = "iCloud eşzamanlaması kullanılamıyor.";
+"Selected copies are one-way. For two-way folder sync, choose the same categories on both Macs. iCloud syncs regular Spaces, pinned tabs, Favorites, Easels, settings and shortcuts across Macs on this account." = "Seçili kopyalar tek yönlüdür. İki yönlü klasör eşzamanlaması için iki Mac’te aynı kategorileri seçin. iCloud aynı hesaptaki Mac’ler arasında normal Alanları, sabit sekmeleri, Favorileri, Tuvalleri, ayarları ve kısayolları eşzamanlar.";

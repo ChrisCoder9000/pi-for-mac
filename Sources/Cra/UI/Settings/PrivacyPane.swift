@@ -117,7 +117,7 @@ struct PrivacyPane: View {
             SettingsHeader("Translation").padding(.top, 20)
             SettingsFeatureCard {
                 SettingsToggleRow("Translate with Google",
-                                  detail: "Faster, but sends the page’s text to Google.",
+                                  detail: "Sends page text to Google. When off, Pi tries on-device first and asks before sending.",
                                   isOn: $store.settings.translateWithGoogle)
             }
 

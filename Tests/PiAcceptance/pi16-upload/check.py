@@ -142,7 +142,30 @@ def check(base):
             sorted(path or name for name, path, _ in values),
         )
 
+    def select_recipient(index):
+        # A real click first brings the window to the front. A CDP userGesture
+        # alone does not. Keep the original two-background-window test separate.
+        if os.environ.get("PI_TEST_UPLOAD_FOCUS") != "1":
+            return
+        assert env["CRA_TEST_SCREEN"] == "Cra Test Display"
+        send(f"debug?activate=1&window={index}")
+        # A blank part of this test document, below both file inputs.
+        assert evaluate(index, "document.elementFromPoint(90,160).closest('input,label') === null")
+        for action in ("mousePressed", "mouseReleased"):
+            cdp(index, "Input.dispatchMouseEvent", type=action, x=90, y=160,
+                button="left", buttons=int(action == "mousePressed"), clickCount=1)
+        for _ in range(12):
+            # Embedded Chromium hosts can both report DOM focus. Check the
+            # actual front Pi window independently of each document's focus.
+            if status(index)["active"]:
+                start = send("debug?frontWindow=upload")
+                wait(start, f"front window upload: main{index} of 2")
+                return
+            time.sleep(0.1)
+        raise AssertionError(f"Unable to focus recipient {index}")
+
     def cancel(index, control):
+        select_recipient(index)
         initial = status(index)
         other = status(1 - index)
         assert (
@@ -156,6 +179,7 @@ def check(base):
         assert other == status(1 - index), "Cancel affected the other recipient"
 
     def cancel_api(index, control):
+        select_recipient(index)
         initial = status(index)
         other = status(1 - index)
         operation = (
@@ -180,6 +204,7 @@ def check(base):
         )
 
     def assign(index, control):
+        select_recipient(index)
         tree = trees[index]
         # The same basenames in both trees have different synthetic contents.
         # The sibling Drafts-old folder must never appear in these results.

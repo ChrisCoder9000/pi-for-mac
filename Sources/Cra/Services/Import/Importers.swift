@@ -1,6 +1,7 @@
 import AppKit
 import CryptoKit
 import Foundation
+import Observation
 
 // Importers read Arc's and Dia's on-disk stores (see docs/arc-reverse-engineering.md)
 // into a neutral ImportPlan that the store applies.
@@ -693,7 +694,16 @@ enum ArcImporter {
         for i in plan.spaces.indices {
             plan.spaces[i].piSourceID = "\(plan.piSourceHash!.base64EncodedString()).\(i)"
         }
-        if preview.icons, let userData { ImportFavicons.attach(to: &plan, folder: "cra-arc-favicons", from: ImportSource.Kind.arc.iconStores(dataDir: userData)) }
+        if preview.icons, let userData {
+            if preview.profileFolders != nil {
+                for profile in preview.profiles(in: userData) {
+                    ImportFavicons.attach(to: &plan, folder: "cra-arc-favicons",
+                                          from: PiChromiumPreview(profiles: [profile]).iconStores(), profile: profile.id)
+                }
+            } else {
+                ImportFavicons.attach(to: &plan, folder: "cra-arc-favicons", from: ImportSource.Kind.arc.iconStores(dataDir: userData))
+            }
+        }
         return plan
     }
 
@@ -717,6 +727,11 @@ enum ArcImporter {
         // A damaged file can list an id twice: the later entry wins, as when Arc decodes it.
         let items = Dictionary(pairs(main["items"]), uniquingKeysWith: { _, later in later })
         var spaceTitleByID: [String: String] = [:]
+        var iconSpaces = Set<String>()
+        var readItemIcons = false
+        func allowsIcons(_ value: Any?) -> Bool {
+            preview.icons && preview.profileFolders?.contains(ImportProfileMap.arcProfileFolder(value) ?? "Default") != false
+        }
         // What `convert` leaves out, taken by the list being converted.
         var refused: [ImportSkip] = []
 
@@ -814,7 +829,7 @@ enum ArcImporter {
                 }
             }
             var item = ImportedItem(customTitle: custom, pageTitle: tab["savedTitle"] as? String ?? "", url: u, createdAt: created,
-                                    faviconPath: preview.icons ? faviconFile(forItemID: id) : nil, liveItemURL: tagged(tab["liveItemID"], "url"))
+                                    faviconPath: readItemIcons ? faviconFile(forItemID: id) : nil, liveItemURL: tagged(tab["liveItemID"], "url"))
             if let current = tab["currentURL"] as? String, current != u, !current.isEmpty {
                 if let parts = URLComponents(string: current), let scheme = parts.scheme?.lowercased(),
                    ["http", "https"].contains(scheme), parts.host?.isEmpty == false,
@@ -889,6 +904,7 @@ enum ArcImporter {
         for (id, it) in items {
             guard let d = it["data"] as? [String: Any], let c = d["itemContainer"] as? [String: Any],
                   let type = c["containerType"] as? [String: Any], let top = type["topApps"] as? [String: Any] else { continue }
+            readItemIcons = allowsIcons(top["_0"])
             let favs = contents(of: it, in: "Favorites").map { var f = $0; f.favoritesList = id; return f }
             // A favorite left out goes with every space that shows its list, and is listed once.
             favoritesSkipped[id] = refused.map { var s = $0; s.kind = .favorites; s.favoritesList = id; return s }
@@ -902,6 +918,8 @@ enum ArcImporter {
         for (sid, space) in pairs(main["spaces"]) {
             let title = space["title"] as? String ?? "Space"
             spaceTitleByID[sid] = title
+            readItemIcons = allowsIcons(space["profile"])
+            if readItemIcons { iconSpaces.insert(sid) }
             // An emoji, an Icon-tab glyph as Cra's symbol in that slot, or no icon (a dot, #252).
             let icon = readIcon(of: space)
             var pinnedID: String?, todayID: String?
@@ -986,10 +1004,14 @@ enum ArcImporter {
                 }
                 let reason = (e["reason"] as? String) == "auto" ? ArchiveReason.auto : .manual
                 var spaceTitle: String?
-                if let src = e["source"] as? [String: Any], let sp = src["space"] as? [String: Any], let id = sp["_0"] as? String { spaceTitle = spaceTitleByID[id] }
+                var readArchiveIcon = preview.icons && preview.profileFolders == nil
+                if let src = e["source"] as? [String: Any], let sp = src["space"] as? [String: Any], let id = sp["_0"] as? String {
+                    spaceTitle = spaceTitleByID[id]
+                    if preview.profileFolders != nil { readArchiveIcon = iconSpaces.contains(id) }
+                }
                 plan.archive.append(ImportedArchiveEntry(customTitle: si["title"] as? String, pageTitle: tab["savedTitle"] as? String ?? "",
                                                          url: u, archivedAt: refDate(e["archivedAt"]), reason: reason, spaceTitle: spaceTitle,
-                                                         faviconPath: preview.icons ? (si["id"] as? String).flatMap { faviconFile(forItemID: $0, in: "ArchiveItemsFaviconCache") } : nil))
+                                                         faviconPath: readArchiveIcon ? (si["id"] as? String).flatMap { faviconFile(forItemID: $0, in: "ArchiveItemsFaviconCache") } : nil))
             }
             plan.archive.sort { $0.archivedAt > $1.archivedAt }
             // As many as Cra's archive keeps (#614), as the Crest import takes; the older ones are listed as left out.
@@ -1571,38 +1593,75 @@ extension SidebarStore {
         }
     }
 
-    /// Hands the next whole-history file of the data folder to the engine (WholeHistoryImport, #1726), and the one after
-    /// once it's in, one at a time; a file stays until the engine has every row, so one left by a quit goes in at the
-    /// next launch (`atLaunch` also clears copies a quit cut short before it). Files for a profile that's gone are removed.
-    func takeWholeHistory(atLaunch: Bool = false) {
+    /// Discover interrupted jobs even when the engine is not available yet.
+    /// The chooser can show them before the automatic launch retry.
+    func refreshBrowserHistoryQueue(atLaunch: Bool = false) {
         let handoff = Self.wholeHistory
-        guard !handoff.taking, let engine = handoff.engine else { return }
         let fm = FileManager.default
         let folder = AppPaths.file(WholeHistoryImport.folder)
         let names = (try? fm.contentsOfDirectory(atPath: folder.path)) ?? []
-        // An import begun at once (the first launch's) may still be writing its copy: a half-written one is a quit's only
-        // while nothing is copying.
-        if atLaunch && handoff.copying == 0 {
-            for name in names where name.hasSuffix(".part") { try? fm.removeItem(at: folder.appendingPathComponent(name)) }
+        if atLaunch {
+            handoff.deferred.removeAll()
+            if handoff.copying == 0 {
+                for name in names where name.hasSuffix(".part") { try? fm.removeItem(at: folder.appendingPathComponent(name)) }
+            }
         }
         let jobs = WholeHistoryImport.jobs(fileNames: names, knownProfiles: Set(profiles.map(\.id)))
-        for name in jobs.drop {
+        for name in jobs.drop where name != handoff.active?.fileName {
             try? fm.removeItem(at: folder.appendingPathComponent(name))
             handoff.reviewedJobs.removeValue(forKey: name)?(-1)
         }
-        guard let job = jobs.run.first else { return }
-        handoff.taking = true
-        let file = folder.appendingPathComponent(job.fileName)
+        if handoff.queue != jobs.run { handoff.queue = jobs.run }
+    }
+
+    /// The engine has no safe cancellation or undo for rows already delivered.
+    /// A waiting file can be removed without touching the destination's history.
+    @discardableResult
+    func stopBrowserHistory(_ job: WholeHistoryImport.Job) -> Bool {
+        let handoff = Self.wholeHistory
+        guard job != handoff.active, handoff.queue.contains(job) else { return false }
+        let file = AppPaths.file(WholeHistoryImport.folder).appendingPathComponent(job.fileName)
+        do { try FileManager.default.removeItem(at: file) } catch { return false }
+        handoff.deferred.remove(job)
+        handoff.queue.removeAll { $0 == job }
+        handoff.reviewedJobs.removeValue(forKey: job.fileName)?(WholeHistoryHandoff.stopped)
+        return true
+    }
+
+    /// Retry this file only. A second delayed profile stays deferred until its
+    /// own retry or the next launch.
+    func retryBrowserHistory(_ job: WholeHistoryImport.Job) {
+        let handoff = Self.wholeHistory
+        guard !handoff.taking, handoff.queue.contains(job), handoff.engine != nil else { return }
+        handoff.deferred.remove(job)
+        takeWholeHistory(preferred: job)
+    }
+
+    func takeWholeHistory(atLaunch: Bool = false, preferred: WholeHistoryImport.Job? = nil) {
+        let handoff = Self.wholeHistory
+        refreshBrowserHistoryQueue(atLaunch: atLaunch)
+        guard !handoff.taking, let engine = handoff.engine,
+              let job = handoff.queue.first(where: { !handoff.deferred.contains($0) && (preferred == nil || preferred == $0) }) else { return }
+        handoff.active = job
+        let token = UUID()
+        handoff.attempt = token
+        let file = AppPaths.file(WholeHistoryImport.folder).appendingPathComponent(job.fileName)
         engine(file, WholeHistoryImport.engineQuery, profilePath(profile: job.profile)) { [weak self] added in
+            guard handoff.attempt == token else { return }
+            handoff.attempt = nil
+            handoff.active = nil
             guard let self else { return }
-            handoff.taking = false
-            guard WholeHistoryImport.finished(engineAnswer: added) else {
-                CraLog.note("import: the whole history goes into the profile's Chromium history at the next launch")
-                return
+            if !WholeHistoryImport.finished(engineAnswer: added) {
+                // A failed handoff must not block other profiles or immediately
+                // resubmit this job in a tight loop.
+                handoff.deferred.insert(job)
+                CraLog.note("import: whole history deferred for retry or next launch")
+            } else {
+                do { try FileManager.default.removeItem(at: file) }
+                catch { handoff.deferred.insert(job) }
+                handoff.reviewedJobs.removeValue(forKey: job.fileName)?(added)
+                CraLog.note(added >= 0 ? "import: \(added) pages into the profile's Chromium history" : "import: a whole history the engine couldn't read")
             }
-            try? fm.removeItem(at: file)
-            handoff.reviewedJobs.removeValue(forKey: job.fileName)?(added)
-            CraLog.note(added >= 0 ? "import: \(added) pages into the profile's Chromium history" : "import: a whole history the engine couldn't read")
             self.takeWholeHistory()
         }
     }
@@ -1642,13 +1701,18 @@ extension SidebarStore {
 }
 
 /// The engine's side of WholeHistoryImport (#1726), for SidebarStore.takeWholeHistory.
-@MainActor
+@MainActor @Observable
 final class WholeHistoryHandoff {
     /// Imports a whole-history file into a profile's Chromium history (CraEngineRuntime.importHistory): the file, the
     /// query to read it with, the profile's path, and what the engine answers. Set by the app; the store tests stand in.
     var engine: ((_ file: URL, _ query: String, _ profilePath: String?, _ done: @escaping @MainActor (Int) -> Void) -> Void)?
-    /// A file is with the engine.
-    var taking = false
+    /// Local result distinct from the engine's success and failure codes.
+    static let stopped = -3
+    var queue: [WholeHistoryImport.Job] = []
+    var deferred = Set<WholeHistoryImport.Job>()
+    var active: WholeHistoryImport.Job?
+    var attempt: UUID?
+    var taking: Bool { active != nil }
     var reviewedJobs: [String: @MainActor (Int) -> Void] = [:]
     /// Imports still writing their copies.
     var copying = 0

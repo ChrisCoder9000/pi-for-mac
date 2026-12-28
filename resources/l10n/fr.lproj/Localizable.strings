@@ -264,3 +264,43 @@
 "Secure DNS is unavailable right now." = "Le DNS sécurisé est actuellement indisponible.";
 "Pi can’t edit this DNS mode." = "Pi ne peut pas modifier ce mode DNS.";
 "Pi couldn’t apply the DNS change. Check the current setting and try again." = "Pi n’a pas pu appliquer la modification du DNS. Vérifiez le réglage actuel et réessayez.";
+
+/* Pi for Mac */
+"About Pi" = "À propos de Pi";
+"Hide Pi" = "Masquer Pi";
+"Quit Pi" = "Quitter Pi";
+"Pi Tools" = "Outils de Pi";
+"Pi Help" = "Aide de Pi";
+"Keyboard Shortcuts" = "Raccourcis clavier";
+"Notifications for Pi are off in System Settings. Matches will only appear in Pi." = "Les notifications de Pi sont désactivées dans Réglages Système. Les résultats s’afficheront uniquement dans Pi.";
+"This build lacks permission to use passkeys saved on this Mac." = "Cette version ne peut pas accéder aux clés d’accès du Mac.";
+
+// Page translation
+"Translate this page with Google?" = "Traduire cette page avec Google ?";
+"This will send the page’s text to Google for translation. Allow this once?" = "Le texte de cette page sera envoyé à Google pour traduction. Autoriser cet envoi une fois ?";
+"Translate Once" = "Traduire une fois";
+"On this Mac" = "Sur ce Mac";
+"Language download required" = "Téléchargement de langue requis";
+"Google Translate · Ask first" = "Google Traduction · Demander avant";
+
+// Pi menu and offline sharing
+"Services" = "Services";
+"Share Pi Spaces…" = "Partager les espaces Pi…";
+"Import from Another Browser…" = "Importer depuis un autre navigateur…";
+"Restore Arc Sidebar…" = "Restaurer la barre latérale d’Arc…";
+"Export Pi Spaces…" = "Exporter les espaces Pi…";
+"Undo Last Sidebar Import" = "Annuler le dernier import de barre latérale";
+"Import Shortcuts…" = "Importer les raccourcis…";
+"Import & Export Documents…" = "Importer et exporter des documents…";
+"Restore Window Layout…" = "Restaurer la disposition des fenêtres…";
+"Reconnect Downloads & Captures…" = "Reconnecter les téléchargements et captures…";
+"Open Password Manager…" = "Ouvrir le gestionnaire de mots de passe…";
+"Shared Documents…" = "Documents partagés…";
+"Share Selected Quote…" = "Partager la citation sélectionnée…";
+"Ask Pi…" = "Demander à Pi…";
+"Motion Settings…" = "Réglages des animations…";
+"Syncs Macs with iCloud Drive on or off." = "Fonctionne même sans iCloud Drive.";
+"Syncs Macs on this iCloud account." = "Synchronise les Mac de ce compte iCloud.";
+"Opens the saved page in a new Today tab without changing the pin." = "Ouvre la page dans un nouvel onglet du jour sans modifier l’épingle.";
+"Sends page text to Google. When off, Pi tries on-device first and asks before sending." = "Envoie le texte à Google. Sinon, Pi essaie en local et demande avant l’envoi.";
+"Selected copies are one-way. For two-way folder sync, choose the same categories on both Macs. iCloud syncs regular Spaces, pinned tabs, Favorites, Easels, settings and shortcuts across Macs on this account." = "Les copies sont à sens unique. Pour synchroniser un dossier dans les deux sens, choisissez les mêmes catégories sur les deux Mac. iCloud synchronise les espaces standard, les onglets épinglés, les favoris, les tableaux, les réglages et les raccourcis entre les Mac de ce compte.";

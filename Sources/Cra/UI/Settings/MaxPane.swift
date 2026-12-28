@@ -145,7 +145,7 @@ struct MaxPane: View {
                     NotifyMePicture()
                 } below: {
                     if store.settings.notifyMe, notifier.permission == .denied {
-                        Text(L10n.tr("Notifications for Cra are turned off in System Settings, so matches will show in Cra only."))
+                        Text(L10n.tr("Notifications for Pi are off in System Settings. Matches will only appear in Pi."))
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }

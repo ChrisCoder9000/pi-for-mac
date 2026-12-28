@@ -2,6 +2,8 @@ import AppKit
 
 /// What Arc's translate popover can do for the page (#310).
 struct TranslateActions {
+    var prefersGoogle = false
+    var isPrivate = false
     var translate: (_ target: String?) -> Void = { _ in }
     var showOriginal: () -> Void = {}
     var neverTranslateSite: () -> Void = {}
@@ -44,6 +46,18 @@ final class TranslatePopover: NSObject, NSPopoverDelegate {
         acts.neverTranslateSite = closing(actions.neverTranslateSite)
         acts.languageSettings = closing(actions.languageSettings)
         let v = TranslatePopoverView(state: state, actions: acts)
+        if !state.translated {
+            OnDeviceTranslator.availability(from: state.source, to: state.translateTarget) { [weak v] availability in
+                let engine = OnDeviceTranslation.engine(macOS: ProcessInfo.processInfo.operatingSystemVersion.majorVersion,
+                    source: state.source, target: state.translateTarget, availability: availability, google: acts.prefersGoogle)
+                switch engine {
+                case .onDevice:
+                    v?.provider = availability == .installed ? L10n.tr("On this Mac") : L10n.tr("Language download required")
+                case .chromium:
+                    v?.provider = acts.prefersGoogle && !acts.isPrivate ? L10n.tr("Google Translate") : L10n.tr("Google Translate · Ask first")
+                }
+            }
+        }
         let host = NSViewController()
         host.view = v
         host.preferredContentSize = v.frame.size
@@ -68,6 +82,7 @@ final class TranslatePopover: NSObject, NSPopoverDelegate {
 final class TranslatePopoverView: NSView {
     static let size = NSSize(width: 236, height: 102)
     private let state: PageTranslation
+    var provider: String?
     private let actions: TranslateActions
     private let badge = NSView()
     private let glyph = NSImageView()
@@ -157,6 +172,10 @@ final class TranslatePopoverView: NSView {
         m.addItem(BlockMenuItem(title: L10n.tr("Never Translate This Site")) { [actions] in actions.neverTranslateSite() })
         m.addItem(.separator())
         m.addItem(BlockMenuItem(title: L10n.tr("Language Settings")) { [actions] in actions.languageSettings() })
+        if let provider {
+            m.addItem(.separator())
+            m.addItem(NSMenuItem.sectionHeader(title: provider))
+        }
         return m
     }
 

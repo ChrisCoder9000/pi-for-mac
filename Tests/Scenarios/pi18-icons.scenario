@@ -1,0 +1,41 @@
+# Run with Tests/PiAcceptance/pi18-help/icons.sh, which supplies a synthetic custom file.
+# -appIcon and the debug picker both bypass writes to the installed app's preferences.
+home
+budget rss=1200 stalls50=45
+arg --disable-background-networking
+arg --host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1
+arg -appIcon
+arg custom
+env CRA_L10N_LANGUAGE=en
+seed settings.json {"hasSeenImportPrompt":true,"toolbarDefaultMigrated":true,"searchSuggestions":false}
+cra://debug?appIconSelected=launch
+expect-log app icon launch: custom$
+cra://debug?dockTile=custom
+expect-log dock tile custom: .* sets=[1-9][0-9]* given=custom$
+cra://debug?bundleIcon=custom
+expect-log bundle icon custom: custom=0 file=0
+cra://debug?settingsPane=design/appIcon
+wait 1
+cra://debug?settingsIconTiles=pane
+expect-log settings icon tiles pane: marks=4 backgrounds=9 ready-made=10 outside=0$
+cra://debug?appIcon=candy
+cra://debug?dockTile=candy
+expect-log dock tile candy: .* given=candy$
+cra://debug?appIconSystemDark=0
+cra://debug?appIcon=segments
+cra://debug?appIconBackground=auto
+cra://debug?appIconSelected=auto
+expect-log app icon auto: segments-auto$
+cra://debug?dockTile=light
+expect-log dock tile light: .* given=none$
+cra://debug?appIconSystemDark=1
+expect-log app icon: segments-auto shown as midnight$
+cra://debug?dockTile=dark
+expect-log dock tile dark: .* given=segments-auto$
+cra://debug?appIconSystemDark=0
+expect-log app icon: segments-auto shown as segments$
+cra://debug?dockTile=light-again
+expect-log dock tile light-again: .* given=none$
+cra://debug?bundleIcon=restored
+expect-log bundle icon restored: custom=0 file=0
+reject-log put on the app|taken off the app|fault:

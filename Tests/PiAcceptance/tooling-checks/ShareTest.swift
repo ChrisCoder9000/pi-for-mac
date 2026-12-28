@@ -58,6 +58,43 @@ import CraCore
         let invite = try await editor.inspect(url)
         var draft = try await editor.accept(invite)
         require(draft.role == .editor && draft.canEdit)
+        // Exercise the real transport against simulated CloudKit records.
+        // Reading a private share does not implicitly opt in.
+        require(CKDatabase.pulses == 0)
+        let instant = CKDatabase.now
+        let first = try await editor.activity(draft.id, address: draft.address!, announce: true)
+        require(first.document == draft.id && first.members.count == 3 && first.signals.isEmpty)
+        let marker = CKDatabase.records.values.first { $0.recordType == "PiPresence" }!
+        require(marker.parent?.recordID == CKDatabase.share?.rootID && marker.recordID.zoneID == CKDatabase.share?.rootID.zoneID)
+        require(marker.values.count == 1 && UUID(uuidString: marker["pulse"] as! String) != nil)
+        require(!marker.recordID.recordName.contains(editorEmail))
+        let pulse = marker["pulse"] as! String
+        _ = try await editor.activity(draft.id, address: draft.address!, announce: true)
+        require(CKDatabase.pulses == 2 && CKDatabase.records.count == 3)
+        require(CKDatabase.records[marker.recordID]!["pulse"] as! String != pulse)
+        CKContainer.user = viewerEmail
+        let seen = try await viewer.activity(guest.id, address: guest.address!, announce: false)
+        require(seen.recent(at: instant).map(\.name) == [editorEmail])
+        require(seen.recent(at: instant.addingTimeInterval(-1)).isEmpty)
+        require(seen.recent(at: instant.addingTimeInterval(59)).count == 1)
+        require(seen.recent(at: instant.addingTimeInterval(60)).isEmpty)
+        do { _ = try await viewer.activity(guest.id,address:guest.address!,announce:true); fatalError("viewer heartbeat") } catch PiShareIssue.denied {}
+        do { _ = try await editor.activity(draft.id,address:draft.address!,announce:true); fatalError("cross-account heartbeat") } catch PiShareIssue.denied {}
+        let stored = CKDatabase.records[marker.recordID]!
+        stored.lastModifiedUserRecordID = CKUserIdentity(viewerEmail).userRecordID
+        require(try await viewer.activity(guest.id, address: guest.address!, announce: false).signals.isEmpty)
+        stored.lastModifiedUserRecordID = CKUserIdentity(editorEmail).userRecordID
+        stored.creatorUserRecordID = CKUserIdentity(viewerEmail).userRecordID
+        require(try await viewer.activity(guest.id, address: guest.address!, announce: false).signals.isEmpty)
+        stored.creatorUserRecordID = CKUserIdentity(editorEmail).userRecordID
+        let parent = stored.parent
+        stored.parent = nil
+        do { _ = try await viewer.activity(guest.id,address:guest.address!,announce:false); fatalError("detached marker") } catch PiShareIssue.invalid {}
+        stored.parent = parent
+        require(CKDatabase.pulses == 2 && CKDatabase.revisions == 1 && CKDatabase.requests == 1)
+        require(try Data(contentsOf:home.appendingPathComponent("remote-asset")) == data)
+        CKContainer.user = editorEmail
+        print("PASS S21 Mock CloudKit checks document hierarchy, participant authorship, timestamp, expiry, viewer restrictions, account switch and unchanged revision bytes.")
         try draft.record(try content.editing(title:"Unsent",body:""))
         try draft.queue()
         let work = PiShareLibrary(folder:home.appendingPathComponent("editor-private"))
@@ -77,6 +114,7 @@ import CraCore
         CKDatabase.interrupted = false
         CKContainer.user = CKCurrentUserDefaultName
         try await owner.revoke(editorEmail,book:book)
+        require(try await owner.activity(book.id, address: owner.myAddress, announce: false).signals.isEmpty)
         let count = CKDatabase.requests
         CKContainer.user = editorEmail
         var retry = try work.list()[0]
