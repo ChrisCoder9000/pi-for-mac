@@ -435,6 +435,7 @@ private enum BoostStyle {
     // The Code view uses neutral grays, unlike the subtly tinted main panel.
     static let codeHeader = Color(white: 247 / 255)
     static let codeButton = Color(white: 237 / 255)
+    static let warningBackground = Color(hex: "#FF5A5F")
     static let codeToolInk = Color(white: 0.27)
     static let headerInk = Color(white: 0.17)
     // BoostsLabel and GrayButtonForeground from the Mac editor's palette.
@@ -568,7 +569,7 @@ private struct BoostEditorView: View {
             .padding(.top, 18)
             HStack(spacing: 10) {
                 square("lightbulb", on: model.boost.invert, help: L10n.tr("Invert lightness"), opticalOffset: -0.5) { model.change { $0.invert.toggle() } }
-                square("slider.horizontal.3", on: model.showingColors, help: L10n.tr("Advanced color controls")) { model.showingColors.toggle() }
+                advancedButton
                     .popover(isPresented: $model.showingColors, arrowEdge: .bottom) { advanced }
                 square("nosign", on: false, help: L10n.tr("Reset to original colors"), dimmed: model.boost.colorsUntouched) {
                     model.change { $0.hue = 0; $0.strength = 0; $0.darkHue = BoostWheel.accentOffset; $0.invert = false; $0.contrast = 50; $0.brightness = 50; $0.saturation = 50 }
@@ -618,8 +619,13 @@ private struct BoostEditorView: View {
         .frame(width: 183)
     }
 
-    /// Arc's popover hangs under the button and is light like the editor, in Dark Mode too: the
-    /// system's dark popover left the editor's light controls on a dark grey (#478).
+    private var advancedButton: some View {
+        // The open popover uses a darker selection than the toggle buttons.
+        square("slider.horizontal.3", on: model.showingColors, help: L10n.tr("Advanced color controls"),
+               selectedFill: Color(white: 0.2)) { model.showingColors.toggle() }
+    }
+
+    /// Keep the popover light in Dark Mode to match the editor (#478).
     private var advanced: some View {
         // The archived Arc panel has three controls on a 62 pt pitch.
         // Leave the slider's native hit area and keyboard handling intact.
@@ -662,7 +668,8 @@ private struct BoostEditorView: View {
     }
 
     private func square(_ symbol: String, on: Bool, help: String, size: CGFloat = 42, dimmed: Bool = false,
-                        opticalOffset: CGFloat = 0, _ action: @escaping () -> Void) -> some View {
+                        opticalOffset: CGFloat = 0, selectedFill: Color = BoostStyle.ink,
+                        _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Hovering { hovered in
                 Image(systemName: symbol).font(BoostStyle.actionSymbol)
@@ -671,7 +678,7 @@ private struct BoostEditorView: View {
                     .opacity(dimmed ? 0.35 : 1)
                     .frame(width: size, height: 38)
                     .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(on ? BoostStyle.ink : model.showingCode && !hovered
+                        .fill(on ? selectedFill : model.showingCode && !hovered
                               ? BoostStyle.codeButton : BoostStyle.color(BoostEditorLook.buttonFill(hovered: hovered))))
             }
         }
@@ -789,7 +796,7 @@ private struct BoostEditorView: View {
                         .buttonStyle(.plain).accessibilityLabel(L10n.tr("Dismiss"))
                 }
                 .foregroundStyle(.white).padding(.horizontal, 15).frame(height: 40)
-                .background(Color(hex: "#FF595E"))
+                .background(BoostStyle.warningBackground)
             }
             // Arc: 38 pt squares 15 pt in, in a 69 pt strip under the 479 pt editor.
             HStack(spacing: 10) {

@@ -22,11 +22,19 @@ private extension BoostEditorView {
     // Measure the actual popover content without showing a system popover.
     // The test background makes the otherwise transparent controls readable.
     func measureAdvanced(at out: URL, appearance: NSAppearance.Name) throws {
+        try measure(advanced.background(Color(white: 0.94)), at: out.appendingPathComponent("advanced.png"), appearance: appearance)
+        // Test the actual selected control without attaching a system popover.
+        model.showingColors = true
+        defer { model.showingColors = false }
+        try measure(advancedButton, at: out.appendingPathComponent("selected.png"), appearance: appearance)
+    }
+
+    func measure<Content: View>(_ view: Content, at file: URL, appearance: NSAppearance.Name) throws {
         let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
                             backing: .buffered, defer: false)
         panel.appearance = NSAppearance(named: appearance)!
         panel.isReleasedWhenClosed = false
-        let host = NSHostingView(rootView: advanced.background(Color(white: 0.94)))
+        let host = NSHostingView(rootView: view)
         panel.contentView = host
         let size = host.fittingSize
         panel.setFrame(NSRect(origin: NSPoint(x: -100000, y: -100000), size: size), display: false)
@@ -39,8 +47,8 @@ private extension BoostEditorView {
         precondition(!panel.isVisible && !panel.isKeyWindow && !NSApp.isActive)
         let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
         host.cacheDisplay(in: host.bounds, to: rep)
-        try rep.representation(using: .png, properties: [:])!.write(to: out.appendingPathComponent("advanced.png"))
-        print("Advanced controls", host.bounds.size, rep.pixelsWide, rep.pixelsHigh)
+        try rep.representation(using: .png, properties: [:])!.write(to: file)
+        print(file.lastPathComponent, host.bounds.size, rep.pixelsWide, rep.pixelsHigh)
     }
 }
 
@@ -60,6 +68,10 @@ private extension BoostEditorView {
 
     static func main() throws {
         NSApplication.shared.setActivationPolicy(.prohibited)
+        // Check the source palette exactly before the panel converts it to the display profile.
+        let warning = NSColor(BoostStyle.warningBackground).usingColorSpace(.sRGB)!
+        let rgb = [warning.redComponent, warning.greenComponent, warning.blueComponent]
+        precondition(rgb.map { Int(($0 * 255).rounded()) } == [255, 90, 95])
         BoostFontCell.debugMeasure()
         let out = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
         for scene in Scene.allCases {

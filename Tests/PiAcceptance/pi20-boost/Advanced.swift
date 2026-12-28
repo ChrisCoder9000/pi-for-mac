@@ -7,7 +7,7 @@ func read(_ path: String) -> CGImage {
     return CGImageSourceCreateImageAtIndex(CGImageSourceCreateWithURL(url, nil)!, 0, nil)!
 }
 
-func centers(_ image: CGImage, left: Int, top: Int, scale: Double, labels: Bool) -> [Double] {
+func rgba(_ image: CGImage) -> [UInt8] {
     var pixels = [UInt8](repeating: 255, count: image.width * image.height * 4)
     pixels.withUnsafeMutableBytes { p in
         let context = CGContext(data: p.baseAddress, width: image.width, height: image.height,
@@ -16,6 +16,11 @@ func centers(_ image: CGImage, left: Int, top: Int, scale: Double, labels: Bool)
                                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
         context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
     }
+    return pixels
+}
+
+func centers(_ image: CGImage, left: Int, top: Int, scale: Double, labels: Bool) -> [Double] {
+    let pixels = rgba(image)
     var groups: [ClosedRange<Int>] = []
     // Text has dark strokes. The gray track is a continuous run to the
     // left of each thumb. These tests are independent of text antialiasing.
@@ -35,6 +40,32 @@ func centers(_ image: CGImage, left: Int, top: Int, scale: Double, labels: Bool)
 
 let arc = read("docs/screenshots/arc-boost-adv.png")
 let pi = read(CommandLine.arguments[1])
+let folder = URL(fileURLWithPath: CommandLine.arguments[1]).deletingLastPathComponent()
+let button = read(folder.appendingPathComponent("selected.png").path)
+let js = read(folder.appendingPathComponent("javascript.png").path)
+
+// Require the fill across most of each area, independent of text antialiasing.
+func fill(_ image: CGImage, x: Range<Int>, y: Range<Int>) -> [UInt8] {
+    let bytes = rgba(image)
+    var counts: [[UInt8]: Int] = [:]
+    for row in y {
+        for column in x {
+            let i = (row * image.width + column) * 4
+            counts[Array(bytes[i..<(i + 4)]), default: 0] += 1
+        }
+    }
+    let peak = counts.max { $0.value < $1.value }!
+    precondition(peak.value * 2 > x.count * y.count)
+    return peak.key
+}
+let selected = fill(button, x: 0..<button.width, y: 0..<button.height)
+let reference = fill(arc, x: 204..<250, y: 348..<384)
+let scaleJS = js.height / 588
+let notice = fill(js, x: 20 * scaleJS..<js.width - 20 * scaleJS, y: 482 * scaleJS..<516 * scaleJS)
+print("Advanced selected", selected, "Arc", reference, "JavaScript warning", notice)
+precondition(selected == reference && selected == [51, 51, 51, 255])
+// WarningBackground is #FF5A5F. Allow one level for Display P3 to sRGB conversion.
+precondition(notice[0] == 255 && abs(Int(notice[1]) - 90) <= 1 && abs(Int(notice[2]) - 95) <= 1 && notice[3] == 255)
 precondition(arc.height == 900 && [224, 448].contains(pi.width))
 let scale = Double(pi.width) / 224
 precondition(abs(Double(pi.height) / scale - 315 * 588.0 / 900) < 1)
