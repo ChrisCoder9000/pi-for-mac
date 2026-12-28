@@ -10,11 +10,20 @@ for mode in ['hidden', 'visible']:
     assert all("SECRET" not in name and b"SECRET" not in body for name, body in members.items())
     assert not any('escape' in name for name in members)
     assert ("fixture.invalid" in members['pages.txt'].decode()) == (mode == 'visible')
+    for file in ('pages.txt', 'cra.log', 'chromium.log'):
+        body = members[file].decode()
+        assert 'pi://history/… chrome://history/…' in body
+        assert 'task manager end (redacted)' in body
+        if mode == 'hidden':
+            assert '2001:db8' not in body and 'cher.invalid' not in body
+        else:
+            assert '[2001:db8:0:1::a]:8080' in body and 'bücher.invalid' in body
     assert all(b"CONTROL" in body for name, body in members.items() if name not in {'summary.txt','gpu.json'})
     for file, site in [('perf.json', b'trace.invalid'), ('perf/hang-1.json', b'past.invalid')]:
         assert (site in members[file]) == (mode == 'visible')
         json.loads(members[file])
-    assert json.loads(members['gpu.json'])['ok']
+    gpu = json.loads(members['gpu.json'])
+    assert gpu['ok'] and gpu['note'] == 'token=(redacted)' and gpu['row'] == 'task manager end (redacted)'
     summary = members['summary.txt'].decode()
     for control in ['Chromium 154.0.0','Secure DNS: secure','Fixture Mac','Proxy:', '1 proxy extensions',
                     'webRequestBlocking','off in 1 profiles','1 answered','"memberName" : true']:

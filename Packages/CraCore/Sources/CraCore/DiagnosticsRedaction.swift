@@ -17,19 +17,28 @@ public enum DiagnosticsRedaction {
         // Stop the authority at the *first* delimiter, including a query or
         // fragment on an address with no slash after the hostname.
         let field = #"(?i)\b(?:profile(?:[ _-]?name)?|member[ _-]?name|password|(?:access[ _-]?)?token|api[ _-]?key|authorization|cookie|free[ _-]?text|query|search[ _-]?(?:query|text|terms?))\b"#
+        // A debug task lookup can include the titles of every other row, with
+        // literal quotes in logs and escaped quotes inside crash report JSON.
+        let first = s.first { !$0.isWhitespace }
+        let isJSON = (first == "{" || first == "[") && (try? JSONSerialization.jsonObject(with: Data(s.utf8))) != nil
+        let detail = isJSON ? #"(?:\\.|[^"\\\r\n])+"# : #"[^\r\n]+"#
+        let assignment = isJSON ? #"(?:\\.|[^"\\\r\n])*?(?=[ \t]+[\w.-]+=|["\r\n]|\z)"#
+                                : #"[^\r\n]*?(?=[ \t]+[\w.-]+=|[\r\n]|\z)"#
         for (pattern, template) in [
             (#"\b([A-Za-z][A-Za-z0-9+.-]*:)\\/\\/"#, "$1//"),
             (#"\b([A-Za-z][A-Za-z0-9+.-]*://)[^/\\?#\s"'<>)\]]*@"#, "$1"),
-            (#"(?i)\b((?:https?|wss?|ftp|chrome-extension)://(?:\[[0-9a-f:.%]+\](?::\d+)?|[^/\\?#\s"'<>)\]]+))(?:\\?/|[?#])[^\s"'<>]*"#, "$1/…"),
+            (#"(?i)\b((?:https?|wss?|ftp|chrome-extension|chrome|pi|cra)://(?:\[[0-9a-f:.%]+\](?::\d+)?|[^/\\?#\s"'<>)\]]+))(?:\\?/|[?#])[^\s"'<>]*"#, "$1/…"),
             (#"(?i)\bfile://[^\s"<>]*"#, "file://(redacted)"),
             (#"(?i)(--(?:user-data-dir|profile-directory|proxy-server|proxy-pac-url)=)(?:"[^"\r\n]*"|[^\s"]+)"#, "$1(redacted)"),
-            (#"(?i)(diagnostics: extension |proxy in )[^\r\n]+"#, "$1(redacted)"),
+            (#"(?i)(diagnostics: extension |proxy in |task manager end )"# + detail, "$1(redacted)"),
             (#"(--auth-server-allowlist=)[^\s"]+"#, "$1(set by IT)"),
             // Preserve JSON quoting and adjacent fields, even if a value
             // contains escaped quotation marks or spans several words.
             ("(" + field + #""?[ \t]*[:=][ \t]*")(?:\\.|[^"\\\r\n])*""#, "$1(redacted)\""),
             ("(" + field + #"'?[ \t]*[:=][ \t]*')(?:\\.|[^'\\\r\n])*'"#, "$1(redacted)'"),
-            ("(" + field + #"[ \t]*[:=][ \t]*)(?![ \t"'])[^\r\n]*?(?=[ \t]+[\w.-]+=|[\r\n]|\z)"#, "$1(redacted)")
+            // Inside a JSON log message, stop before its closing quote while
+            // keeping escaped quotes part of the sensitive value.
+            ("(" + field + #"[ \t]*[:=][ \t]*)(?![ \t"'])"# + assignment, "$1(redacted)")
         ] {
             guard let re = try? NSRegularExpression(pattern: pattern) else { continue }
             s = re.stringByReplacingMatches(in: s, range: NSRange(s.startIndex..., in: s), withTemplate: template)

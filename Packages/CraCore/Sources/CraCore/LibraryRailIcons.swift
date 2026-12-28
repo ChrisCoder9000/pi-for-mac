@@ -12,8 +12,8 @@ import Foundation
 /// it stops being shown, and nothing plays under the pointer (1.174 names hover-end and never stops on
 /// it).
 ///
-/// How each part moves is Arc's, key for key: where it goes and turns, when, and on which easing curve
-/// (the numbers below are its animations' transform keys, positions in its 128-unit canvas). The
+/// The transform tracks use the frame times and temporal easing measured in Arc 1.177.0. Positions
+/// are relative to the resting pose on a 128-unit canvas. Coupled paths use independent axes. The
 /// drawings are Cra's own: Arc's artwork comes with no licence, so none of its shapes are copied here.
 /// Where one of Arc's shapes changes form (the arrow's shaft, the box's slot, the brush's bristles),
 /// Cra's shape is moved by the same amount, measured from the bounding boxes of Arc's.
@@ -291,11 +291,11 @@ public enum LibraryRailIcons {
     // MARK: Arc's keys
 
     typealias Key = Track.Key
-    static func key(_ frame: Double, _ value: Double, _ out: (Double, Double) = (0.33, 0), _ into: (Double, Double) = (0.67, 1)) -> Key {
+    static func key(_ frame: Double, _ value: Double, _ out: (Double, Double) = (0.333, 0), _ into: (Double, Double) = (0.667, 1)) -> Key {
         Key(frame, value, out: CGPoint(x: out.0, y: out.1), into: CGPoint(x: into.0, y: into.1))
     }
-    /// A straight line between keys, as Arc's (0.17, 0.17) to (0.83, 0.83).
-    static func even(_ frame: Double, _ value: Double) -> Key { key(frame, value, (0.17, 0.17), (0.83, 0.83)) }
+    /// A straight line between keys, as Arc's (0.167, 0.167) to (0.833, 0.833).
+    static func even(_ frame: Double, _ value: Double) -> Key { key(frame, value, (0.167, 0.167), (0.833, 0.833)) }
 
     /// Positions in Arc's canvas, as how far from the first key in points.
     static func moved(_ keys: [Key]) -> Track {
@@ -366,19 +366,23 @@ public enum LibraryRailIcons {
         let sun = CGPoint(x: 18.15, y: 18.3)
         return [
             panel(back, radius: 2.45, inside: 1.2,
-                 rotation: Track(keys: [key(1, -7), key(11, 3), key(22, -18.58, (0.3, 0), (0.81, 1)), key(28, -3.21, (0.16, 0), (0.79, 1)), key(35, -7)]),
-                 dx: moved([key(1, 54.8, (0.2, 0), (0.83, 1)), key(11, 57.3, (0.3, 0), (0.7, 1)), key(13, 57.3, (0.32, 0), (0.83, 1)), key(35, 54.8)]),
-                 dy: moved([key(1, 57.74, (0.21, 0), (0.83, 1)), key(11, 65.24, (0.3, 0), (0.7, 1)), key(13, 65.24, (0.34, 0), (0.79, 0.8)),
-                            key(22, 47.8, (0.3, -0.73), (0.7, 1.4)), key(35, 57.74)])),
+                 rotation: Track(keys: [key(1, -7), key(11, 3), key(22, -18.583, (0.298, 0), (0.806, 1)), key(28, -3.207, (0.157, 0), (0.794, 1)),
+                                        key(35, -7)]),
+                 dx: moved([key(1, 54.799, (0.205, 0), (0.833, 1)), key(11, 57.299, (0.3, 0), (0.7, 1)),
+                            key(13, 57.299, (0.324, 0), (0.833, 1)), key(35, 54.799)]),
+                 dy: moved([key(1, 57.743, (0.206, 0), (0.831, 1)), key(11, 65.243, (0.3, 0), (0.7, 1)),
+                            key(13, 65.243, (0.344, 0), (0.791, 0.799)), key(22, 47.803, (0.3, -0.732), (0.7, 1.397)), key(35, 57.743)])),
             panel(front, radius: 2.45, inside: 1.2, picture: hills,
-                 rotation: Track(keys: [key(1, 0), key(11, 0, (0.26, 0), (0.76, 1.43)), key(20, 9.32, (0.29, 0.63), (0.38, 1)), key(31, 0)]),
-                 dx: moved([key(11, 78.83, (0.2, 0.96), (0.66, 1)), key(20, 75.83, (0.43, 0), (0.64, 1)), key(31, 78.83)]),
-                 dy: moved([key(1, 77.74, (0.23, 0), (0.7, 1)), key(11, 80.74, (0.25, 0), (0.67, 1)), key(20, 62.61, (0.4, 0), (0.66, 1)),
-                            key(22, 62.61, (0.28, 0), (0.72, 1)), key(31, 77.74)])),
+                 rotation: Track(keys: [key(1, 0), key(11, 0, (0.259, 0), (0.757, 1.427)), key(20, 9.318, (0.293, 0.63), (0.377, 1)), key(31, 0)]),
+                 dx: moved([key(11, 78.827, (0.205, 0.961), (0.662, 1)), key(20, 75.827, (0.434, 0), (0.643, 1)), key(31, 78.827)]),
+                 dy: moved([key(1, 77.737, (0.229, 0), (0.7, 1)), key(11, 80.737, (0.254, 0)), key(20, 62.61, (0.398, 0), (0.664, 1)),
+                            key(22, 62.61, (0.275, 0), (0.721, 1)), key(31, 77.737)])),
             Part(fills: circle(sun, 2.15), pivot: sun,
-                 dx: moved([key(13, 64.76, (0.14, 0.36), (0.61, 0.92)), key(20, 61.74, (0.14, -0.06), (0.35, 1)), key(35, 64.76)]),
-                 dy: moved([key(1, 67.89, (0.32, 0), (0.67, 1)), key(11, 73.61, (0.32, 0), (0.66, 1)), key(13, 73.61, (0.09, 0.35), (0.76, 0.72)),
-                            key(20, 51.97, (0.21, -0.71), (0.45, 1)), key(35, 67.89)])),
+                 dx: moved([key(13, 64.76, (0.138, 0.357), (0.611, 0.923)), key(20, 61.737, (0.136, -0.058), (0.351, 1)),
+                            key(35, 64.76)]),
+                 dy: moved([key(1, 67.886, (0.323, 0)), key(11, 73.606, (0.316, 0), (0.66, 1)),
+                            key(13, 73.606, (0.086, 0.349), (0.757, 0.722)), key(20, 51.974, (0.214, -0.712), (0.446, 1)),
+                            key(35, 67.886)])),
         ]
     }()
 
@@ -395,11 +399,13 @@ public enum LibraryRailIcons {
         }
         return [
             Part(silhouette: circle(c, 9.55), strokes: circle(c, 9.55),
-                 dy: moved([key(1, 63.81, (0.33, 0), (0.71, 2.31)), key(11, 66.31, (0.23, 0.15), (0.36, 0.96)), key(19, 52.35, (0.48, -0.04), (0.83, 0.89)),
-                            key(30, 64.66, (0.17, -0.7), (0.83, 0.83)), key(35, 63.81)])),
+                 dy: moved([key(1, 63.812, (0.333, 0), (0.713, 2.314)), key(11, 66.312, (0.227, 0.149), (0.359, 0.965)),
+                            key(19, 52.354, (0.481, -0.04), (0.833, 0.893)), key(30, 64.661, (0.167, -0.703), (0.833, 0.833)),
+                            key(35, 63.812)])),
             Part(shape: arrow, strokeWidth: 1.4,
-                 dy: moved([key(1, 63.6, (0.33, 0), (0.7, 1.28)), key(11, 73.6, (0.44, 0.2), (0.44, 0.97)), key(21, 52.77, (0.45, -0.03), (0.83, 0.9)),
-                            key(30, 64.26, (0.17, -0.98), (0.83, 0.83)), key(35, 63.6)])),
+                 dy: moved([key(1, 63.602, (0.333, 0), (0.7, 1.28)), key(11, 73.602, (0.443, 0.198), (0.439, 0.975)),
+                            key(21, 52.768, (0.447, -0.033), (0.833, 0.899)), key(30, 64.262, (0.167, -0.977), (0.833, 0.833)),
+                            key(35, 63.602)])),
         ]
     }()
 
@@ -415,10 +421,10 @@ public enum LibraryRailIcons {
         squiggle.addCurve(to: CGPoint(x: 20.25, y: 15.95), control1: CGPoint(x: 18.6, y: 15.8), control2: CGPoint(x: 23, y: 18.8))
         return [
             panel(board, radius: 2.9, inside: 1.4, inset: 1.65, bar: 3,
-                 rotation: Track(keys: [key(1, 0), key(11, 6.07), key(18, -3.46), key(35, 0)]),
-                 dy: moved([key(1, 66.23), key(11, 71.23), key(18, 60.27), key(35, 66.23)])),
+                 rotation: Track(keys: [key(1, 0), key(11, 6.069), key(18, -3.461), key(35, 0)]),
+                 dy: moved([key(1, 66.227), key(11, 71.227), key(18, 60.274), key(35, 66.227)])),
             Part(strokes: squiggle, strokeWidth: 1.1, parent: 0, pivot: CGPoint(x: 18, y: 19.7),
-                 scale: grown([key(1, 90, (0.37, 1.25), (0.67, 1)), key(11, 70, (0.28, 0.27), (0.67, 1)), key(18, 90)])),
+                 scale: grown([key(1, 90, (0.372, 1.246)), key(11, 70, (0.285, 0.265)), key(18, 90)])),
         ]
     }()
 
@@ -431,12 +437,12 @@ public enum LibraryRailIcons {
         let lean = -8.0
         return [
             panel(back, radius: 2.9, inside: 1.6,
-                 rotation: Track(keys: [key(1, -9.5 + lean), key(13, 14 + lean), key(23, -19.83 + lean), key(35, -9.5 + lean)]),
-                 dx: moved([key(1, 51.59), key(13, 56.59), key(23, 51.59), key(35, 51.59)]),
-                 dy: moved([key(1, 61.39), key(13, 71.89), key(23, 55.22), key(35, 61.39)])),
+                 rotation: Track(keys: [key(1, -9.5 + lean), key(13, 14 + lean), key(23, -19.833 + lean), key(35, -9.5 + lean)]),
+                 dx: moved([key(1, 51.594), key(13, 56.594), key(23, 51.594), key(35, 51.594)]),
+                 dy: moved([key(1, 61.388), key(13, 71.888), key(23, 55.221), key(35, 61.388)])),
             panel(front, radius: 2.9, inside: 1.6,
-                 rotation: Track(keys: [key(1, 0), key(11, -5), key(19, 28.96), key(35, 0)]),
-                 dy: moved([key(1, 75.98), key(11, 78.23), key(19, 55.76), key(35, 75.98)])),
+                 rotation: Track(keys: [key(1, 0), key(11, -5), key(19, 28.958), key(35, 0)]),
+                 dy: moved([key(1, 75.984), key(11, 78.234), key(19, 55.764), key(35, 75.984)])),
         ]
     }()
 
@@ -504,19 +510,25 @@ public enum LibraryRailIcons {
         let largeSpark = spark(big, 2.35), smallSpark = spark(small, 1.55)
         return [
             Part(silhouette: backing, fills: border.subtracting(corner), strokeWidth: 0, pivot: CGPoint(x: tile.midX, y: tile.midY),
-                 rotation: Track(keys: [key(6, -15, (0.46, 0), (0.74, 1)), key(17, -23, (0.23, 0), (0.83, 0.96)), key(29, -5.4, (0.17, -0.06), (0.83, 0.83)), key(39, -15)]),
-                 dy: moved([key(6, 63.14, (0.35, 0), (0.69, 1)), key(17, 68.14, (0.32, 0), (0.59, 1)), key(29.373, 55.14, (0.4, 0), (0.54, 1)), key(39.373, 63.14)])),
+                 rotation: Track(keys: [key(6, -15, (0.464, 0), (0.742, 1)), key(17, -23, (0.233, 0), (0.833, 0.959)),
+                                        key(29, -5.397, (0.167, -0.063), (0.833, 0.833)), key(39, -15)]),
+                 dy: moved([key(6, 63.143, (0.35, 0), (0.685, 1)), key(17, 68.143, (0.316, 0), (0.595, 1)),
+                            key(29.373, 55.143, (0.395, 0), (0.541, 1)), key(39.373046875, 63.143)])),
             // The bristles and grip share the swing. Only the bristles bend on the return.
             Part(pivot: hole,
-                 rotation: Track(keys: [key(1, 0, (0.66, 0), (0.73, 1.17)), key(14, 11.95, (0.29, 0.06), (0.69, 0.91)), key(25, -16.56, (0.44, -0.27), (0.53, 1)), key(39, 0)]),
-                 dy: moved([key(1, 109.5, (0.6, 0.94), (0.83, 1.29)), key(15, 112.0, (0.33, 0.05), (0.67, 1)), key(22, 97.96, (0.33, 0), (0.48, 1)), key(34, 109.5)])),
+                 rotation: Track(keys: [key(1, 0, (0.656, 0), (0.735, 1.165)), key(14, 11.954, (0.287, 0.063), (0.689, 0.911)),
+                                        key(25, -16.559, (0.437, -0.273), (0.53, 1)), key(39, 0)]),
+                 dy: moved([key(1, 109.504, (0.605, 0.943), (0.833, 1.287)), key(15, 112.004, (0.329, 0.05)),
+                            key(22, 97.957, (0.333, 0), (0.476, 1)), key(34, 109.504)])),
             Part(silhouette: head, strokes: head, fills: leaned(tuft), strokeWidth: 1.6, parent: 1, pivot: CGPoint(x: 6, y: -5).applying(lean),
                  rotation: Track(keys: [key(22, 0, (0.33, 0.4)), key(27, -10), key(43, 0)])),
             Part(strokes: largeSpark, fills: largeSpark, strokeWidth: 0.35, pivot: big,
-                 dy: moved([key(9, 50.17, (0.29, 0), (0.83, 1.11)), key(17.191, 61.23, (0.17, 0.06), (0.64, 1)), key(28, 33.34, (0.45, 0), (0.63, 1)), key(40, 50.17)]),
+                 dy: moved([key(9, 50.174, (0.292, 0), (0.833, 1.109)), key(17.191, 61.235, (0.167, 0.057), (0.644, 1)),
+                            key(28, 33.344, (0.453, 0), (0.63, 1)), key(40, 50.174)]),
                  scale: Track(keys: [even(15, 1), even(19, 0), even(24, 0), even(28, 1)])),
             Part(strokes: smallSpark, fills: smallSpark, strokeWidth: 0.23, pivot: small,
-                 dy: moved([key(12, 37.08, (0.29, 0), (0.83, 1.16)), key(20.191, 44.63, (0.17, 0.07), (0.64, 1)), key(31, 20.25, (0.45, 0), (0.63, 1)), key(42, 37.08)]),
+                 dy: moved([key(12, 37.075, (0.292, 0), (0.833, 1.16)), key(20.191, 44.632, (0.167, 0.065), (0.644, 1)),
+                            key(31, 20.245, (0.453, 0), (0.63, 1)), key(42, 37.075)]),
                  scale: Track(keys: [even(25, 1), even(29, 0), even(34, 0), even(38, 1)])),
             // Paint the band over the roots so the moving bristles never cut through it.
             Part(silhouette: grip, strokes: grip, fills: circle(hole, 1), strokeWidth: 1.65, parent: 1),
@@ -558,18 +570,21 @@ public enum LibraryRailIcons {
         }
         return [
             Part(contour: body, strokeWidth: 1.55,
-                 dy: moved([key(11, 79.05, (0.15, 0.41), (0.34, 1)), key(21, 63.25, (0.33, 0), (0.62, 0.55)), key(27, 79.05)])),
+                 dy: moved([key(11, 79.047, (0.155, 0.409), (0.338, 1)), key(21, 63.253, (0.325, 0), (0.617, 0.547)), key(27, 79.047)])),
             // The box's rim, which shows while the lid is off it (Arc keeps it at 7 % under the resting lid).
             Part(shape: { frame in
                 let radius = shoulder(frame)
                 return lines([[CGPoint(x: left + radius, y: top), CGPoint(x: right - radius, y: top)]])
             }, strokeWidth: 1.55, parent: 0, opacity: rim),
             Part(shape: slot, strokeWidth: 1.55,
-                 dy: moved([key(1, 65, (0.38, 0), (0.44, 1)), key(11, 74.04, (0.43, 0), (0.73, -0.57)), key(16, 72.42, (0.34, 0.28), (0.7, 0.79)),
-                            key(21, 61.03, (0.22, -1.27), (0.34, 1.22)), key(35, 65)])),
+                 dy: moved([key(1, 65, (0.377, 0), (0.438, 1)), key(11, 74.038, (0.427, 0), (0.733, -0.567)),
+                            key(16, 72.423, (0.337, 0.279), (0.7, 0.788)), key(21, 61.033, (0.223, -1.268), (0.343, 1.221)),
+                            key(35, 65)])),
             panel(lid, radius: 1.9, inside: 0.75, inset: 1.55,
-                 rotation: Track(keys: [key(11, 0, (0.6, 0), (0.65, 1.27)), key(22, -5.57, (0.43, 0.14), (0.38, 1)), key(29, 3, (0.41, 0), (0.49, 1)), key(35, 0)]),
-                 dy: moved([key(1, 37.15, (0.21, 0), (0.56, 1)), key(11, 45.44, (0.38, 0), (0.55, 1)), key(22, 17.08, (0.73, 0), (0.63, 1)), key(35, 37.15)])),
+                 rotation: Track(keys: [key(11, 0, (0.596, 0), (0.647, 1.269)), key(22, -5.571, (0.434, 0.137), (0.38, 1)),
+                                        key(29, 3, (0.413, 0), (0.486, 1)), key(35, 0)]),
+                 dy: moved([key(1, 37.148, (0.207, 0), (0.564, 1)), key(11, 45.436, (0.382, 0), (0.545, 1)),
+                            key(22, 17.08, (0.727, 0), (0.629, 1)), key(35, 37.148)])),
         ]
     }()
 }

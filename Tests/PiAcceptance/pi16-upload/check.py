@@ -164,8 +164,34 @@ def check(base):
             time.sleep(0.1)
         raise AssertionError(f"Unable to focus recipient {index}")
 
+    sibling = os.environ.get("PI_TEST_UPLOAD_SIBLING") == "1"
+
+    def assert_key(index, label):
+        # A sheet's close and the resulting key-window notifications can
+        # arrive on different AppKit turns. Read the actual native state
+        # again, without activating or clicking either window.
+        until = time.monotonic() + 3
+        expected = f"main active=1 in=w{index}"
+        consecutive = 0
+        while time.monotonic() < until:
+            start = send("debug?keyWindow=" + label)
+            actual = wait(start, f"key window {label}: (.+)$").group(1)
+            consecutive = consecutive + 1 if actual == expected else 0
+            if consecutive == 2:
+                return
+        raise AssertionError(f"{label} expected {expected}, observed {actual}")
+
+    def select_for_cancel(index):
+        if not sibling:
+            select_recipient(index)
+            return
+        assert env["CRA_TEST_SCREEN"] == "Cra Test Display"
+        assert os.environ.get("PI_TEST_UPLOAD_FOCUS") == "1"
+        select_recipient(1 - index)
+        assert_key(1 - index, "beforePicker")
+
     def cancel(index, control):
-        select_recipient(index)
+        select_for_cancel(index)
         initial = status(index)
         other = status(1 - index)
         assert (
@@ -175,11 +201,13 @@ def check(base):
         sheet(index, control, True)
         send("debug?endSheets=1")
         sheet(index, control, False)
+        if sibling:
+            assert_key(1 - index, "afterPicker")
         expect_receipt(index, initial, "cancel", control, [])
         assert other == status(1 - index), "Cancel affected the other recipient"
 
     def cancel_api(index, control):
-        select_recipient(index)
+        select_for_cancel(index)
         initial = status(index)
         other = status(1 - index)
         operation = (
@@ -194,6 +222,8 @@ def check(base):
         send("debug?endSheets=1")
         sheet(index, control, False)
         assert evaluate(index, "pick") == "AbortError"
+        if sibling:
+            assert_key(1 - index, "afterPickerAPI")
         after = status(index)
         assert after["focus"] == control and after["receipts"] == initial["receipts"]
         assert after["selected"] == initial["selected"]
@@ -230,7 +260,9 @@ def check(base):
     def drop(index, path):
         initial = status(index)
         other = status(1 - index)
-        start = send(f"debug?dropFile={path}")
+        # Explicit destination. The last cancelled sheet may have returned
+        # the keyboard to the sibling, which should not receive these files.
+        start = send(f"debug?dropFile={path}&window={index}")
         wait(start, "dropFile: entered=.* performed=true")
         expect_receipt(index, initial, "drop", "page", [[path.name, "", path.read_text()]])
         assert other == status(1 - index), "Drop affected the other recipient"
@@ -253,6 +285,8 @@ def check(base):
         for index in (0, 1):
             for control in ("many", "tree"):
                 cancel_api(index, control)
+        if sibling:
+            print("PASS eight cancelled native sheets retained the other window’s keyboard focus")
         drop(1, trees[1] / "Notes/same.txt")
         drop(1, trees[1] / "Notes/Next/same.txt")
         send("debug?quit=1")
@@ -261,7 +295,7 @@ def check(base):
         print("PASS two-window browser exited cleanly")
     except Exception:
         for line in log.read_text(errors="replace").splitlines():
-            if re.search("window state .*: main|Cra cdp |fault:|reads commands", line):
+            if re.search("window state .*: main|Cra cdp |fault:|reads commands|key window |file picker:", line):
                 print(line[:200])
         raise
     finally:

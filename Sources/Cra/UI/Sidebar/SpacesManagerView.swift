@@ -356,6 +356,18 @@ private final class SpaceManagerCard: NSView, NSTextFieldDelegate {
         return SpaceCardClick.action(inIconBox: iconBox.frame.contains(p), onName: renameField == nil && title.frame.contains(p))
     }
 
+    // Both glyphs are decorative. NSImageView normally consumes the first
+    // click in an inactive window, before the card sees the down/up pair.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard let hit = super.hitTest(point) else { return nil }
+        return iconBox.frame.contains(convert(point, from: superview)) ? self : hit
+    }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        if let event, event.type == .leftMouseDown, target(of: event) == .editIcon { return true }
+        return super.acceptsFirstMouse(for: event)
+    }
+
     override func mouseDown(with event: NSEvent) {
         pressed = target(of: event)
         if pressed == nil { super.mouseDown(with: event) }
@@ -406,6 +418,13 @@ private final class SpaceManagerCard: NSView, NSTextFieldDelegate {
         }
     }
 
+    override func removeFromSuperview() {
+        // AppKit ends field editing before viewWillMove when removing a
+        // focused card. Detaching a card must not save an unfinished edit.
+        endRename()
+        super.removeFromSuperview()
+    }
+
     override func viewWillMove(toWindow newWindow: NSWindow?) {
         if newWindow == nil { endRename() }
         super.viewWillMove(toWindow: newWindow)
@@ -423,8 +442,9 @@ private final class SpaceManagerCard: NSView, NSTextFieldDelegate {
     }
 
     private func commitRename() {
-        guard let f = renameField, var space = store.space(spaceID) else { return }
-        let name = f.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let f = renameField else { return }
+        guard var space = store.space(spaceID) else { endRename(); return }
+        let name = (f.currentEditor()?.string ?? f.stringValue).trimmingCharacters(in: .whitespacesAndNewlines)
         endRename()
         guard !name.isEmpty, name != space.title else { return }
         space.rename(to: name)

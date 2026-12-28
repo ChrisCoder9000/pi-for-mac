@@ -77,7 +77,13 @@ private struct SidebarSnapshot: Identifiable {
 }
 
 @MainActor
-private struct ArcRestoreSheet: View {
+struct ArcRestoreSheet: View {
+    static func size(firstRun: Bool, visible: CGSize) -> CGSize {
+        let wide = firstRun && visible.width >= 1010 && visible.height >= 730
+        return wide ? CGSize(width: min(1280, visible.width - 44), height: min(800, visible.height - 110))
+                    : CGSize(width: 670, height: 534)
+    }
+
     let firstRun: Bool
     let size: CGSize
     let destinations: [BrowserProfile]
@@ -812,9 +818,7 @@ extension MainWindowController {
     func restoreArcSidebar(firstRun: Bool = false) {
         guard let window, window.attachedSheet == nil else { return }
         let visible = (window.screen ?? NSScreen.main)?.visibleFrame.size ?? window.frame.size
-        let wide = firstRun && visible.width >= 1010 && visible.height >= 730
-        let size = wide ? CGSize(width: min(1280, visible.width - 44), height: min(800, visible.height - 110))
-                        : CGSize(width: 670, height: 534)
+        let size = ArcRestoreSheet.size(firstRun: firstRun, visible: visible)
         let sheet = PiImportPanel(contentRect: NSRect(origin: .zero, size: size),
                             styleMask: [.titled], backing: .buffered, defer: false)
         sheet.title = firstRun ? "Welcome to Pi" : "Restore Arc Sidebar"
@@ -828,18 +832,20 @@ extension MainWindowController {
         }) { [weak self, weak sheet, weak window] plan, expected in
             guard let self, let sheet, let window, window.attachedSheet === sheet else { return }
             window.endSheet(sheet)
-            guard let plan, !plan.spaces.isEmpty else { return }
-            let result: SidebarStore.ImportResult
-            do {
-                result = try PiSidebarHistory.commit(plan, in: store, expected: expected)
-            } catch {
-                showPiRestoreIssue(PiSidebarHistory.message(error))
-                return
-            }
-            if let id = result.spaceIDs.first { store.focusSpace(id, window: windowID) }
-            CraLog.note("Arc sidebar restored: \(result.spaces) spaces, \(result.tabs) tabs")
+            if let plan { self.commitSidebarPreview(plan, expected: expected) }
         })
         window.beginSheet(sheet)
+    }
+
+    func commitSidebarPreview(_ plan: ImportPlan, expected: Data?) {
+        guard !plan.spaces.isEmpty else { return }
+        do {
+            let result = try PiSidebarHistory.commit(plan, in: store, expected: expected)
+            if let id = result.spaceIDs.first { store.focusSpace(id, window: windowID) }
+            CraLog.note("Arc sidebar restored: \(result.spaces) spaces, \(result.tabs) tabs")
+        } catch {
+            showPiRestoreIssue(PiSidebarHistory.message(error))
+        }
     }
 }
 

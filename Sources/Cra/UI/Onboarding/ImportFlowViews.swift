@@ -297,7 +297,8 @@ private struct ChromiumPreviewPicker: View {
 
     private var dia: Bool { source.kind == .dia }
     private var canPreview: Bool {
-        !loading && (!preview.profiles.isEmpty || (dia && (preview.archive || (available.isEmpty && preview.tabs))))
+        !loading && (!preview.profiles.isEmpty || (dia && preview.diaUnassigned &&
+            (preview.tabs || preview.diaLegacyFavorites || preview.archive)))
     }
 
     private func selection(_ profile: ChromiumProfile) -> Binding<Bool> {
@@ -334,11 +335,13 @@ private struct ChromiumPreviewPicker: View {
             }
             Divider()
             VStack(alignment: .leading, spacing: 10) {
-                Toggle(dia ? "Spaces, tabs and Favorites" : "Open tabs", isOn: $preview.tabs)
+                Toggle(dia ? "Spaces, tabs and current Favorites" : "Open tabs", isOn: $preview.tabs)
                 Toggle(dia ? "Legacy bookmarks" : "Bookmarks and folders", isOn: $preview.bookmarks)
                 if dia {
-                    Toggle("Shared archive", isOn: $preview.archive)
-                    Text("Older Dia versions store tabs and Favorites in one shared file. Current Spaces require macOS approval.")
+                    Toggle("Legacy Favorites", isOn: $preview.diaLegacyFavorites)
+                    Toggle("Archived tabs", isOn: $preview.archive)
+                    Toggle("Include older items without a profile", isOn: $preview.diaUnassigned)
+                    Text("Older Dia files can contain several profiles. Pi reads the shared file for each selected category and filters by profile. Current Spaces require approval.")
                         .font(.callout).foregroundStyle(.primary.opacity(0.82)).fixedSize(horizontal: false, vertical: true)
                 }
                 Toggle("Website icons", isOn: $preview.icons)

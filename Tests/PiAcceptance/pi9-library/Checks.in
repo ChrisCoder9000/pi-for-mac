@@ -33,7 +33,7 @@ import AppKit
         let root = URL(fileURLWithPath: ProcessInfo.processInfo.environment["PI_LIBRARY_WORK"]!, isDirectory: true)
         precondition(root.lastPathComponent.hasPrefix("pi9-library."))
         let fm = FileManager.default
-        _ = NSApplication.shared
+        NSApplication.shared.setActivationPolicy(.prohibited)
         let history = DownloadHistory.shared
         precondition(history.entries.isEmpty)
         let board = AppDelegate.pasteboard
@@ -48,6 +48,19 @@ import AppKit
         precondition(history.recent().count == 2 && history.library(query: "").count == 2)
         precondition(history.library(query: "PROJECT").map(\.path) == [file.path])
         precondition(history.library(query: "elsewhere").isEmpty)
+        func filtered(_ query: String, _ profiles: Set<String>) -> Set<String> {
+            let incognito = false, needle = query
+            var downloadFilter = DownloadFilter()
+            downloadFilter.profiles = profiles
+            /* FILTER */
+            return Set(shown.map(\.path))
+        }
+        precondition(filtered("", []) == [file.path, source.path])
+        precondition(filtered("PNG", ["Test"]) == [source.path])
+        precondition(filtered("project", ["Test"]).isEmpty)
+        precondition(filtered("PROJECT", ["Default"]) == [file.path])
+        precondition(filtered("", ["Default", "Test"]) == [file.path, source.path])
+        print("PASS five Downloads combinations of search and profile filters with the production Library predicate")
         try fm.moveItem(at: file, to: replacement)
         precondition(history.library(query: "project").isEmpty)
         precondition(history.recent().map(\.path) == [source.path])

@@ -19,6 +19,7 @@ enum DownloadTransferTests {
         ambiguousControls()
         try watchdog(root)
         try await destinations(root.appendingPathComponent("destinations"))
+        try folderTransfers(root.appendingPathComponent("tray"))
         try await watch(root.appendingPathComponent("watched"))
     }
 
@@ -143,6 +144,48 @@ enum DownloadTransferTests {
         }
         precondition(free?.path == live.path)
         print("PASS naming preserves Chromium partials, dangling links, paused targets and simultaneous requests")
+    }
+
+    private static func folderTransfers(_ folder: URL) throws {
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        func path(_ name: String) -> URL { folder.appendingPathComponent(name) }
+        let time = Date(timeIntervalSinceReferenceDate: 700_000_000)
+        func write(_ name: String, _ seconds: Double, empty: Bool = false) throws {
+            try (empty ? Data() : Data([7, 8])).write(to: path(name))
+            try fm.setAttributes([.modificationDate: time.addingTimeInterval(seconds)], ofItemAtPath: path(name).path)
+        }
+        func list() -> [String] {
+            DownloadsFolderWatcher.newest(in: folder.path, hidden: [path("user-hidden").path])
+                .map { ($0.path as NSString).lastPathComponent }
+        }
+        try write("movie.part", 1)
+        try write("page.download", 2)
+        try write("report", 3, empty: true)
+        try write("report.part", 4)
+        try write("backup", 5, empty: true)
+        try write("backup.crdownload", 6)
+        try write("other.CRDOWNLOAD", 7)
+        try write("user-hidden", 8)
+        try write(".dot", 9)
+        try write("empty", 10, empty: true)
+        try write("Résumé.pdf", 11)
+        try write("edited", 11)
+        try fm.createSymbolicLink(at: path("empty.part"), withDestinationURL: path("movie.part"))
+        try fm.createDirectory(at: path("Safari.DOWNLOAD"), withIntermediateDirectories: false)
+        try write("Safari.DOWNLOAD/unfinished", 30)
+        try fm.createDirectory(at: path("Photos"), withIntermediateDirectories: false)
+        try write("Photos/nested", 31)
+        try fm.setAttributes([.modificationDate:time.addingTimeInterval(12)],ofItemAtPath:path("Photos").path)
+        let finished = ["Photos", "Résumé.pdf", "edited", "empty", "page.download", "movie.part"]
+        precondition(list() == finished, "temporary transfer or hidden file leaked into tray")
+        try fm.removeItem(at: path("report.part"))
+        try write("report", 20)
+        try fm.moveItem(at: path("Safari.DOWNLOAD"), to: path("Completed"))
+        try fm.setAttributes([.modificationDate:time.addingTimeInterval(19)],ofItemAtPath:path("Completed").path)
+        precondition(list() == ["report", "Completed"] + finished, "completed files did not reappear by date")
+        for i in 0..<32 { try write("f-\(i)", Double(50+i)) }
+        precondition(list() == (12...31).reversed().map { "f-\($0)" }, "bounded recent-file order")
+        print("PASS real top-level scan, transfer pairs, standalone suffixes, packages, completion, tie order, symlinks and 20-row cap")
     }
 
     private static func watch(_ folder: URL) async throws {

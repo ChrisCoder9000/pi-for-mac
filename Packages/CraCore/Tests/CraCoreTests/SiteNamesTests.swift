@@ -51,6 +51,15 @@ struct SiteNamesTests {
         #expect(names.apply("") == "")
     }
 
+    @Test func IPv6AndUnicodeHostsAreHiddenIntactAcrossFiles() {
+        var names = SiteNames(hosts: ["[2001:db8:0:1::a]", "xn--bcher-kva.invalid"])
+        #expect(names.apply("https://[2001:db8:0:1::a]:8080/…") == "https://site-1:8080/…")
+        #expect(names.apply(#"{"site":"[2001:db8:0:1::a]"}"#) == #"{"site":"site-1"}"#)
+        #expect(names.apply("bücher.invalid and https://xn--bcher-kva.invalid") == "site-2 and https://site-2")
+        #expect(names.apply("wss://[::1]:8081/… and https://例子.invalid/…") == "wss://site-3:8081/… and https://site-4/…")
+        #expect(names.apply("“Example” — [2026:INFO]") == "“Example” — [2026:INFO]")
+    }
+
     @Test(arguments: [("https://www.Example.com/a", "www.Example.com"), ("wss://x.example.com", "x.example.com"),
                       ("chrome://settings", nil), ("cra://newtab", nil), ("file:///Users/a", nil), ("data:text/html,x", nil),
                       ("not a url", nil)] as [(String, String?)])

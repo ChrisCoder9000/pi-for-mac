@@ -17,3 +17,11 @@ For a foreground pass on the temporary test display, use the following command.
     PI_TEST_UPLOAD_FOCUS=1 bash scripts/virtual-display.sh 1728 1117 2 -- bash Tests/PiAcceptance/pi16-upload/run.sh
 
 Before sampling focus, this variation selects the actual recipient window and clicks an empty location inside its synthetic page. It verifies the native front window and recipient DOM focus. Chromium can report DOM focus for two independent web views. All original assertions on the other page, native sheets, file contents and focus after cancel still apply. The default run keeps the prior background behavior.
+
+To reproduce a chooser opened from a background window while its sibling is active, run this additional mode on the temporary display.
+
+    PI_TEST_UPLOAD_FOCUS=1 PI_TEST_UPLOAD_SIBLING=1 bash scripts/virtual-display.sh 1728 1117 2 -- bash Tests/PiAcceptance/pi16-upload/run.sh
+
+Before each cancellation, the harness selects the other synthetic page. It checks which window holds the keyboard before and after the sheet, in addition to the recipient, DOM focus and unchanged sibling assertions. File assignment and drops target the same recipients as in the foreground run.
+
+This last mode requires macOS to have granted keyboard focus to the isolated Pi process on the virtual display. The harness keeps `CRA_TEST_BACKGROUND=1` for profile isolation, so Pi cannot force activation if another app holds focus. A failed `beforePicker` assertion means that precondition was unavailable. The test stops without claiming a passing cancellation. The foreground mode alone checks Chromium focus and Pi's front window and does not prove which app has the system keyboard.

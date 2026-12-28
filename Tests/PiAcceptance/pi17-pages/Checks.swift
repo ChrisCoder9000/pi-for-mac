@@ -12,7 +12,11 @@ enum ShinyToast { enum Action {} }
     var isClosed = false
     typealias Reply = (String?, String?) -> Void
     var pending = [(String, Reply)]()
+    var documentDownloads = 0
     func sendDevToolsMethod(_ method: String, params: String, completion: @escaping Reply) {
+        if method == SavePageAs.download.method && params == SavePageAs.download.params {
+            documentDownloads += 1
+        }
         pending.append((method, completion))
     }
     func take(_ method: String = "Runtime.evaluate") -> Reply {
@@ -142,11 +146,33 @@ enum AppPaths {
         right.take("Page.captureSnapshot")(#"{"data":"MIME-Version: 1.0"}"#, nil)
         let archive = try String(contentsOf: file, encoding: .utf8)
         precondition(archive == "MIME-Version: 1.0")
+        let beforePDF = host.messages.count
         PageCommands.savePageAs(host)
-        right.take()(pdf, nil)
-        precondition(right.pending.count == 1)
-        right.take()(nil, nil)
+        let firstProbe = right.take()
+        firstProbe(pdf, nil)
+        firstProbe(pdf, nil)
+        PageCommands.savePageAs(host)
+        precondition(right.pending.count == 1 && right.documentDownloads == 1)
+        let firstSave = right.take()
+        firstSave(nil, nil)
+        firstSave(nil, "late failure")
+        precondition(host.messages.count == beforePDF && right.pending.isEmpty)
         print("PASS destination failure, failed export preserves old bytes, MHTML, PDF dispatch")
+
+        PageCommands.savePageAs(host)
+        let retry = right.take()
+        firstProbe(pdf, nil)
+        firstSave(nil, "stale failure")
+        precondition(right.pending.isEmpty && host.messages.count == beforePDF)
+        retry(pdf, nil)
+        retry(pdf, nil)
+        precondition(right.pending.count == 1 && right.documentDownloads == 2)
+        let retrySave = right.take()
+        retrySave(nil, "fixture denial")
+        retrySave(nil, "duplicate failure")
+        precondition(right.pending.isEmpty && host.messages.count == beforePDF + 1)
+        precondition(left.documentDownloads == 0)
+        print("PASS one PDF download per explicit save, with repeated probes, stale completions and retry")
 
         if getuid() != 0 {
             let locked = root.appendingPathComponent("read-only")

@@ -365,9 +365,9 @@ import Testing
     @Test func spacesMovesAsArcs() {
         #expect(near(place(.spaces, 0, 1).turn, -17.5))
         #expect(near(place(.spaces, 0, 13).turn, 6) && near(place(.spaces, 0, 13).dy, pt(10.5)) && near(place(.spaces, 0, 13).dx, pt(5)))
-        #expect(near(place(.spaces, 0, 23).turn, -27.83) && near(place(.spaces, 0, 23).dy, pt(55.22 - 61.39)))
+        #expect(near(place(.spaces, 0, 23).turn, -27.833) && near(place(.spaces, 0, 23).dy, pt(55.221 - 61.388)))
         #expect(near(place(.spaces, 1, 11).turn, -5) && near(place(.spaces, 1, 11).dy, pt(2.25)))
-        #expect(near(place(.spaces, 1, 19).turn, 28.96) && near(place(.spaces, 1, 19).dy, pt(55.76 - 75.98)))
+        #expect(near(place(.spaces, 1, 19).turn, 28.958) && near(place(.spaces, 1, 19).dy, pt(55.764 - 75.984)))
         #expect(near(place(.spaces, 1, 35).turn, 0) && near(place(.spaces, 1, 35).dy, 0))
     }
 
@@ -377,22 +377,22 @@ import Testing
     @Test func mediaMovesAsArcs() {
         #expect(near(place(.media, 0, 1).turn, -7) && near(place(.media, 0, 11).turn, 3))
         #expect(near(place(.media, 0, 11).dy, pt(7.5)) && near(place(.media, 0, 11).dx, pt(2.5)))
-        #expect(near(place(.media, 0, 22).turn, -18.58) && near(place(.media, 0, 22).dy, pt(47.8 - 57.74)))
+        #expect(near(place(.media, 0, 22).turn, -18.583) && near(place(.media, 0, 22).dy, pt(47.803 - 57.743)))
         #expect(near(place(.media, 1, 11).dy, pt(3)) && near(place(.media, 1, 11).turn, 0))
-        #expect(near(place(.media, 1, 20).dy, pt(62.61 - 77.74)) && near(place(.media, 1, 20).turn, 9.32) && near(place(.media, 1, 20).dx, pt(-3)))
+        #expect(near(place(.media, 1, 20).dy, pt(62.61 - 77.737)) && near(place(.media, 1, 20).turn, 9.318) && near(place(.media, 1, 20).dx, pt(-3)))
         #expect(near(place(.media, 1, 31).dy, 0))
         // The sun is a piece of its own: it goes further than its photograph and comes back later.
         #expect(I.parts(.media)[2].parent == nil)
-        #expect(near(place(.media, 2, 20).dy, pt(51.97 - 67.89)))
+        #expect(near(place(.media, 2, 20).dy, pt(51.974 - 67.886)))
         #expect(place(.media, 2, 31).dy < -0.05 && near(place(.media, 2, 35).dy, 0))
     }
 
     /// Downloads: the ring gives 2.5 units and jumps 11.5 by frame 19; the arrow goes 10 down, losing 12
     /// of its 47.3 units of length from the top, then 10.8 up by 21; both come back past their rest.
     @Test func downloadsMovesAsArcs() {
-        #expect(near(place(.downloads, 0, 11).dy, pt(2.5)) && near(place(.downloads, 0, 19).dy, pt(52.35 - 63.81)))
+        #expect(near(place(.downloads, 0, 11).dy, pt(2.5)) && near(place(.downloads, 0, 19).dy, pt(52.354 - 63.812)))
         #expect(place(.downloads, 0, 30).dy > 0 && near(place(.downloads, 0, 35).dy, 0))
-        #expect(near(place(.downloads, 1, 11).dy, pt(10)) && near(place(.downloads, 1, 21).dy, pt(52.77 - 63.6)))
+        #expect(near(place(.downloads, 1, 11).dy, pt(10)) && near(place(.downloads, 1, 21).dy, pt(52.768 - 63.602)))
         #expect(place(.downloads, 1, 30).dy > 0 && near(place(.downloads, 1, 35).dy, 0))
         func shaft(_ frame: Double) -> Double { Double(I.parts(.downloads)[1].lines(at: frame)!.boundingBoxOfPath.height) }
         #expect(near(shaft(1) - shaft(11), pt(12)))
@@ -400,43 +400,43 @@ import Testing
         #expect(near(shaft(35), shaft(1)))
     }
 
-    /// Easels: the canvas tips 6.07° and sinks 5 units as its squiggle shrinks to 70/90, then is 6 units
+    /// Easels: the canvas tips 6.069° and sinks 5 units as its squiggle shrinks to 70/90, then is 6 units
     /// up at −3.46° by frame 18.
     @Test func easelsMovesAsArcs() {
-        #expect(near(place(.easels, 0, 11).turn, 6.07) && near(place(.easels, 0, 11).dy, pt(5)))
-        #expect(near(place(.easels, 0, 18).turn, -3.46) && near(place(.easels, 0, 18).dy, pt(60.27 - 66.23)))
+        #expect(near(place(.easels, 0, 11).turn, 6.069) && near(place(.easels, 0, 11).dy, pt(5)))
+        #expect(near(place(.easels, 0, 18).turn, -3.461) && near(place(.easels, 0, 18).dy, pt(60.274 - 66.227)))
         #expect(near(place(.easels, 1, 11).size, 70.0 / 90) && near(place(.easels, 1, 18).size, 1))
     }
 
-    /// Boosts: the tile rocks −15° to −23° to −5.4° and back; the brush swings 11.95° then −16.56° about
+    /// Boosts: the tile rocks −15° to −23° to −5.4° and back; the brush swings 11.954° then −16.56° about
     /// its handle's end, its bristles 10° behind at frame 27; each spark sinks, is gone for five frames
     /// and comes back from above, the small one ten frames after the big one.
     @Test func boostsMovesAsArcs() {
-        #expect(near(place(.boosts, 0, 1).turn, -15) && near(place(.boosts, 0, 17).turn, -23) && near(place(.boosts, 0, 29).turn, -5.4))
+        #expect(near(place(.boosts, 0, 1).turn, -15) && near(place(.boosts, 0, 17).turn, -23) && near(place(.boosts, 0, 29).turn, -5.397))
         #expect(near(place(.boosts, 0, 17).dy, pt(5)) && near(place(.boosts, 0, 45).turn, -15))
-        #expect(near(place(.boosts, 1, 14).turn, 11.95) && near(place(.boosts, 1, 25).turn, -16.56) && near(place(.boosts, 1, 39).turn, 0))
-        #expect(near(place(.boosts, 1, 22).dy, pt(97.96 - 109.5)))
+        #expect(near(place(.boosts, 1, 14).turn, 11.954) && near(place(.boosts, 1, 25).turn, -16.559) && near(place(.boosts, 1, 39).turn, 0))
+        #expect(near(place(.boosts, 1, 22).dy, pt(97.957 - 109.504)))
         #expect(I.parts(.boosts)[2].parent == 1 && near(place(.boosts, 2, 27).turn, -10) && near(place(.boosts, 2, 43).turn, 0))
         for (spark, gone) in [(3, 19.0), (4, 29.0)] {
             #expect(near(place(.boosts, spark, gone - 4).size, 1))
             #expect(place(.boosts, spark, gone).size == 0 && place(.boosts, spark, gone + 5).size == 0)
             #expect(near(place(.boosts, spark, gone + 9).size, 1))
         }
-        #expect(near(place(.boosts, 3, 17.191).dy, pt(61.23 - 50.17)) && near(place(.boosts, 3, 28).dy, pt(33.34 - 50.17)) && near(place(.boosts, 3, 40).dy, 0))
-        #expect(near(place(.boosts, 4, 20.191).dy, pt(44.63 - 37.08)) && near(place(.boosts, 4, 31).dy, pt(20.25 - 37.08)) && near(place(.boosts, 4, 42).dy, 0))
+        #expect(near(place(.boosts, 3, 17.191).dy, pt(61.235 - 50.174)) && near(place(.boosts, 3, 28).dy, pt(33.344 - 50.174)) && near(place(.boosts, 3, 40).dy, 0))
+        #expect(near(place(.boosts, 4, 20.191).dy, pt(44.632 - 37.075)) && near(place(.boosts, 4, 31).dy, pt(20.245 - 37.075)) && near(place(.boosts, 4, 42).dy, 0))
     }
 
     /// Archive: the lid presses 8.3 units down as the slot sinks and sags 2.5 units, then flies 20 units
     /// up tipping −5.57°; the box jumps 15.8 units after it, and its rim shows from frame 17 to 33.
     @Test func archiveMovesAsArcs() {
-        #expect(near(place(.archive, 3, 11).dy, pt(45.44 - 37.15)) && near(place(.archive, 3, 11).turn, 0))
-        #expect(near(place(.archive, 3, 22).dy, pt(17.08 - 37.15)) && near(place(.archive, 3, 22).turn, -5.57) && near(place(.archive, 3, 29).turn, 3))
-        #expect(near(place(.archive, 0, 11).dy, 0) && near(place(.archive, 0, 21).dy, pt(63.25 - 79.05)) && near(place(.archive, 0, 27).dy, 0))
+        #expect(near(place(.archive, 3, 11).dy, pt(45.436 - 37.148)) && near(place(.archive, 3, 11).turn, 0))
+        #expect(near(place(.archive, 3, 22).dy, pt(17.08 - 37.148)) && near(place(.archive, 3, 22).turn, -5.571) && near(place(.archive, 3, 29).turn, 3))
+        #expect(near(place(.archive, 0, 11).dy, 0) && near(place(.archive, 0, 21).dy, pt(63.253 - 79.047)) && near(place(.archive, 0, 27).dy, 0))
         let parts = I.parts(.archive)
         #expect(parts[1].parent == 0)
         #expect(near(parts[1].opacity!.value(at: 1), 0.07) && parts[1].opacity!.value(at: 17) == 1 && parts[1].opacity!.value(at: 33) == 1)
         #expect(parts[1].opacity!.value(at: 35) == 0)
-        #expect(near(place(.archive, 2, 11).dy, pt(74.04 - 65)))
+        #expect(near(place(.archive, 2, 11).dy, pt(74.038 - 65)))
         func sag(_ frame: Double) -> Double { Double(parts[2].lines(at: frame)!.boundingBoxOfPath.height) }
         #expect(sag(1) == 0 && sag(11) > 0.5 && sag(21) == 0)
     }

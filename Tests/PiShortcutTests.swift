@@ -143,6 +143,44 @@ enum PiShortcutTests {
               "undo removes only the resolution and restores the original defaults")
         print("PASS Synthetic resolution, Pi backup, export, reimport, reload and undo")
 
+        // Both actions have ⇧⌘N in Arc's static menu. These v1 overrides are synthetic.
+        // Confirm that a selected personal choice can take ownership from the inherited
+        // Incognito binding and that undo restores only the inherited owner.
+        let ambiguous = #"""
+        {"version":1,"userOverrides":[
+          {"action":{"identifier":"newFolder"},"source":"userDefined","priority":"overrideWebView",
+           "state":{"valid":{"_0":{"keyEquivalent":"N","deviceIndependentModifierFlags":1179648}}}},
+          {"action":{"identifier":"newIncognitoWindow"},"source":"userDefined","priority":"overrideWebView",
+           "state":{"valid":{"_0":{"keyEquivalent":"n","deviceIndependentModifierFlags":1179648}}}}
+        ]}
+        """#
+        var choices = try plan(ambiguous)
+        let shiftN = mainKey("n", [.command, .shift])
+        check(choices.available.count == 2 && !choices.result().conflicts.isEmpty,
+              "an imported pair of personal Shift-Command-N claims requires a choice")
+        choices.selected = []
+        check(choices.result().state == choices.before && registry.action(for: shiftN)?.id == "newIncognitoWindow",
+              "cancelled selection leaves the inherited winner in place")
+        choices.selected = Set(choices.entries.filter { $0.target == "newFolder" }.map(\.id))
+        let chosen = choices.result()
+        check(chosen.conflicts.isEmpty && chosen.displaced.count == 1 && chosen.state.keys.shortcuts["newIncognitoWindow"] == [],
+              "one selected Folder claim displaces the inherited Incognito key")
+        let folderChange = PiShortcutChange(before: choices.before, after: chosen.state)
+        try folderChange.commit(registry: registry, gestures: settingsSnapshot, write: write)
+        let folderOwner = KeyBindingRegistry()
+        check(folderOwner.action(for: shiftN)?.id == "newFolder" && folderOwner.action("newIncognitoWindow")?.shortcuts == [],
+              "the selected Folder owner survives reload")
+        var newClaim = try plan(ambiguous)
+        newClaim.selected = Set(newClaim.entries.filter { $0.target == "newIncognitoWindow" }.map(\.id))
+        check(!newClaim.result().conflicts.isEmpty, "a later import cannot silently take the personal Folder key")
+        let active = PiShortcutState(keys: folderOwner.importSnapshot, gestures: settingsSnapshot())
+        let restoredOwner = try folderChange.inverse(current: active, defaults: folderOwner.importDefaults)
+        try PiShortcutChange(before: active, after: restoredOwner).commit(
+            registry: registry, undo: true, gestures: settingsSnapshot, write: write)
+        check(KeyBindingRegistry().action(for: shiftN)?.id == "newIncognitoWindow" && registry.importSnapshot == choices.before.keys,
+              "undo removes the Folder claim and restores Incognito on restart")
+        print("PASS Synthetic Shift-Command-N conflict, cancellation, personal owner and undo")
+
         registry.setShortcuts([cmdN], for: "newWindow")
         check(try !plan(#"{"newBlankWindow":[{"key":"n","modifiers":1048576}]}"#).result().conflicts.isEmpty, "protect existing assignment")
         registry.resetOverrides()

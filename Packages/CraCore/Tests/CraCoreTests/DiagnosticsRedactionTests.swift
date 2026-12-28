@@ -1,4 +1,5 @@
 import CraCore
+import Foundation
 import Testing
 
 /// Help ▸ Export Diagnostics: what a zip attached to a public issue keeps.
@@ -30,6 +31,13 @@ struct DiagnosticsRedactionTests {
         ("https://work.test?q=user@other.test", "https://work.test/…"),
         ("https://work.test/a(b)c?key=private", "https://work.test/…"),
         ("HTTPS://[::1]:8080/?secret", "HTTPS://[::1]:8080/…"),
+        ("pi://history?search=secret", "pi://history/…"),
+        ("chrome://history/?q=secret", "chrome://history/…"),
+        ("cra://debug?taskManagerEnd=secret", "cra://debug/…"),
+        (#"token=abc"def status=ok"#, "token=(redacted) status=ok"),
+        (#"[debug] token=abc"def"#, "[debug] token=(redacted)"),
+        (#"task manager end secret: no row for secret in ["Tab: private", "Tab: other"]"#,
+         "task manager end (redacted)"),
         ("https://work.test#anchor?query=private", "https://work.test/…"),
         ("profile=Test Person status=ok query=two words", "profile=(redacted) status=ok query=(redacted)"),
         ("free_text=secret profile_name=work", "free_text=(redacted) profile_name=(redacted)"),
@@ -40,6 +48,20 @@ struct DiagnosticsRedactionTests {
     ])
     func privateFieldsDoNotSurvive(line: String, kept: String) {
         #expect(DiagnosticsRedaction.redact(line, home: home) == kept)
+    }
+
+    @Test(arguments: [
+        ("token=abc", "token=(redacted)"),
+        (#"token=abc"def"#, "token=(redacted)"),
+        ("profile=private person", "profile=(redacted)"),
+        (#"task manager end secret: no row for secret in ["Tab: private", "Tab: other"]"#,
+         "task manager end (redacted)"),
+    ])
+    func diagnosticMessagesPreserveJSON(note: String, expected: String) throws {
+        let data = try JSONSerialization.data(withJSONObject: ["note": note, "next": "control"], options: [.sortedKeys])
+        let result = DiagnosticsRedaction.redact(String(decoding: data, as: UTF8.self), home: home)
+        let object = try JSONSerialization.jsonObject(with: Data(result.utf8)) as? [String: String]
+        #expect(object == ["note": expected, "next": "control"])
     }
 
     @Test(arguments: [

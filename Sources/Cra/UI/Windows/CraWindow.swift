@@ -521,6 +521,28 @@ final class CraWindow: NSWindow, FloatingLightsWindow, InWindowPanelHosting {
         positionTrafficLights()
     }
 
+    /// Chromium can present a native file chooser on a background window.
+    /// NSSavePanel's sheet presentation can skip NSWindow.beginSheet, so
+    /// remember the key browser at the window delegate's sheet boundary.
+    weak var browserBeforeSheet: CraWindow?
+
+    override func endSheet(_ sheetWindow: NSWindow, returnCode: NSApplication.ModalResponse) {
+        let previous = browserBeforeSheet
+        let cancelled = sheetWindow is NSOpenPanel && returnCode == .cancel && attachedSheet === sheetWindow
+        super.endSheet(sheetWindow, returnCode: returnCode)
+        guard cancelled, let previous, previous !== self else { return }
+        // AppKit gives the keyboard to the owner as the sheet leaves. Give
+        // it back only if no other window, application or sheet took over.
+        DispatchQueue.main.async { [weak self, weak previous] in
+            guard let self, let previous, NSApp.isActive, self.isKeyWindow,
+                  self.isVisible, self.attachedSheet == nil, previous.isVisible,
+                  previous.isOnActiveSpace, !previous.isMiniaturized,
+                  previous.canBecomeKey, previous.attachedSheet == nil else { return }
+            previous.makeKeyAndOrderFront(nil)
+            CraLog.note("file picker: returned keyboard to the previous browser window")
+        }
+    }
+
     // MARK: Overlays drawn in the window (#1927)
 
     /// The overlay panels drawn in this window (InWindowPanel), with CRA_FLAGS=sidebar=window.

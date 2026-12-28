@@ -36,6 +36,11 @@ if Bundle.main.bundleIdentifier == PiUpdatePolicy.testIdentifier {
           setenv("HOME", home, 1) == 0, PiUpdatePolicy.isFixture else { exit(78) }
 }
 
+// The pinned bridge accepts disabled features and the model manifest only
+// through the process argument list. Set Pi defaults before reserving any
+// descriptors, creating NSApp, or opening the profile.
+PiEngineDefaults.apply()
+
 // A web app's launcher that started this Cra names the data folder its app belongs to (#2072): a copy of Cra on a folder
 // of its own comes back on that folder, not on the default one, before anything reads the data folder.
 if let folder = WebAppLaunch.dataFolder(arguments: CommandLine.arguments, environment: ProcessInfo.processInfo.environment,
@@ -111,19 +116,29 @@ MainActor.assumeIsolated {
     // The icon picked in Settings, before the Dock first shows the running app.
     AppIconManager.shared.applyAtLaunch()
 
+    let me = ProcessInfo.processInfo.processIdentifier
+    let lockPath = AppPaths.chromiumCache.appendingPathComponent("SingletonLock").path
+    var hostBytes = [CChar](repeating: 0, count: 256)
+    let host = gethostname(&hostBytes, hostBytes.count) == 0 ? String(cString: hostBytes) : ""
+    func profileAvailable() -> Bool {
+        let target = try? FileManager.default.destinationOfSymbolicLink(atPath: lockPath)
+        return DataFolderOwner.isFree(lockTarget: target, host: host, me: me) { kill($0, 0) == 0 }
+    }
+    let initiallyFree = profileAvailable()
+    CraLog.startSession(owner: initiallyFree)
+    if initiallyFree {
+        PiFirstLaunch.offer(to: delegate)
+    }
+
     // Passwords and cookies staged by the import go into the profile while no
     // Chromium has it open: before initializing, and only when no other Cra runs.
     // The run loop has not started, so the list can still hold a Cra that just quit.
-    let me = ProcessInfo.processInfo.processIdentifier
     // No other Cra runs at all: Cra's Keychain item and the performance recorder are the Mac's, not a folder's.
     let noOtherCra = !NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "").contains(where: { $0.processIdentifier != me && kill($0.processIdentifier, 0) == 0 })
     // No other Cra has this data folder open (Chromium's profile lock in it): another Cra with a folder of its own,
     // such as a test copy while the installed Cra runs, leaves it to this one (DataFolderOwner, #299).
-    let lockTarget = try? FileManager.default.destinationOfSymbolicLink(atPath: AppPaths.chromiumCache.appendingPathComponent("SingletonLock").path)
-    var hostBytes = [CChar](repeating: 0, count: 256)
-    let host = gethostname(&hostBytes, hostBytes.count) == 0 ? String(cString: hostBytes) : ""
-    let profileIsFree = DataFolderOwner.isFree(lockTarget: lockTarget, host: host, me: me) { kill($0, 0) == 0 }
-    CraLog.startSession(owner: profileIsFree)
+    // The preview may stay open for hours. Recheck immediately before preparing storage.
+    let profileIsFree = profileAvailable()
     // Cookies and passwords move from the mock keychain to Cra's Keychain item first,
     // staged imports included, so everything below writes with the key Chromium reads.
     SafeStorage.prepare(profileIsFree: profileIsFree && noOtherCra)
@@ -246,7 +261,11 @@ MainActor.assumeIsolated {
     let notificationsUsable = ChromiumStartFeatures.notificationCenterUsable(bundleIdentifier: Bundle.main.bundleIdentifier,
                                                                              bundlePath: Bundle.main.bundlePath)
     if !notificationsUsable { CraLog.note("Notifications: macOS can't read Cra's bundle identifier; page banners are off") }
-    CraEngineRuntime.setEnabledFeatures(ChromiumStartFeatures.launch(macOSMajor: macOS, notificationCenterUsable: notificationsUsable))
+    var features = ChromiumStartFeatures.launch(macOSMajor: macOS, notificationCenterUsable: notificationsUsable)
+    if Bundle.main.bundleIdentifier == "local.pi.desktop" {
+        features.append("SkipListAccountsWithoutGaiaCookies")
+    }
+    CraEngineRuntime.setEnabledFeatures(features)
     CraEngineRuntime.runMessageLoop()
     if !ready { didNotStart() }
     PerfRecorder.quit()

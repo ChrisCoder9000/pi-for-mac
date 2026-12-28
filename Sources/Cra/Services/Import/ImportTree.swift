@@ -67,7 +67,11 @@ enum ImportFavicons {
             for s in plan.spaces.indices where profile == nil || plan.spaces[s].historySource == profile {
                 walk(&plan.spaces[s].favorites); walk(&plan.spaces[s].pinned); walk(&plan.spaces[s].today)
             }
-            for a in plan.archive.indices where matches(plan.archive[a].spaceTitle) {
+            for a in plan.archive.indices {
+                let entry = plan.archive[a]
+                if let owner = entry.piSourceProfile {
+                    if let profile, owner != profile { continue }
+                } else if !matches(entry.spaceTitle) { continue }
                 body(plan.archive[a].url, &plan.archive[a].faviconPath)
             }
         }

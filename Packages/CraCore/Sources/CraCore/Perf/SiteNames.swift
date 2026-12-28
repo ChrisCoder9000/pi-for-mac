@@ -23,49 +23,38 @@ public struct SiteNames {
         return a
     }
 
-    /// The text with every known host, and the host of every web address, replaced. A host is a
-    /// whole run of letters, digits, dots and dashes: `example.com` inside `api.example.com` is
-    /// another site and stays unless it was seen too.
+    /// Keep a bracketed IPv6 address or a Unicode hostname in one token.
+    /// Splitting on non-ASCII bytes could leave part of a name in a report.
+    private static let tokens = try! NSRegularExpression(
+        pattern: #"(?i)(\b(?:https?|wss?|ftp)://)?(\[(?=[a-f0-9.]*:)[a-f0-9:.]+(?:%[\w.-]+)?\]|[\p{L}\p{N}\p{M}._-]+)"#)
+
+    /// Replace known hosts and all web address hosts. Leave the address's
+    /// scheme, port and surrounding punctuation in place.
     public mutating func apply(_ text: String) -> String {
-        let bytes = Array(text.utf8)
-        var out = [UInt8]()
-        out.reserveCapacity(bytes.count)
-        var i = 0
-        while i < bytes.count {
-            guard Self.isHostByte(bytes[i]) else { out.append(bytes[i]); i += 1; continue }
-            var end = i
-            while end < bytes.count, Self.isHostByte(bytes[end]) { end += 1 }
-            // Dots and dashes at either end belong to the sentence ("example.com." or "--flag").
-            var lo = i, hi = end
-            while lo < hi, bytes[lo] == UInt8(ascii: ".") || bytes[lo] == UInt8(ascii: "-") { lo += 1 }
-            while hi > lo, bytes[hi - 1] == UInt8(ascii: ".") || bytes[hi - 1] == UInt8(ascii: "-") { hi -= 1 }
-            out += bytes[i..<lo]
-            if lo < hi {
-                let token = String(decoding: bytes[lo..<hi], as: UTF8.self)
-                if Self.followsWebScheme(bytes, at: lo) || known.contains(Self.key(token) ?? "") {
-                    out += Array(alias(token).utf8)
-                } else {
-                    out += bytes[lo..<hi]
-                }
+        let source = text as NSString
+        let full = NSRange(location: 0, length: source.length)
+        // Stream large log files without retaining a match for every word.
+        var names = self, out = "", start = 0
+        Self.tokens.enumerateMatches(in: text, range: full) { match, _, _ in
+            guard let match else { return }
+            var range = match.range(at: 2)
+            while range.length > 0, [45, 46].contains(source.character(at: range.location)) {
+                range.location += 1
+                range.length -= 1
             }
-            out += bytes[hi..<end]
-            i = end
+            while range.length > 0, [45, 46].contains(source.character(at: NSMaxRange(range) - 1)) {
+                range.length -= 1
+            }
+            guard range.length > 0 else { return }
+            let host = source.substring(with: range)
+            guard match.range(at: 1).location != NSNotFound || names.known.contains(Self.key(host) ?? "") else { return }
+            out += source.substring(with: NSRange(location: start, length: range.location - start))
+            out += names.alias(host)
+            start = NSMaxRange(range)
         }
-        return String(decoding: out, as: UTF8.self)
-    }
-
-    private static func isHostByte(_ b: UInt8) -> Bool {
-        (b >= 0x30 && b <= 0x39) || (b >= 0x41 && b <= 0x5A) || (b >= 0x61 && b <= 0x7A) || b == 0x2E || b == 0x2D
-    }
-
-    /// `http://`, `https://`, `ws://`, `wss://` or `ftp://` right before `index`.
-    private static func followsWebScheme(_ bytes: [UInt8], at index: Int) -> Bool {
-        guard index >= 3, bytes[index - 3] == UInt8(ascii: ":"), bytes[index - 2] == UInt8(ascii: "/"),
-              bytes[index - 1] == UInt8(ascii: "/") else { return false }
-        var start = index - 3
-        while start > 0, (bytes[start - 1] | 0x20) >= 0x61, (bytes[start - 1] | 0x20) <= 0x7A { start -= 1 }
-        let scheme = String(decoding: bytes[start..<(index - 3)], as: UTF8.self).lowercased()
-        return ["http", "https", "ws", "wss", "ftp"].contains(scheme)
+        self = names
+        out += source.substring(from: start)
+        return out
     }
 
     /// The comparison key: lower case, without a leading `www.` or a trailing dot. Nil for what
@@ -74,7 +63,12 @@ public struct SiteNames {
         var h = host.lowercased()
         while h.hasSuffix(".") { h.removeLast() }
         if h.hasPrefix("www.") { h.removeFirst(4) }
-        guard !h.isEmpty, h.utf8.allSatisfy(isHostByte) else { return nil }
+        guard !h.isEmpty else { return nil }
+        if h.utf8.allSatisfy({ (97...122).contains($0) || (48...57).contains($0) || $0 == 46 || $0 == 45 || $0 == 95 }) { return h }
+        guard let match = tokens.firstMatch(in: h, range: NSRange(h.startIndex..., in: h)),
+              match.range(at: 2).length == h.utf16.count else { return nil }
+        // Chromium can log the ASCII form of a Unicode display name.
+        if !h.utf8.allSatisfy({ $0 < 128 }) { return URL(string: "https://\(h)")?.host ?? h }
         return h
     }
 

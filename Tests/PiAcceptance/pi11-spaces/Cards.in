@@ -14,7 +14,21 @@ import CraCore
 enum Size {
 /* METRICS */
 }
+// Do not open the system drag session or the app's icon editor.
+@MainActor final class Handle: NSView {
+    var onDrag: (NSEvent) -> Void = { _ in }
+    private var press: NSEvent?
+/* HANDLE */
+}
+enum CraLog { static func note(_ text: String) {} }
+@MainActor final class Icons {
+    var edits = 0
+    func changeSpaceIcon(_ space: Space, _ anchor: NSView) { edits += 1 }
+}
 @MainActor final class TestCard: NSView, NSTextFieldDelegate {
+    private let actions = Icons()
+    private let iconBox = NSView(frame: NSRect(x: 180, y: 25, width: 25, height: 25))
+    private var pressed: SpaceCardClick?
     private let title = NSTextField(labelWithString: "Home")
     private var renameField: NSTextField?
     private var renameMonitor: Any?
@@ -64,6 +78,85 @@ enum Size {
         }
         print("PASS 7 in-place card edits covering cancellation, whitespace, no-op, commit, blur, composed emoji and teardown")
     }
+    func checkFocus() {
+        let w = NSWindow(contentRect: NSRect(x: -5000, y: -5000, width: 400, height: 480),
+                         styleMask: [.titled], backing: .buffered, defer: false)
+        w.alphaValue = 0
+        w.ignoresMouseEvents = true
+        w.isReleasedWhenClosed = false
+        w.contentView!.addSubview(self)
+        w.orderBack(nil)
+        defer { w.orderOut(nil) }
+        func spin() { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1)) }
+        func event(_ type: NSEvent.EventType, _ box: NSRect) -> NSEvent {
+            let at = convert(NSPoint(x: box.midX, y: box.midY), to: nil)
+            return NSEvent.mouseEvent(with:type, location:at, modifierFlags:[], timestamp:0,
+                                      windowNumber:w.windowNumber, context:nil, eventNumber:1, clickCount:1, pressure:1)!
+        }
+        let overlay = NSImageView(frame: iconBox.frame)
+        addSubview(overlay)
+        let iconPoint = convert(NSPoint(x: iconBox.frame.midX, y: iconBox.frame.midY), to: superview)
+        precondition(hitTest(iconPoint) === self)
+        precondition(acceptsFirstMouse(for: event(.leftMouseDown, iconBox.frame)))
+        precondition(!acceptsFirstMouse(for: event(.leftMouseDown, NSRect(x: 10, y: 120, width: 10, height: 10))))
+        print("PASS the icon's first click reaches the card through a decorative image")
+        mouseDown(with:event(.leftMouseDown,title.frame))
+        mouseUp(with:event(.leftMouseUp,iconBox.frame))
+        precondition(renameField == nil && actions.edits == 0)
+        mouseDown(with:event(.leftMouseDown,iconBox.frame))
+        mouseUp(with:event(.leftMouseUp,iconBox.frame))
+        precondition(renameField == nil && actions.edits == 1)
+        let handle = Handle()
+        var received: [NSEvent] = []
+        handle.onDrag = { received.append($0) }
+        let grab = event(.leftMouseDown,title.frame)
+        let drag = event(.leftMouseDragged,iconBox.frame)
+        handle.mouseDown(with:grab)
+        handle.mouseUp(with:event(.leftMouseUp,title.frame))
+        handle.mouseDragged(with:drag)
+        precondition(received.isEmpty)
+        handle.mouseDown(with:grab)
+        handle.mouseDragged(with:drag)
+        handle.mouseDragged(with:drag)
+        precondition(!handle.mouseDownCanMoveWindow && received.count == 1 && received.first === grab)
+        print("PASS title/icon press and release hit testing, drag handle preserved original grab and dispatched once")
+        func edit() -> (NSTextField, NSTextView) {
+            mouseDown(with:event(.leftMouseDown,title.frame))
+            mouseUp(with:event(.leftMouseUp,title.frame))
+            spin()
+            let field = renameField!
+            guard let editor = field.currentEditor() as? NSTextView, w.firstResponder === editor else {
+                fatalError("in-place title lacks field editor focus")
+            }
+            precondition(editor.selectedRange() == NSRange(location:0,length:(field.stringValue as NSString).length))
+            return (field,editor)
+        }
+        let first = store.writes
+        let (f,editor) = edit()
+        editor.insertText("New 🧪", replacementRange:editor.selectedRange())
+        editor.doCommand(by:#selector(NSResponder.insertNewline(_:)))
+        spin()
+        precondition(renameField == nil && f.superview == nil && renameMonitor == nil)
+        precondition(store.space(spaceID)?.title == "New 🧪" && store.writes == first + 1)
+        let (second,escape) = edit()
+        escape.insertText("Not saved", replacementRange:escape.selectedRange())
+        escape.doCommand(by:#selector(NSResponder.cancelOperation(_:)))
+        spin()
+        precondition(second.superview == nil && store.space(spaceID)?.title == "New 🧪" && store.writes == first + 1)
+        let (_,blur) = edit()
+        blur.insertText("  İstanbul  ",replacementRange:blur.selectedRange())
+        w.makeFirstResponder(nil)
+        spin()
+        precondition(renameField == nil && store.space(spaceID)?.title == "İstanbul" && store.writes == first + 2)
+        print("PASS native field focus, UTF-16 select-all, Return, Escape and blur with exactly two writes")
+        let (_,pending) = edit()
+        pending.insertText("Do not save", replacementRange:pending.selectedRange())
+        removeFromSuperview()
+        spin()
+        precondition(renameField == nil && renameMonitor == nil && store.writes == first + 2, "detachment field=\(renameField != nil) monitor=\(renameMonitor != nil) writes=\(store.writes - first) title=\(store.space(spaceID)?.title ?? "missing")")
+        print("PASS detaching a focused card discards the pending edit and monitor")
+    }
+
     func checkMoves() {
         var count = 0
         for n in 1...8 {
@@ -95,9 +188,10 @@ enum Size {
 }
 @main struct Run {
     @MainActor static func main() {
-        _ = NSApplication.shared
+        NSApplication.shared.setActivationPolicy(.prohibited)
         let card = TestCard(frame: NSRect(x: 0, y: 0, width: Size.card, height: 420))
         card.checkEdit()
+        card.checkFocus()
         card.checkMoves()
     }
 }

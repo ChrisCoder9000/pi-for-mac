@@ -112,7 +112,7 @@ fi
 # Pi's settings are sealed into the app. No user defaults, upstream release script or
 # environment variable selects a download server or supplies a different signing key.
 if [ "$EXE" = Pi ]; then
-  cp resources/PiChangelog.txt "$APP/Contents/Resources/"
+  cp resources/PiChangelog.txt resources/PiModels.json "$APP/Contents/Resources/"
   if [ "$CONFIG" = release ] && [ "$ARCH" = arm64 ] && [[ "$VERSION" = *-pi.* ]]; then
     /usr/libexec/PlistBuddy \
       -c 'Add :SUFeedURL string https://pi-browser.chrisss.me/updates/arm64.xml' \

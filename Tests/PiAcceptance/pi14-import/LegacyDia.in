@@ -1,0 +1,77 @@
+// Exercise shared pre-1.55 files only. No Keychain operation or protected database.
+extension Check {
+    static func sharedDia(_ profiles: [ChromiumProfile]) throws {
+        let root = DiaImporter.supportDir
+        let live = "StorableProfileContainers.json", archive = "StorableAutoArchive.json"
+        let owners = ["Default", "Profile 1"]
+        func address(_ group: String, _ row: Int) -> String { "https://example.test/\(group)/\(row)" }
+        var containers: [[String:Any]] = [], archives: [[String:Any]] = []
+        // Include ownerless, unknown, contradictory and malformed identifiers.
+        for i in 0..<6 {
+            var id: [String:Any] = [:]
+            if i == 0 { id["profile"] = ["_0":owners[i]] }
+            if i == 1 { id["profileID"] = owners[i] }
+            if i == 3 { id["profile"] = "Profile 77" }
+            if i == 4 { id["profile"] = owners[0] }
+            if i == 5 { id["profile"] = ["unrecognized":true] }
+            for group in ["window","favorites"] {
+                id["container"] = [group: [String:Any]()]
+                let w = ["url":address(group,i),"title":"fixture \(i)"]
+                var tab: [String:Any] = ["contents":[["variant":["webContent":["_0":w]]]]]
+                if i == 4 { tab["profile"] = owners[1] }
+                containers.append(["id":id, "tabs":[tab]])
+            }
+            var tab = ["url":address("archive",i)]
+            if i == 4 { tab["profile"] = owners[1] }
+            archives.append(["id":id,"archivedTabs":[["tab":tab]]])
+        }
+        try JSONSerialization.data(withJSONObject:["containers":containers]).write(to:root.appendingPathComponent(live))
+        try JSONSerialization.data(withJSONObject:["containers":archives]).write(to:root.appendingPathComponent(archive))
+
+        for mask in 0..<64 {
+            let selected = profiles.indices.filter { (mask & (1 << $0)) != 0 }
+            let scope = PiChromiumPreview(profiles: selected.map { profiles[$0] }, tabs: mask & 4 != 0, archive: mask & 8 != 0,
+                                          diaLegacyFavorites: mask & 16 != 0, diaUnassigned: mask & 32 != 0)
+            PreviewTrace.files = []
+            let plan = try DiaImporter.plan(preview:scope)
+            let expected = selected + (scope.diaUnassigned ? [2] : [])
+            var reads: Set<String> = []
+            if !expected.isEmpty {
+                if scope.tabs || scope.diaLegacyFavorites { reads.insert(live) }
+                if scope.archive { reads.insert(archive) }
+            }
+            precondition(PreviewTrace.files == reads, "unexpected shared-file read at \(mask)")
+            let tabs = plan.spaces.flatMap(\.today).compactMap(\.url)
+            let favorites = (plan.spaces.flatMap(\.favorites) + plan.favorites).compactMap(\.url)
+            precondition(tabs == (scope.tabs ? expected.map { address("window",$0) } : []), "tabs \(mask)")
+            precondition(favorites == (scope.diaLegacyFavorites ? expected.map { address("favorites",$0) } : []), "favorites \(mask)")
+            precondition(plan.archive.map(\.url) == (scope.archive ? expected.map { address("archive",$0) } : []), "archive \(mask)")
+            for space in plan.spaces {
+                if let profile = space.profile {
+                    let i = owners.firstIndex(of:profile.folder)!
+                    precondition(space.historySource == profile.folder && selected.contains(i))
+                    precondition(space.favorites.allSatisfy { $0.url == address("favorites",i) })
+                    precondition(space.today.allSatisfy { $0.url == address("window",i) })
+                } else { precondition(scope.diaUnassigned) }
+            }
+            if mask == 31 {
+                var review = PiImportReview()
+                review.targets = [owners[0]:.skip, owners[1]:.create]
+                let kept = review.filtered(plan, choices: PiImportChoices(), spaces: Set(plan.spaces.indices), existing: [])
+                precondition(kept.spaces.map(\.historySource) == [owners[1]])
+                precondition(kept.archive.map(\.url) == [address("archive",1)])
+            }
+        }
+        print("PASS 64 Dia shared-file masks, scoped archive review, unmatched and conflicting tags excluded")
+
+        // Replacing a shared source with a link must never cause a payload read.
+        let file = root.appendingPathComponent(archive)
+        let target = root.appendingPathComponent("not-selected.json")
+        try FileManager.default.moveItem(at:file,to:target)
+        try FileManager.default.createSymbolicLink(at:file,withDestinationURL:target)
+        PreviewTrace.files = []
+        let linked = try DiaImporter.plan(preview:.init(profiles:profiles, archive:true, diaUnassigned:true))
+        precondition(linked.archive.isEmpty && PreviewTrace.files.isEmpty)
+        print("PASS Dia substituted shared archive was not opened")
+    }
+}

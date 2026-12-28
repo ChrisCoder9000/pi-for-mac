@@ -97,6 +97,17 @@ extension MainWindowController {
         agentGlow?.look()
     }
 
+    func windowWillBeginSheet(_ notification: Notification) {
+        guard let owner = notification.object as? CraWindow, owner === window else { return }
+        let prior = NSApp.keyWindow as? CraWindow
+        owner.browserBeforeSheet = prior !== owner && prior?.attachedSheet == nil ? prior : nil
+    }
+
+    func windowDidEndSheet(_ notification: Notification) {
+        guard let owner = notification.object as? CraWindow, owner === window else { return }
+        owner.browserBeforeSheet = nil
+    }
+
     func windowDidBecomeKey(_ notification: Notification) {
         guard (notification.object as? NSWindow) === window else { return }
         coverageRecheckWork?.cancel()

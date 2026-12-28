@@ -22,6 +22,8 @@ built = Path(sys.argv[1]).resolve()
 require(not any(k.startswith("SU") for k in plistlib.loads(source.read_bytes())),
         "the source plist must have no Sparkle keys")
 notes = Path("resources/PiChangelog.txt").read_bytes()
+catalog = Path("resources/PiModels.json").read_bytes()
+require(catalog.strip() == b'{"components":{}}', "Pi's local catalog must not declare models or external paths")
 require(len(notes) <= 16_384 and notes.decode("utf-8").strip(), "invalid bundled changelog")
 if built != source:
     info = plistlib.loads(built.read_bytes())
@@ -45,6 +47,9 @@ if built != source:
     bundled = built.parent / "Resources/PiChangelog.txt"
     require(bundled.is_file() and not bundled.is_symlink() and bundled.read_bytes() == notes,
             "PiChangelog.txt must match the shipped notes")
+    models = built.parent / "Resources/PiModels.json"
+    require(models.is_file() and not models.is_symlink() and models.read_bytes() == catalog,
+            "PiModels.json must match the sealed empty model catalog")
 
 service = Path("Sources/Cra/Services")
 updater = (service / "SoftwareUpdater.swift").read_text()

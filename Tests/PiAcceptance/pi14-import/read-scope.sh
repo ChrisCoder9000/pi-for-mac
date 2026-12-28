@@ -29,6 +29,15 @@ python3 -I -S - "$TEST_DIR" <<'PY'
 from pathlib import Path
 import sys
 tmp = Path(sys.argv[1])
+# Label copies of the shared legacy fixtures for each profile. The additional
+# test matrix exercises anonymous, contradictory and unknown owner metadata.
+import json
+for file in (tmp/'Dia').glob("Storable*.json"):
+    content = json.loads(file.read_text())
+    content["containers"] = [
+        dict(row, profile=profile) for row in content["containers"] for profile in ("Default", "Profile 1")
+    ]
+    file.write_text(json.dumps(content))
 for src in Path('Sources/Cra/Services/Import').glob('*.swift'):
     text = src.read_text().replace('Data(contentsOf:', 'PreviewTrace.read(contentsOf:')
     text = text.replace('SQLiteSnapshot(copying:', 'PreviewTrace.snapshot(copying:')
@@ -41,6 +50,7 @@ body = body.replace('Tests/StoreTests.swift', '"$TEST_DIR"/Preview.swift')
 PY
 {
     cat Tests/PiAcceptance/pi14-import/Preview.swift
+    cat Tests/PiAcceptance/pi14-import/LegacyDia.in
     echo
     sed -n '/^private struct ChromiumPreviewPicker: View {/,/^}$/p' Sources/Cra/UI/Onboarding/ImportFlowViews.swift
 } > "$TEST_DIR/Preview.swift"

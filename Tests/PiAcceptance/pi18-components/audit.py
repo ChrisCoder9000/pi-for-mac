@@ -77,7 +77,8 @@ for path in source:
     if re.match(r"resources/(fonts|browsers|licenses|l10n|live-folder-plugins|web|blocklist)/", path):
         if path not in {"resources/blocklist/domains.txt", "resources/blocklist/filters.txt"}:
             expected[path[10:]] = path
-    if path in ("resources/Cra.sdef", "resources/Pi-Space-Reader.html", "resources/PiChangelog.txt"):
+    if path in ("resources/Cra.sdef", "resources/Pi-Space-Reader.html", "resources/PiChangelog.txt",
+                "resources/PiModels.json"):
         expected[path[10:]] = path
     if re.fullmatch(r"resources/app-icons/(arcade|landscape|canary|candy|colorful|early-birds|fluted-glass|hologram|neon|schoolbook)\.png", path):
         expected[path[10:]] = path

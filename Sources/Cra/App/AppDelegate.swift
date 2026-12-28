@@ -352,7 +352,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             // Start browsing without an account, login item or default-browser prompt.
             store.settings.hasSeenImportPrompt = true
             presentLaunchWindows()
-            DispatchQueue.main.async { [weak self] in self?.main?.restoreArcSidebar(firstRun: true) }
+            let choice = firstLaunchChoice
+            firstLaunchChoice = nil
+            DispatchQueue.main.async { [weak self] in
+                guard let main = self?.main else { return }
+                switch choice {
+                case .empty: break
+                case .browsers: main.showImport()
+                case .sidebar(let plan, let revision): main.commitSidebarPreview(plan, expected: revision)
+                case nil: main.restoreArcSidebar(firstRun: true)
+                }
+            }
         } else if needsOnboarding {
             isOnboarding = true
             main.showImport(firstRun: true)
@@ -653,6 +663,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// A fresh install runs Dia's onboarding (cover, default browser, privacy,
     /// import, pinned tabs, personalization, outro).
     /// This launch shows the onboarding, until it ends: the sidebar's sharing card waits.
+    var firstLaunchChoice: PiFirstLaunch.Choice?
     private(set) var isOnboarding = false
 
     var needsOnboarding: Bool {
@@ -2772,26 +2783,48 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// is handled like a cra:// URL (a second instance run with CRA_DATA_DIR
     /// cannot receive cra:// URLs, which LaunchServices routes to the installed app).
     private var commandFileOffset: UInt64 = 0
+    private var readingCommands = false
     private var commandFilePoll: ScheduledWork?
-    private func installCommandFileWatcher() {
-        guard let path = ProcessInfo.processInfo.environment["CRA_COMMAND_FILE"], !path.isEmpty else { return }
-        FileManager.default.createFile(atPath: path, contents: nil)
-        commandFileOffset = (try? FileManager.default.attributesOfItem(atPath: path)[.size] as? UInt64) ?? 0
+    private var preparedCommandFile: String?
+    func prepareCommandFile() -> String? {
+        if let preparedCommandFile { return preparedCommandFile }
+        guard let path = ProcessInfo.processInfo.environment["CRA_COMMAND_FILE"], !path.isEmpty,
+              FileManager.default.createFile(atPath: path, contents: nil) else { return nil }
+        preparedCommandFile = path
         // Emptied now, not when first read: that came after a Copy that writes to the board itself (SelectionTranslator).
         if ProcessInfo.processInfo.environment["CRA_TEST_PASTEBOARD"] != nil { _ = Self.pasteboard }
         // A script writes only after this line: the file above starts empty.
         CraLog.note("pid \(getpid()) reads commands from CRA_COMMAND_FILE")
+        return path
+    }
+
+    /// Leave incomplete lines, or the first command requiring Chromium,
+    /// queued at exactly the same byte offset for the next reader.
+    func pollCommandFile(_ path: String, consume: (URL) -> Bool) {
+        guard !readingCommands, let h = FileHandle(forReadingAtPath: path) else { return }
+        readingCommands = true
+        defer { readingCommands = false; try? h.close() }
+        guard let size = try? h.seekToEnd(), size > commandFileOffset,
+              (try? h.seek(toOffset: commandFileOffset)) != nil else { return }
+        let data = h.readDataToEndOfFile()
+        var start = data.startIndex
+        while let end = data[start...].firstIndex(of: 10) {
+            let line = String(decoding: data[start..<end], as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !line.isEmpty, let u = URL(string: line) {
+                guard consume(u) else { return }
+            }
+            commandFileOffset += UInt64(end - start + 1)
+            start = end + 1
+        }
+    }
+
+    private func installCommandFileWatcher() {
+        guard let path = prepareCommandFile() else { return }
         commandFilePoll = composition.clock.every(0.15) { [weak self] in
-            guard let self, let h = FileHandle(forReadingAtPath: path) else { return }
-            defer { try? h.close() }
-            let size = (try? h.seekToEnd()) ?? 0
-            guard size > self.commandFileOffset else { return }
-            try? h.seek(toOffset: self.commandFileOffset)
-            let data = h.readDataToEndOfFile()
-            self.commandFileOffset = size
-            for line in String(decoding: data, as: UTF8.self).split(separator: "\n") {
-                HitchMonitor.mark(String(line))
-                if let u = URL(string: line.trimmingCharacters(in: .whitespaces)) { self.handleInternalURL(u) }
+            self?.pollCommandFile(path) { url in
+                HitchMonitor.mark(url.absoluteString)
+                self?.handleInternalURL(url)
+                return true
             }
         }
     }

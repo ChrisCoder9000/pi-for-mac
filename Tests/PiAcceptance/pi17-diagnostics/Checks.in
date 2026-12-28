@@ -148,7 +148,12 @@ final class SidebarStore {
         diagnostics: extension SECRET_EXTENSION [id] background
         proxy in SECRET_PROFILE: SECRET_DATA
         Authorization: Bearer SECRET_BEARER
+        token=SECRET_PREFIX"SECRET_SUFFIX
+        task manager end SECRET_TITLE: no row for SECRET_TITLE in ["Tab: SECRET_ROW", "Tab: SECRET_SECOND"]
+        pi://history?search=SECRET_PI chrome://history/?q=SECRET_CHROME
+        https://[2001:db8:0:1::a]:8080/SECRET_IPV6 https://bücher.invalid/SECRET_IDN
         """
+        let gpu = #"{"query":"SECRET_GPU","token":"SECRET_TOKEN","note":"token=SECRET_PREFIX\"SECRET_SUFFIX","row":"task manager end SECRET_TITLE: no row in [\"Tab: SECRET_ROW\"]","ok":true}"#
         for log in [CraLog.file, CraLog.previousFile, AppPaths.log, CraLog.chromiumPreviousFile] {
             try Data(raw.utf8).write(to: log)
         }
@@ -165,7 +170,7 @@ final class SidebarStore {
             store.settings.perfHidesSiteNames = mode == "hidden" || mode == "exclude-tr"
             let prior = Data("previous destination".utf8)
             try prior.write(to: Fixture.zip)
-            Diagnostics.save(pages: raw, gpu: #"{"query":"SECRET_GPU","token":"SECRET_TOKEN","ok":true}"#,
+            Diagnostics.save(pages: raw, gpu: gpu,
                 perf: perf + [("perf/../escape",raw)],
                 perfSites: sites, extensions: ["SECRET_BACKGROUND answered in 8 ms"], store: store, to: nil)
             let after = try Data(contentsOf: Fixture.zip)

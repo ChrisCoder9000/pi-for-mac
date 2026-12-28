@@ -1,0 +1,249 @@
+import AppKit
+import CraCore
+
+// Only the phase constants are AppKit's. The production methods below see this local event.
+struct NSEvent {
+    typealias Phase = AppKit.NSEvent.Phase
+    typealias Mask = AppKit.NSEvent.EventTypeMask
+    typealias Handler = (NSEvent) -> NSEvent?
+    static func addLocalMonitorForEvents(matching: Mask, handler: @escaping Handler) -> Handler { handler }
+    var window: HostWindow?
+    var locationInWindow = CGPoint(x: 60, y: 80)
+    static var isSwipeTrackingFromScrollEventsEnabled = true
+    let phase: Phase
+    let momentumPhase: Phase
+    let scrollingDeltaX, scrollingDeltaY: CGFloat
+    let timestamp: Double
+    let isDirectionInvertedFromDevice, hasPreciseScrollingDeltas: Bool
+
+    init(_ phase: Phase, _ dx: CGFloat = 0, _ dy: CGFloat = 0, _ time: Double = 0,
+         momentum: Phase = [], natural: Bool = true, precise: Bool = true) {
+        self.phase = phase
+        momentumPhase = momentum
+        scrollingDeltaX = natural ? dx : -dx
+        scrollingDeltaY = dy
+        timestamp = time
+        isDirectionInvertedFromDevice = natural
+        hasPreciseScrollingDeltas = precise
+    }
+}
+
+enum CraLog { static func note(_ text: String) {} }
+
+final class NSHapticFeedbackManager {
+    static let defaultPerformer = NSHapticFeedbackManager()
+    enum Pattern { case generic }
+    enum Time { case now }
+    var count = 0
+    func perform(_ pattern: Pattern, performanceTime: Time) { count += 1 }
+}
+
+class NSScrollView {
+    class var isCompatibleWithResponsiveScrolling: Bool { true }
+    var nextResponder: NSScrollView?
+    var received = 0
+    func scrollWheel(with event: NSEvent) { received += 1 }
+}
+
+// LIST
+
+final class Shade: NSScrollView {
+    var onScroll: (NSEvent) -> Void = { _ in }
+// SHADE
+}
+
+final class Peek {
+    enum Look { case idle, settling }
+    enum Reason { case swipe }
+    var swipe = PeekSwipe()
+    var isPeek = true, closingPeek = false, openingPeek = false, isParked = false
+    var swipeLook = Look.idle
+    var debugSwipeClock: TimeInterval?
+    var closePermitted = true
+    var follows = 0, requests = 0
+    var settlements = [CGFloat]()
+    let shade = Shade()
+
+    init() { shade.onScroll = { [weak self] in self?.peekScrolled($0) } }
+    func followSwipe() { follows += 1 }
+    func settleSwipe(from tug: CGFloat) { settlements.append(tug); swipeLook = .settling }
+    func attemptPeekClose(_ reason: Reason) { requests += 1; closingPeek = closePermitted }
+// PEEK
+}
+
+// A monitor is just a closure here. The fake host exposes the same containment queries
+// as the real sidebar. The real controller determines ownership before any page animation.
+final class HostWindow {}
+enum HitchMonitor { static func mark(_ message: String) {} }
+enum SpaceDockView {
+    static func scrollsRow(at point: CGPoint, in window: HostWindow?) -> Bool { false }
+}
+
+final class Monitor {
+    enum Axis { case vertical, horizontal, undecided }
+    enum Pages { case none, spaces }
+    enum Page { case spaces }
+    struct Host {
+        let window: HostWindow
+        let bounds = CGRect(x: 0, y: 0, width: 240, height: 600)
+        func convert(_ point: CGPoint, from: HostWindow?) -> CGPoint { point }
+    }
+    let window = HostWindow()
+    lazy var shell = (sidebarVisible: true, floatingSidebar: false, sidebarHost: Host(window: window))
+    var sidebarUI: (libraryPage: Page?, spaceCreation: Bool?) = (nil, nil)
+    var scrollMonitor: NSEvent.Handler!
+    var swipeAxis = Axis.vertical, swipePages = Pages.spaces
+    var swipeTracking = false, creationSwiping = false
+    var swipeX: CGFloat = 0, swipeY: CGFloat = 0, swipeLiftTime = 0.0
+    var starts = 0, releases = 0
+    var travel: CGFloat = 0
+    func isOverSidebar(_ event: NSEvent) -> Bool {
+        event.window === shell.sidebarHost.window && shell.sidebarHost.bounds.contains(event.locationInWindow)
+    }
+    func listScrolled(_ event: NSEvent) {}
+    func sidebarWheelLines(_ event: NSEvent) -> CGFloat? { nil }
+    func wheelSwitchesSpace(_ event: NSEvent, dx: CGFloat) -> Bool { fatalError("unexpected mouse wheel") }
+    func spacesStripAtEnd(_ event: NSEvent) -> Bool { false }
+    func hideListKnobs(at time: Double) {}
+    func showListKnobs(after delay: Double) {}
+    func beginSpaceSwipe() { starts += 1; swipeTracking = true; travel = 0 }
+    func trackSpaceSwipe(by distance: CGFloat, at time: Double) { travel += distance }
+    func endSpaceSwipe() { releases += 1; swipeTracking = false }
+    func beginCreationSwipe() { fatalError("unexpected creation gesture") }
+    func trackCreationSwipe(by distance: CGFloat, at time: Double) { fatalError("unexpected creation gesture") }
+    func endCreationSwipe() { fatalError("unexpected creation gesture") }
+// MONITOR
+}
+
+@main
+struct Check {
+    static var checks = 0
+    static func check(_ actual: Bool, _ why: String) {
+        precondition(actual, why)
+        checks += 1
+    }
+
+    static func runPeek(natural: Bool) {
+        let taps = NSHapticFeedbackManager.defaultPerformer
+        taps.count = 0
+        let host = Peek()
+        let page = NSScrollView()
+        host.shade.nextResponder = page
+        let send = host.shade.scrollWheel(with:)
+        func pull() {
+            send(NSEvent(.mayBegin))
+            send(NSEvent(.began, 10, 0, 0.01, natural: natural))
+            send(NSEvent(.changed, 90, 0, 0.04, natural: natural))
+            send(NSEvent(.changed, 70, 0, 0.06, natural: natural))
+        }
+        pull()
+        check(host.follows == 3 && taps.count == 1, "one close threshold crossing")
+        send(NSEvent(.cancelled, 0, 0, 0.07))
+        check(host.requests == 0 && host.settlements == [170 * PeekSwipe.tugPerPoint], "cancel above close threshold")
+        send(NSEvent([], 120, 0, 0.08, momentum: .began))
+        send(NSEvent(.ended, 0, 0, 0.09))
+        pull()
+        check(host.follows == 3 && host.settlements.count == 1 && taps.count == 1, "ignore tail and reentry during settle")
+        host.swipeLook = .idle
+        send(NSEvent(.changed, 120, 0, 0.09))
+        check(host.swipe.state == .idle && host.requests == 0 && host.follows == 3, "orphaned change cannot restart")
+        send(NSEvent(.began, 10, 0, 0.1, natural: natural))
+        send(NSEvent(.ended, 0, 0, 0.2))
+        check(host.requests == 0 && host.settlements.count == 2, "fresh short swipe forgets cancelled travel")
+        host.swipeLook = .idle
+        pull()
+        send(NSEvent(.changed, -100, 0, 0.15, natural: natural))
+        send(NSEvent(.ended, 0, 0, 0.16))
+        check(host.requests == 0 && host.settlements.count == 3, "reverse before lifting")
+        host.swipeLook = .idle
+        host.closePermitted = false
+        pull()
+        send(NSEvent(.ended, 0, 0, 0.08))
+        check(host.requests == 1 && !host.closingPeek && host.settlements.count == 4, "pending close confirmation settles")
+        host.swipeLook = .idle
+        host.closePermitted = true
+        pull()
+        send(NSEvent(.ended, 0, 0, 0.08))
+        send(NSEvent(.ended, 0, 0, 0.09))
+        check(host.requests == 2 && host.closingPeek && host.settlements.count == 4, "one committed close")
+        check(taps.count == 4 && host.shade.received == 0 && page.received == 0, "no underlying responder delivery")
+    }
+
+    static func excludedEvents() {
+        let taps = NSHapticFeedbackManager.defaultPerformer
+        taps.count = 0
+        for reason in ["disabled", "wheel", "opening", "closing", "parked", "notPeek", "vertical", "left"] {
+            let host = Peek()
+            NSEvent.isSwipeTrackingFromScrollEventsEnabled = reason != "disabled"
+            host.openingPeek = reason == "opening"
+            host.closingPeek = reason == "closing"
+            host.isParked = reason == "parked"
+            host.isPeek = reason != "notPeek"
+            let send = host.shade.scrollWheel(with:)
+            send(NSEvent(.began, reason == "left" ? -15 : 10, reason == "vertical" ? 30 : 0, 1, precise: reason != "wheel"))
+            send(NSEvent(.changed, 170, 0, 1.05, precise: reason != "wheel"))
+            send(NSEvent(.ended, 0, 0, 1.1, precise: reason != "wheel"))
+            check(host.requests == 0 && host.follows == 0 && host.settlements.isEmpty && taps.count == 0, reason)
+        }
+        NSEvent.isSwipeTrackingFromScrollEventsEnabled = true
+    }
+
+    static func list() {
+        let list = SidebarListScrollView()
+        let parent = NSScrollView()
+        list.nextResponder = parent
+        let send = list.scrollWheel(with:)
+        send(NSEvent(.began, 15, 2))
+        send(NSEvent(.changed, -1, 25))
+        send(NSEvent(.cancelled))
+        check(parent.received == 3 && list.received == 0, "horizontal cancellation stays with parent")
+        send(NSEvent(.began, 2, 15))
+        send(NSEvent(.changed, 25, 1))
+        send(NSEvent(.ended))
+        send(NSEvent([], 20, 1, momentum: .began))
+        send(NSEvent([], 25, 1, momentum: .cancelled))
+        check(parent.received == 3 && list.received == 5, "vertical ownership includes cancelled momentum")
+        send(NSEvent([], 25, 1, momentum: .changed))
+        check(parent.received == 4 && list.received == 5, "cancelled momentum releases owner")
+    }
+
+    static func ownership() {
+        let monitor = Monitor()
+        monitor.installSwipeMonitor()
+        let peek = Peek(), shade = HostWindow(), page = HostWindow()
+        func delivered(_ window: HostWindow, _ source: NSEvent) -> Bool {
+            var event = source
+            event.window = window
+            guard let remaining = monitor.scrollMonitor(event) else { return false }
+            if window === shade { peek.shade.scrollWheel(with: remaining) }
+            return true
+        }
+        check(delivered(monitor.window, NSEvent(.began)), "sidebar touch passes through")
+        check(!delivered(monitor.window, NSEvent(.changed, 40)), "horizontal swipe belongs to Spaces")
+        check(!delivered(monitor.window, NSEvent(.changed, -12, 15)), "reversal keeps owner")
+        check(!delivered(monitor.window, NSEvent(.cancelled)), "sidebar consumes cancellation")
+        check(!delivered(monitor.window, NSEvent([], 12, 1, momentum: .began)), "sidebar consumes its own tail")
+        check(monitor.travel == 28 && monitor.releases == 1, "stop tracking exactly once")
+        for event in [NSEvent(.began, 10, 0, 0.01), NSEvent(.changed, 160, 0, 0.04), NSEvent(.cancelled, 0, 0, 0.05)] {
+            check(delivered(shade, event), "fresh shade gesture reaches Peek")
+        }
+        check(peek.requests == 0 && peek.settlements.count == 1 && monitor.starts == 1, "no simultaneous space and Peek action")
+        check(delivered(monitor.window, NSEvent(.began)), "new sidebar touch")
+        check(!delivered(monitor.window, NSEvent(.changed, 40)), "interruptible swipe begins")
+        check(delivered(page, NSEvent(.mayBegin)) && monitor.releases == 2, "fresh page gesture releases missing end")
+        check(delivered(page, NSEvent([], 0, 20, momentum: .changed)), "page momentum survives stale horizontal owner")
+        monitor.swipePages = .none
+        check(delivered(monitor.window, NSEvent(.began)) && delivered(monitor.window, NSEvent(.changed, 50)),
+              "disabled space swipes pass through")
+        check(monitor.starts == 2, "disabled swipe starts no animation")
+    }
+
+    static func main() {
+        ownership()
+        runPeek(natural: true)
+        runPeek(natural: false)
+        excludedEvents()
+        list()
+        print("PASS \(checks) synthetic Peek and list routing checks")
+    }
+}

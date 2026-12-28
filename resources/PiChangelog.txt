@@ -1,3 +1,17 @@
+Preview 19
+
+On a new profile, you can review a sidebar backup before Chromium starts. Pi also skips optional Google AI setup and avoids checking for Google accounts when there are no Google sign-in cookies.
+
+When you cancel a file picker, Pi returns to the window you were using before the sheet opened.
+
+Dia imports keep tabs, Favorites and archives with their profiles. Choose whether to include older records without a profile.
+
+Removing a Space while editing its name no longer saves an unfinished rename. Recent Downloads hides more unfinished transfers.
+
+The six Library icons follow more precise motion curves.
+
+Diagnostic exports hide internal search queries and Task Manager row titles. Hide Site Names now handles international names and IPv6 addresses.
+
 Preview 18
 
 Pi asks before switching from on-device page translation to Google. Check Options to see whether a language needs a download.

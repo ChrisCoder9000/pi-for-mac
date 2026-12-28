@@ -1285,10 +1285,10 @@ extension AppDelegate {
             main.testDropLink(text, name: nil, row: dict["before"], onto: false, asText: true)
             return true
         }
-        // dropFile=<path>: that file let go in the middle of the shown page, as from the Finder (#593).
+        // dropFile=<path>[&window=<n>]: that file let go in the middle of the chosen window’s page, as from the Finder (#593).
         // installCrx=<path>: what Settings ▸ Extensions ▸ Install from .crx File… does once a file is picked (#1065).
         if let path = dict["installCrx"] { installCrx(URL(fileURLWithPath: path)); return true }
-        if let path = dict["dropFile"], let container = main.currentBrowser?.containerView {
+        if let path = dict["dropFile"], let container = debugWindow(dict).currentBrowser?.containerView {
             PageFileDrop.drop(path, on: container)
             return true
         }

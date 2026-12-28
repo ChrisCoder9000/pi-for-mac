@@ -117,6 +117,7 @@ enum PreviewTrace {
                 try render(browser, profiles: profiles, folder: folder)
             }
             if browser.kind == .dia {
+                try sharedDia(profiles)
                 // Only a presence marker. No protected data or unlock operation.
                 try Data().write(to: profiles[1].dir.appendingPathComponent("tabs.db"))
                 var scope = PiChromiumPreview(profiles: [profiles[1]], tabs: true)

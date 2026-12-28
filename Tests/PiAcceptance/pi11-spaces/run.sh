@@ -13,12 +13,13 @@ ui=Path('Sources/Cra/UI/Sidebar/SpacesManagerView.swift').read_text()
 store=Path('Sources/Cra/Services/SidebarStore.swift').read_text()
 result=(Path(sys.argv[1])/'Cards.in').read_text()
 for key,text,begin,end in [
- ('RENAME',ui,'    private func beginRename(', '    /// For `cra://debug?spacesCard='),
+ ('HANDLE',ui,'    override var mouseDownCanMoveWindow: Bool { false }','\n}'),
+ ('RENAME',ui,'    private func target(of event: NSEvent)', '    /// For `cra://debug?spacesCard='),
  ('MOVE',store,'    func moveSpace(_ id: UUID, to index:', '    /// Two windows can'),
  ('METRICS',ui,'    static let card: CGFloat','    /// The Library'),
  ('DROP',ui,'        if let preview, let to = preview.firstIndex(of: id)', '        return true'),
 ]:
- start=text.index(begin)
+ start=text.index(begin, text.index('private final class SpaceMoveHandle') if key=='HANDLE' else 0)
  result=result.replace('/* '+key+' */',text[start:text.index(end,start)])
 (Path(sys.argv[2])/'Cards.swift').write_text(result)
 PY

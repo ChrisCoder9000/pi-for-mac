@@ -108,6 +108,16 @@ final class DownloadsFolderWatcher {
         free(real)
         guard let d = opendir(base) else { return [] }
         defer { closedir(d) }
+        let directory = dirfd(d)
+        // A standalone movie.part or page.download is a legitimate row in
+        // Arc's tray. Distinguish an in-progress package or a paired transfer
+        // using only top-level metadata. Never open a file or follow a link.
+        func fileSize(_ name: String) -> off_t? {
+            var sibling = stat()
+            guard fstatat(directory, name, &sibling, AT_SYMLINK_NOFOLLOW) == 0,
+                  sibling.st_mode & S_IFMT == S_IFREG else { return nil }
+            return sibling.st_size
+        }
         while let entry = readdir(d) {
             let type = entry.pointee.d_type
             guard type == DT_REG || type == DT_DIR || type == DT_UNKNOWN else { continue }
@@ -117,8 +127,17 @@ final class DownloadsFolderWatcher {
                 let path = prefix + name
                 guard newest.wants(path) else { return }
                 var info = stat()
-                guard lstat(base + "/" + name, &info) == 0, [S_IFREG, S_IFDIR].contains(info.st_mode & S_IFMT),
+                guard fstatat(directory, name, &info, AT_SYMLINK_NOFOLLOW) == 0,
+                      [S_IFREG, S_IFDIR].contains(info.st_mode & S_IFMT),
                       info.st_flags & UInt32(UF_HIDDEN) == 0 else { return }
+                let suffix = (name as NSString).pathExtension.lowercased()
+                if info.st_mode & S_IFMT == S_IFDIR {
+                    if suffix == "download" { return } // Safari's unfinished package.
+                } else {
+                    // Firefox can reserve a zero-byte destination beside its .part file.
+                    if suffix == "part", fileSize((name as NSString).deletingPathExtension) == 0 { return }
+                    if info.st_size == 0, fileSize(name + ".part") != nil || fileSize(name + ".crdownload") != nil { return }
+                }
                 let changed = info.st_mtimespec
                 newest.add(.init(path: path, date: Date(timeIntervalSince1970: Double(changed.tv_sec) + Double(changed.tv_nsec) / 1e9)))
             }

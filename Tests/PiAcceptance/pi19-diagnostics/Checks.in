@@ -1,0 +1,145 @@
+import Foundation
+
+// Only the Chromium, view, localization and filesystem boundaries are synthetic.
+enum CraLog {
+    static var lines = [String]()
+    static func note(_ text: String) { lines.append(text) }
+}
+enum L10n { static func tr(_ key: String) -> String { key } }
+@MainActor enum Diagnostics {}
+@MainActor enum PageProbe {
+    static func refreshRate(_ screen: Int?) -> String { "60Hz" }
+    static func viewState(_ rt: Runtime) -> String { "640x480" }
+}
+
+final class CraBrowser {
+    enum Reply { case normal, duplicate, busy, closed, forbidden }
+    let reply: Reply
+    let allowsCommand: Bool
+    var calls = 0, commands = [String]()
+    var isCreated: Bool { true }
+    var isClosed: Bool { reply == .closed }
+    var isLoading: Bool { false }
+    var title: String { fatalError("page title was read") }
+    var currentURL: String {
+        precondition(reply != .forbidden, "incognito or command-only URL was read")
+        return "https://user:SECRET@runtime.invalid/SECRET_PATH?q=SECRET_QUERY"
+    }
+
+    init(_ reply: Reply = .forbidden, accepts: Bool = false) {
+        self.reply = reply
+        allowsCommand = accepts
+    }
+    func runChromeCommand(_ value: String) -> Bool {
+        commands.append(value)
+        return allowsCommand
+    }
+    func sendDevToolsMethod(_ method: String, params: String, completion: (String?, String?) -> Void) {
+        calls += 1
+        precondition(method == "Runtime.evaluate" && calls == 1)
+        let payload = try! JSONSerialization.jsonObject(with: Data(params.utf8)) as! [String: Any]
+        let expression = payload["expression"] as! String
+        precondition(payload["returnByValue"] as? Bool == true && payload["awaitPromise"] as? Bool == true)
+        precondition(!["document.title", "innerText", "outerHTML", "document.cookie"].contains(where: expression.contains))
+        switch reply {
+        case .forbidden, .closed: fatalError("unexpected page evaluation")
+        case .busy: return
+        case .normal, .duplicate:
+            completion(#"{"result":{"value":"{\"ready\":\"complete\",\"frameRate\":60,\"text\":\"SECRET_TEXT\",\"title\":\"SECRET_TITLE\"}"}}"#, nil)
+            if reply == .duplicate { completion(nil, "SECRET_LATE_REPLY") }
+        }
+    }
+}
+
+struct Runtime { let browser: CraBrowser }
+struct Frame { var isKeyWindow = true, frame = NSZeroRect, screen: Int? = 0 }
+final class MainWindowController {
+    let window: Frame? = Frame()
+    var browsers: MainWindowController! { self }
+    var visibleTabIDs = [UUID]()
+    var runtimes = [UUID: Runtime]()
+    func runtime(for id: UUID) -> Runtime? { runtimes[id] }
+    func embeddedPagesDump() -> String { "synthetic geometry" }
+    var currentBrowser: CraBrowser?
+    var browser: CraBrowser? { currentBrowser }
+    var toasts = [String]()
+    func showToast(_ value: String) { toasts.append(value) }
+}
+
+struct SidebarStore {
+    let privateIDs: Set<UUID>
+    struct Tab {
+        let isPrivate: Bool
+        var url: String {
+            precondition(!isPrivate, "saved private URL was read")
+            return "https://saved.invalid/SECRET_PATH?query=SECRET_SEARCH"
+        }
+    }
+    struct Item { let tab: Tab? }
+    func item(_ id: UUID) -> Item? { Item(tab: Tab(isPrivate: privateIDs.contains(id))) }
+    func isIncognito(item id: UUID) -> Bool { privateIDs.contains(id) }
+}
+
+@MainActor final class TaskRoute {
+    let main = MainWindowController(), other = MainWindowController(), little = MainWindowController()
+    var mainWindows: [MainWindowController] { [main, other] }
+    var littleWindows: [MainWindowController] { [little] }
+
+    func check() {
+        let rejected = CraBrowser(), fallback = CraBrowser(accepts: true), last = CraBrowser(accepts: true)
+        main.currentBrowser = rejected
+        main.runtimes[UUID()] = Runtime(browser: rejected)
+        main.runtimes[UUID()] = Runtime(browser: fallback)
+        other.runtimes[UUID()] = Runtime(browser: last)
+        little.currentBrowser = last
+        openTaskManager()
+        precondition(rejected.commands == ["IDC_TASK_MANAGER"] && fallback.commands == rejected.commands && last.commands.isEmpty)
+        main.runtimes.removeAll()
+        main.currentBrowser = nil
+        other.runtimes.removeAll()
+        openTaskManager()
+        precondition(last.commands == rejected.commands && main.toasts.isEmpty)
+        little.currentBrowser = rejected
+        other.runtimes[UUID()] = Runtime(browser: rejected)
+        openTaskManager()
+        precondition(rejected.commands.count == 2 && main.toasts == ["Open a Page First"])
+        precondition(CraLog.lines.count == 3 && !CraLog.lines.joined().contains("SECRET"))
+        print("PASS R06 Task Manager tried the front page, fell back locally, used Little Pi alone and deduplicated rejected pages.")
+    }
+}
+
+@main @MainActor enum Check {
+    static func main() async {
+        TaskRoute().check()
+        let first = MainWindowController(), second = MainWindowController()
+        let regular = UUID(), hidden = UUID(), dormant = UUID(), absent = UUID()
+        let closed = UUID(), busy = UUID(), last = UUID()
+        first.visibleTabIDs = [regular, hidden, dormant, absent]
+        second.visibleTabIDs = [busy, closed, last]
+        let normal = CraBrowser(.duplicate), privatePage = CraBrowser()
+        first.runtimes = [regular: Runtime(browser: normal), hidden: Runtime(browser: privatePage)]
+        second.runtimes = [busy: Runtime(browser: CraBrowser(.busy)), closed: Runtime(browser: CraBrowser(.closed)),
+                           last: Runtime(browser: CraBrowser(.normal))]
+        let store = SidebarStore(privateIDs: [hidden, absent])
+        let result: String = await withCheckedContinuation { wait in
+            Diagnostics.collectPages(windows: [first, second], store: store) { wait.resume(returning: $0) }
+        }
+        precondition(!result.contains("SECRET"))
+        precondition(CraLog.sitesSeen == ["runtime.invalid", "saved.invalid"])
+        precondition(result.contains("sidebar (incognito), page (incognito)") && result.contains("(incognito), no page"))
+        precondition(result.contains("saved.invalid, no page") && normal.calls == 1 && privatePage.calls == 0)
+        print("PASS R06 No saved or live incognito address was read, no private page evaluated and no page text or title collected.")
+        let probes = result.split(separator: "\n").filter { $0.hasPrefix("  probe ") }
+        precondition(probes.count == 4)
+        for (line, id) in zip(probes, [regular, busy, closed, last]) {
+            precondition(line.contains(id.uuidString.prefix(8)))
+        }
+        precondition(probes[0].contains("frameRate=60") && probes[1].contains("no answer in 3 s"))
+        precondition(probes[2].contains("no browser yet") && probes[3].contains("ready=complete"))
+        print("PASS R06 Page probes retained order across windows, ignored duplicate replies and handled closed and unresponsive renderers.")
+        var names = SiteNames(hosts: CraLog.sitesSeen)
+        let hiddenOutput = names.apply(DiagnosticsRedaction.redact(result, home: "/unused"))
+        precondition(!hiddenOutput.contains(".invalid") && hiddenOutput.contains("site-1") && hiddenOutput.contains("site-2"))
+        print("PASS R06 Hidden page diagnostics replaced runtime and sidebar hosts and retained anonymous geometry.")
+    }
+}

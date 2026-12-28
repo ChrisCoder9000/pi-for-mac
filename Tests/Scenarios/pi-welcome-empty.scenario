@@ -1,11 +1,11 @@
-# Disposable first run. Verify the welcome sheet stays dismissed after two restarts.
+# Disposable first run. Verify the welcome panel stays dismissed after two restarts.
 fresh
 home
 budget rss=900 stalls50=35
 env CRA_ARC_DIR=${DATA}
 wait 2
 cra://debug?windowState=welcome
-expect-log window state welcome: main0 .*sheet=1
+expect-log window state welcome: native welcome visible=1 modal=1
 cra://debug?key=%1B,53,0&target=sheet
 wait 2
 reject-log Arc sidebar restored:

@@ -35,10 +35,15 @@ struct PiChromiumPreview: Equatable, Sendable {
     var icons = false
     var extensions = false
     var signIns = false
+    // Older Dia stored every profile in one file. Missing ownership never
+    // means the current, first, or only selected profile.
+    var diaLegacyFavorites = false
+    var diaUnassigned = false
 
     var folders: Set<String> { Set(profiles.map(\.id)) }
     static func all(_ profiles: [ChromiumProfile]) -> Self {
-        Self(profiles: profiles, bookmarks: true, tabs: true, archive: true, icons: true, extensions: true, signIns: true)
+        Self(profiles: profiles, bookmarks: true, tabs: true, archive: true, icons: true, extensions: true, signIns: true,
+             diaLegacyFavorites: true, diaUnassigned: true)
     }
 
     func iconStores() -> ImportFavicons.Stores {

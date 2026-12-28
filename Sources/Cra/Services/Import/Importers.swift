@@ -116,6 +116,8 @@ struct ImportedArchiveEntry {
     var archivedAt: Date
     var reason: ArchiveReason
     var spaceTitle: String?
+    /// A legacy Dia archive can name its profile even when no sidebar was chosen.
+    var piSourceProfile: String? = nil
     /// Cached favicon file in the source browser, if any.
     var faviconPath: String? = nil
 }
@@ -346,6 +348,7 @@ struct PiImportReview {
         if targets.values.contains(.skip) {
             let omitted = Set(input.spaces.filter { !allowed($0.historySource) }.map { $0.title.lowercased() })
             result.archive.removeAll { entry in
+                if let profile = entry.piSourceProfile { return !allowed(profile) }
                 guard let name = entry.spaceTitle else { return true }
                 return omitted.contains(name.lowercased())
             }
@@ -1138,42 +1141,120 @@ enum DiaImporter {
             addLegacySidebar(to: &plan, supportDir: dir, userData: userData, preview: preview,
                              readTabs: preview == nil || (!current && preview?.tabs == true))
         }
-        if preview?.archive != false { addArchive(to: &plan, supportDir: dir) }
-        if preview?.icons != false {
-            ImportFavicons.attach(to: &plan, folder: "cra-dia-favicons",
-                                  from: preview?.iconStores() ?? ImportSource.Kind.dia.iconStores(dataDir: userData))
+        if preview?.archive != false, mayReadLegacy(preview) {
+            addArchive(to: &plan, supportDir: dir, preview: preview)
+        }
+        if let preview {
+            if preview.icons {
+                for profile in preview.profiles {
+                    ImportFavicons.attach(to: &plan, folder: "cra-dia-favicons",
+                                          from: PiChromiumPreview(profiles: [profile]).iconStores(), profile: profile.id)
+                }
+            }
+        } else {
+            ImportFavicons.attach(to: &plan, folder: "cra-dia-favicons", from: ImportSource.Kind.dia.iconStores(dataDir: userData))
         }
         return plan
     }
 
+    /// Shared exports must be ordinary files inside the selected source.
+    /// In particular, never follow an archive alias to a different profile.
+    private static func legacyData(_ url: URL) -> Data? {
+        guard let info = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
+              info.isRegularFile == true, info.isSymbolicLink != true else { return nil }
+        return try? Data(contentsOf: url)
+    }
+
+    private static func mayReadLegacy(_ preview: PiChromiumPreview?) -> Bool {
+        guard let preview else { return true }
+        return !preview.profiles.isEmpty || preview.diaUnassigned
+    }
+
+    /// The shared file has to be opened as a unit. Check ownership before
+    /// extracting a URL, title, skip notice or icon host. Owner hints never
+    /// supply a path. Unknown, contradictory or malformed hints fail closed.
+    private enum LegacyOwner: Hashable {
+        case excluded, unassigned, selected(ChromiumProfile)
+
+        var profile: ChromiumProfile? {
+            if case .selected(let p) = self { return p }
+            return nil
+        }
+
+        static func resolve(_ nodes: [[String: Any]], preview: PiChromiumPreview?) -> LegacyOwner {
+            guard let preview else { return .unassigned }
+            func identifier(_ value: Any) -> String? {
+                if let name = value as? String { return name }
+                guard let object = value as? [String: Any] else { return nil }
+                let keys = ["_0", "folder", "directoryName", "profileDirectory", "id", "rawValue"]
+                let values = keys.compactMap { object[$0] }
+                guard values.count == 1 else { return nil }
+                return identifier(values[0])
+            }
+            var owner: ChromiumProfile?
+            for node in nodes {
+                let id = node["id"] as? [String: Any] ?? [:]
+                let kind = id["container"] as? [String: Any] ?? [:]
+                let nested = [kind["window"], kind["favorites"]].compactMap { $0 as? [String: Any] }
+                for object in [node, id, kind] + nested {
+                    for (key, value) in object where key.lowercased().hasPrefix("profile") {
+                        guard let folder = identifier(value), let p = preview.profiles.first(where: { $0.id == folder }),
+                              owner == nil || owner == p else { return .excluded }
+                        owner = p
+                    }
+                }
+            }
+            if let owner { return .selected(owner) }
+            return preview.diaUnassigned ? .unassigned : .excluded
+        }
+    }
+
     private static func addLegacySidebar(to plan: inout ImportPlan, supportDir: URL, userData: URL,
                                          preview: PiChromiumPreview?, readTabs: Bool) {
-        // Open tabs and the favorites container.
-        if readTabs, let data = try? Data(contentsOf: supportDir.appendingPathComponent("StorableProfileContainers.json")),
+        let readFavorites = preview?.diaLegacyFavorites ?? readTabs
+        if (readTabs || readFavorites), mayReadLegacy(preview),
+           let data = legacyData(supportDir.appendingPathComponent("StorableProfileContainers.json")),
            let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
            let containers = root["containers"] as? [[String: Any]] {
-            var openTabs: [ImportedItem] = [], openSkipped: [ImportSkip] = []
+            var groups: [LegacyOwner: ImportedSpace] = [:]
+            var order: [LegacyOwner] = []
             for c in containers {
                 let idInfo = c["id"] as? [String: Any]
                 let kind = idInfo?["container"] as? [String: Any]
                 let isFavorites = kind?["favorites"] != nil
+                guard isFavorites ? readFavorites : readTabs else { continue }
                 for tab in c["tabs"] as? [[String: Any]] ?? [] {
                     guard let contents = tab["contents"] as? [[String: Any]] else { continue }
                     for content in contents {
                         guard let variant = content["variant"] as? [String: Any], let web = variant["webContent"] as? [String: Any],
-                              let w = web["_0"] as? [String: Any], let url = w["url"] as? String else { continue }
+                              let w = web["_0"] as? [String: Any] else { continue }
+                        let owner = LegacyOwner.resolve([c, tab, content, w], preview: preview)
+                        guard owner != .excluded, let url = w["url"] as? String else { continue }
+                        if groups[owner] == nil {
+                            let profile = owner.profile.map { ImportedProfile(folder: $0.id, name: $0.name) }
+                            let title = profile.map { "Dia · " + $0.name } ?? (preview == nil ? "Dia" : "Dia · Unassigned")
+                            groups[owner] = ImportedSpace(title: title, emoji: "🌀", theme: nil, profile: profile)
+                            order.append(owner)
+                        }
                         guard ImportedAddress.keeps(url) else {
-                            let skip = ImportSkip.leftOut(url, title: w["title"] as? String ?? "", kind: isFavorites ? .favorites : .tabs)
-                            if isFavorites { plan.skipped += [skip].compactMap { $0 } } else { openSkipped += [skip].compactMap { $0 } }
+                            if let skip = ImportSkip.leftOut(url, title: w["title"] as? String ?? "", kind: isFavorites ? .favorites : .tabs) {
+                                if isFavorites && owner == .unassigned { plan.skipped.append(skip) }
+                                else { groups[owner]?.skipped.append(skip) }
+                            }
                             continue
                         }
                         let item = ImportedItem(pageTitle: w["title"] as? String ?? "", url: url, createdAt: refDate(tab["creationDate"]))
-                        if isFavorites { plan.favorites.append(item) } else { openTabs.append(item) }
+                        if !isFavorites { groups[owner]?.today.append(item) }
+                        else if owner == .unassigned { plan.favorites.append(item) }
+                        else { groups[owner]?.favorites.append(item) }
                     }
                 }
             }
-            if !openTabs.isEmpty { plan.spaces.append(ImportedSpace(title: "Dia", emoji: "🌀", theme: nil, today: openTabs, skipped: openSkipped)) }
-            else { plan.skipped += openSkipped }
+            for owner in order {
+                guard let space = groups[owner] else { continue }
+                if space.today.isEmpty && space.favorites.isEmpty { plan.skipped += space.skipped }
+                else { plan.spaces.append(space) }
+            }
         }
 
         // Bookmarks: Dia keeps imported Arc spaces as folders on the bookmarks bar.
@@ -1181,8 +1262,12 @@ enum DiaImporter {
         let profiles = preview?.profiles.map(\.id) ?? (try? FileManager.default.contentsOfDirectory(atPath: userData.path)) ?? []
         for prof in profiles where prof == "Default" || prof.hasPrefix("Profile ") {
             let start = preview == nil ? 0 : plan.spaces.count
-            let bm = supportDir.appendingPathComponent("User Data/\(prof)/Bookmarks")
-            guard let data = try? Data(contentsOf: bm), let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+            let favoriteStart = plan.favorites.count
+            let profileDir = userData.appendingPathComponent(prof, isDirectory: true)
+            guard !prof.contains("/"),
+                  (try? profileDir.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == false else { continue }
+            let bm = profileDir.appendingPathComponent("Bookmarks")
+            guard let data = legacyData(bm), let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let roots = root["roots"] as? [String: Any], let bar = roots["bookmark_bar"] as? [String: Any] else { continue }
             // The tile a bookmark left out is listed on: favorites for the bar's own and its Favorites folder's.
             var kind = ImportKind.tabs, refused: [ImportSkip] = []
@@ -1227,6 +1312,17 @@ enum DiaImporter {
                 file(refused, in: nil)
             }
             if let profile = preview?.profiles.first(where: { $0.id == prof }) {
+                // Bar favorites belong to this profile, never to the focused
+                // Pi profile or another selected profile with the same name.
+                if plan.favorites.count > favoriteStart {
+                    let favorites = Array(plan.favorites[favoriteStart...])
+                    plan.favorites.removeSubrange(favoriteStart...)
+                    if let i = plan.spaces.firstIndex(where: { $0.profile?.folder == prof }) {
+                        plan.spaces[i].favorites += favorites
+                    } else {
+                        plan.spaces.append(ImportedSpace(title: "Dia · " + profile.name, emoji: "🌀", theme: nil, favorites: favorites))
+                    }
+                }
                 for i in start..<plan.spaces.count {
                     plan.spaces[i].historyFolder = profile.id
                     plan.spaces[i].profile = ImportedProfile(folder: profile.id, name: profile.name)
@@ -1235,16 +1331,20 @@ enum DiaImporter {
         }
     }
 
-    private static func addArchive(to plan: inout ImportPlan, supportDir: URL) {
+    private static func addArchive(to plan: inout ImportPlan, supportDir: URL, preview: PiChromiumPreview?) {
         // Auto-archive store (best effort; shape varies between Dia versions).
-        if let data = try? Data(contentsOf: supportDir.appendingPathComponent("StorableAutoArchive.json")),
+        if let data = legacyData(supportDir.appendingPathComponent("StorableAutoArchive.json")),
            let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
            let containers = root["containers"] as? [[String: Any]] {
             for c in containers {
                 for t in c["archivedTabs"] as? [[String: Any]] ?? [] {
+                    let owner = LegacyOwner.resolve([c, t, t["tab"] as? [String: Any] ?? [:]], preview: preview)
+                    guard owner != .excluded else { continue }
                     if let (url, title) = firstURL(in: t) {
                         plan.archive.append(ImportedArchiveEntry(customTitle: nil, pageTitle: title, url: url,
-                                                                 archivedAt: refDate(t["archivedAt"] ?? t["archiveDate"] ?? t["date"]), reason: .auto, spaceTitle: "Dia"))
+                                                                 archivedAt: refDate(t["archivedAt"] ?? t["archiveDate"] ?? t["date"]), reason: .auto,
+                                                                 spaceTitle: owner.profile.map { "Dia · " + $0.name } ?? "Dia",
+                                                                 piSourceProfile: owner.profile?.id))
                     } else if let (url, title) = anyURL(in: t), let skip = ImportSkip.notAWebPage(url, title: title, kind: .archive) {
                         plan.archiveSkipped.append(skip)
                     }
