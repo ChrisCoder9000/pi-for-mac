@@ -21,10 +21,10 @@ The fixture also checks the generated search entries for the pin and Google
 translation rows, plus the CloudKit, iCloud Drive and unavailable states.
 
 The browser probe uses a temporary home, profile, pasteboard and mock cloud.
-It navigates all 20 pages through existing debug actions and checks the
+It navigates all 21 pages through existing debug actions and checks the
 production row-fit measurements, 684 × 650 pt Classic window and return
-to the account tab after reopening. Zero-row readouts cover window size
-only. A row-fit failure reports the exceeded line or image budget. Text
+to the account tab after reopening. Every destination must report rows. The minimums include three icon rows,
+eleven preview controls and one hundred shortcut rows. A row-fit failure reports the exceeded line or image budget. Text
 that wraps over budget may still be readable. The release build needs debug commands
 enabled to run this check. The browser smoke test is sequential and does not
 exercise keyboard events, the foreground app, or external accounts. No Arc

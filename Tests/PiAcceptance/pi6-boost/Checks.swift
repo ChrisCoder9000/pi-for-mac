@@ -53,6 +53,18 @@ import CraCore
             try store.recoverAppearance(style)
             let inert = copies[0]
             precondition(inert.id != style.id && !inert.enabled && events.isEmpty)
+            // The Code view is native. Restricted pages are rejected before creating
+            // an editor, including a non-web URL with an otherwise matching site.
+            let previous = store.boosts
+            for blocked in ["pi://settings", "chrome://chrome-urls", "about:blank",
+                            "file://fixture.invalid/document", "chrome://fixture.invalid", "pi://fixture.invalid"] {
+                precondition(!BoostStore.canBoost(blocked))
+                precondition(store.editorBoost(for: blocked, id: nil) == nil)
+                precondition(store.editorBoost(for: blocked, id: inert.id) == nil)
+            }
+            precondition(store.boosts == previous && events.isEmpty)
+            precondition(store.editorBoost(for: url, id: inert.id) == inert)
+            print("PASS restricted URL guard for new and existing Boosts, matching HTTPS site accepted")
             precondition(inert.css.isEmpty && inert.js.isEmpty && inert.zapped.isEmpty)
             precondition(inert.pendingSource?.css == css && inert.pendingSource?.js == script)
             precondition(inert.pendingSource?.zapped == [selector] && inert.brightness == 55)

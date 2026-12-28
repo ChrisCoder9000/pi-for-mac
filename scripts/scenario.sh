@@ -442,6 +442,11 @@ if grep -q '^data-symlink$' "$FILE"; then
   APP_DATA="$OUT/data-link"
   rm -f "$APP_DATA" && ln -s "$DATA" "$APP_DATA"
 fi
+# A foreground test still needs the disposable profile and test key store.
+# HitchMonitor checks the screen name, command file and both directory paths.
+if grep -q '^env PI_TEST_FOREGROUND=1$' "$FILE"; then
+  app_env+=(PI_DATA_DIR="$APP_DATA")
+fi
 # Past onboarding, and nothing taken from this Mac's Arc (its toolbar default) unless asked.
 if ! grep -q '^fresh' "$FILE" && [ ! -f "$DATA/settings.json" ]; then
   echo '{"hasSeenImportPrompt": true, "toolbarDefaultMigrated": true, "showToolbar": false}' > "$DATA/settings.json"

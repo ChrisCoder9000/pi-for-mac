@@ -263,6 +263,19 @@ final class JSONStore<T: Codable>: @unchecked Sendable {
         return persistenceQueue.sync { write(value) }
     }
 
+    /// A privacy deletion or explicit undo must not rotate the discarded
+    /// addresses into a second copy, even when the new bytes are unchanged.
+    @discardableResult
+    func saveErasingPrevious(_ value: T) -> Bool {
+        cancelPending()
+        return persistenceQueue.sync { write(value, erasePrevious: true) }
+    }
+
+    func saveErasingPreviousAsync(_ value: T) {
+        cancelPending()
+        persistenceQueue.async { [self] in _ = write(value, erasePrevious: true) }
+    }
+
     /// Deletes the file and its .bak, after any write in flight; a save still waiting out its delay never writes.
     func remove() {
         cancelPending()
@@ -350,7 +363,7 @@ final class JSONStore<T: Codable>: @unchecked Sendable {
     /// Writes `data` over the file at `url` atomically, keeping the previous version as `<name>.bak`.
     /// The existing file is hard-linked (or copied) to a temp backup and renamed over `.bak` before
     /// the new temp file is renamed over `url` in one syscall, so `url` is never missing mid-write.
-    static func replace(_ url: URL, with data: Data, afterBackup: (() throws -> Void)? = nil) throws {
+    static func replace(_ url: URL, with data: Data, keepBackup: Bool = true, afterBackup: (() throws -> Void)? = nil) throws {
         let fm = FileManager.default
         var isDir: ObjCBool = false
         let exists = fm.fileExists(atPath: url.path, isDirectory: &isDir)
@@ -367,7 +380,7 @@ final class JSONStore<T: Codable>: @unchecked Sendable {
             try? fm.removeItem(at: tmp)
             if createdBakTmp { try? fm.removeItem(at: bakTmp) }
         }
-        if exists {
+        if exists && keepBackup {
             if link(url.path, bakTmp.path) == 0 {
                 createdBakTmp = true
             } else {
@@ -387,7 +400,7 @@ final class JSONStore<T: Codable>: @unchecked Sendable {
 
     /// Encodes and writes at once; only on `persistenceQueue`.
     @discardableResult
-    func write(_ value: T) -> Bool {
+    func write(_ value: T, erasePrevious: Bool = false) -> Bool {
         let started = Perf.now()
         defer { Perf.time(.jsonSave, ms: Perf.ms(since: started)) }
         let data: Data
@@ -395,11 +408,18 @@ final class JSONStore<T: Codable>: @unchecked Sendable {
             CraLog.fault("\(url.lastPathComponent) not saved, encoding failed: \(error)")
             return false
         }
+        if erasePrevious {
+            let backup = url.appendingPathExtension("bak")
+            if unlink(backup.path) != 0 && errno != ENOENT {
+                CraLog.fault("Could not remove the previous local history backup")
+                return false
+            }
+        }
         let digest = SHA256.hash(data: data)
         // The same bytes are on disk already: no write, no .bak swap, nothing for a backup or a virus scanner to read.
         if let written, written.digest == digest, let now = FileStamp(url), now == written.stamp { return true }
         do {
-            try Self.replace(url, with: data)
+            try Self.replace(url, with: data, keepBackup: !erasePrevious)
             written = FileStamp(url).map { WrittenFile(digest: digest, stamp: $0) }
             Perf.count(.fileSaved, url.lastPathComponent)
             return true

@@ -9,7 +9,7 @@ out.mkdir(parents=True, exist_ok=True)
 info=plistlib.loads((app/"Contents/Info.plist").read_bytes())
 print("Build", info["CFBundleShortVersionString"], info["CFBundleVersion"], lang, flush=True)
 assert 'Applications' not in app.parts and plistlib.loads((app/'Contents/Info.plist').read_bytes())['CFBundleIdentifier']=='local.pi.desktop'
-panes = 'sync general profiles design/addressBar design/sidebar design/pages design/appIcon design/commandBar tabs/previews tabs/behavior tabs/newTabs tabs/views ai/max ai/agents shortcuts system/about system/environment system/reports privacy extensions'.split()
+panes = 'sync general profiles design/addressBar design/sidebar design/pages design/appIcon design/commandBar tabs/previews tabs/behavior tabs/newTabs tabs/views tabs/containers ai/max ai/agents shortcuts system/about system/environment system/reports privacy extensions'.split()
 with tempfile.TemporaryDirectory(prefix='pi18-preferences-',dir=out) as tmp:
     root = Path(tmp)
     home = root/'home'
@@ -61,7 +61,7 @@ with tempfile.TemporaryDirectory(prefix='pi18-preferences-',dir=out) as tmp:
                     errors.append(pane)
                 else:
                     count=int(match.group(1))
-                    if count==0 and pane not in ('design/appIcon','tabs/previews','shortcuts'):
+                    if count < {'design/appIcon': 3, 'tabs/previews': 11, 'shortcuts': 100}.get(pane, 1):
                         errors.append(pane)
                     measurements+=count
             print('Observed',len(panes),'panes,', measurements, 'row measurements, exceptions',errors,flush=True)

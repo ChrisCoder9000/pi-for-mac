@@ -16,6 +16,34 @@ enum PageDropActivation {
 
     private typealias BoolIMP = @convention(c) (AnyObject, Selector, NSDraggingInfo) -> Bool
 
+    /// Dropping files onto an inactive page can transfer Chromium's input
+    /// focus even when the user has left the keyboard in a sibling window.
+    /// Keep a claim only for the exact page that had the keyboard. Never
+    /// claim it from another application, field, split pane or sheet.
+    private static func siblingFocus(for info: NSDraggingInfo) -> (@MainActor () -> Void)? {
+        guard NSApp.isActive, info.draggingSource == nil,
+              let destination = info.draggingDestinationWindow as? CraWindow,
+              let prior = NSApp.keyWindow as? CraWindow, prior !== destination,
+              let controller = prior.windowController as? MainWindowController,
+              let runtime = controller.browsers.visibleRuntime,
+              let view = runtime.pageViews.last, view.window === prior,
+              let responder = EmbeddedPages.renderView(in: view), prior.firstResponder === responder,
+              info.draggingPasteboard.availableType(from: [.fileURL]) != nil else { return nil }
+        let browser = runtime.browser
+        return { [weak prior, weak destination, weak responder, weak browser] in
+            guard NSApp.isActive, let prior, let destination, let responder, let browser,
+                  prior.isVisible, prior.isOnActiveSpace, !prior.isMiniaturized, prior.canBecomeKey,
+                  prior.attachedSheet == nil, destination.attachedSheet == nil,
+                  NSApp.keyWindow === prior || NSApp.keyWindow === destination,
+                  prior.firstResponder === responder, responder.window === prior,
+                  let controller = prior.windowController as? MainWindowController,
+                  controller.browsers.visibleRuntime?.browser === browser,
+                  !controller.commandBar.isOpen, controller.frontPeek == nil else { return }
+            if destination.isKeyWindow { prior.makeKey() }
+            if prior.isKeyWindow, prior.firstResponder === responder { browser.setFocused(true) }
+        }
+    }
+
     static func install(on page: NSView) {
         guard !patched, NSStringFromClass(type(of: page)) == "WebContentsViewCocoa" else { return }
         patched = true
@@ -30,7 +58,11 @@ enum PageDropActivation {
                 ActivationGate.refusing += 1
                 return true
             }
+            let restore = MainActor.assumeIsolated { siblingFocus(for: info) }
             let taken = original(obj, sel, info)
+            if taken, let restore {
+                DispatchQueue.main.async { restore() }
+            }
             if refuse {
                 DispatchQueue.main.asyncAfter(deadline: .now() + settle) {
                     ActivationGate.refusing -= 1

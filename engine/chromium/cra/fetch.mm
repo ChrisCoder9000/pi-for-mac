@@ -5,7 +5,9 @@
 #include <memory>
 #include <set>
 #include <string>
+#include <vector>
 
+#include "base/functional/bind.h"
 #include "base/strings/sys_string_conversions.h"
 #include "base/time/time.h"
 #include "chrome/browser/profiles/profile.h"
@@ -14,6 +16,7 @@
 #include "net/cookies/site_for_cookies.h"
 #include "net/http/http_response_headers.h"
 #include "net/traffic_annotation/network_traffic_annotation.h"
+#include "net/url_request/redirect_info.h"
 #include "services/network/public/cpp/resource_request.h"
 #include "services/network/public/cpp/simple_url_loader.h"
 #include "services/network/public/mojom/url_response_head.mojom.h"
@@ -42,6 +45,15 @@ constexpr net::NetworkTrafficAnnotationTag kTraffic = net::DefineNetworkTrafficA
 std::set<std::unique_ptr<network::SimpleURLLoader>>& InFlight() {
   static auto* loaders = new std::set<std::unique_ptr<network::SimpleURLLoader>>();
   return *loaders;
+}
+
+void ReleaseLoader(network::SimpleURLLoader* loader) {
+  for (auto it = InFlight().begin(); it != InFlight().end(); ++it) {
+    if (it->get() == loader) {
+      InFlight().erase(it);
+      return;
+    }
+  }
 }
 
 }  // namespace
@@ -73,6 +85,22 @@ void Fetch(Profile* profile, const GURL& url, NSDictionary<NSString*, NSString*>
   }
   if (restricted) {
     loader->SetTimeoutDuration(base::Seconds(20));
+    // SimpleURLLoader can follow a redirect even with kManual on the
+    // ResourceRequest. End this loader in the redirect callback, before
+    // FollowRedirect. Pi checks the next URL against the plug-in grant and
+    // decides whether to issue a fresh GET. Never forward a POST body.
+    loader->SetOnRedirectCallback(base::BindRepeating(
+        [](network::SimpleURLLoader* loader, FetchDone done, const GURL&,
+           const net::RedirectInfo& redirect, const network::mojom::URLResponseHead&,
+           std::vector<std::string>*) {
+          NSInteger status = redirect.status_code;
+          NSString* destination = base::SysUTF8ToNSString(redirect.new_url.spec());
+          dispatch_async(dispatch_get_main_queue(), ^{
+            done(status, destination, @"", @"");
+          });
+          ReleaseLoader(loader);
+        },
+        loader, answer));
   }
   InFlight().insert(std::move(owned));
   auto factory = profile->GetDefaultStoragePartition()->GetURLLoaderFactoryForBrowserProcess();
@@ -97,12 +125,7 @@ void Fetch(Profile* profile, const GURL& url, NSDictionary<NSString*, NSString*>
             NSString* mime = head ? base::SysUTF8ToNSString(head->mime_type) : @"";
             NSString* text = body ? (base::SysUTF8ToNSString(*body) ?: @"") : @"";
             NSString* where = base::SysUTF8ToNSString(final_url.spec());
-            for (auto it = InFlight().begin(); it != InFlight().end(); ++it) {
-              if (it->get() == loader) {
-                InFlight().erase(it);
-                break;
-              }
-            }
+            ReleaseLoader(loader);
             dispatch_async(dispatch_get_main_queue(), ^{
               answer(status, where, mime, text);
             });

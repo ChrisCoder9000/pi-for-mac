@@ -47,7 +47,7 @@ final class SoftwareUpdater: NSObject {
     private(set) var lastCheckDate: Date?
     @ObservationIgnored private var feedURL: String?
     @ObservationIgnored private var changelog: SoftwareUpdater?
-    @ObservationIgnored private var shouldShowNotes = false
+    @ObservationIgnored private(set) var shouldShowNotes = false
 
     /// This launch came from an automatic restart, so it should not take focus.
     private(set) var launchedByAutoUpdate = false

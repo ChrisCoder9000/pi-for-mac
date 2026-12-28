@@ -653,7 +653,7 @@ private struct PiReviewStep: View {
                         row("Learned choices", "\(plan.commandBarPicks.count) source records shared across Pi profiles. Existing choices win.", "magnifyingglass")
                     }
                     if !plan.commandBarPicks.isEmpty || model.historySelected {
-                        Text("You can undo the latest local suggestions import from the browser chooser. Chromium history stays in place.")
+                        Text("Undo imported visits in Archive → Imported History and local suggestions in the browser chooser. Chromium history stays in place.")
                             .font(.caption).foregroundStyle(c.caption).fixedSize(horizontal: false, vertical: true)
                     }
                     if plan.hasPreferences { row("Preferences", "Apply available browser settings to Pi", "slider.horizontal.3") }

@@ -435,7 +435,8 @@ private enum BoostStyle {
     // The Code view uses neutral grays, unlike the subtly tinted main panel.
     static let codeHeader = Color(white: 247 / 255)
     static let codeButton = Color(white: 237 / 255)
-    static let ink = Color(white: 0.2)
+    static let headerInk = Color(white: 0.17)
+    static let ink = Color(white: 0.24)
     static let secondary = Color(white: 0.55)
 }
 
@@ -453,7 +454,7 @@ private struct BoostEditorView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            header.overlay(alignment: .bottom) { Divider().opacity(0.4) }
+            header.overlay(alignment: .bottom) { Divider().opacity(model.showingCode ? 0.1 : 0.4) }
             if model.showingCode { code } else { controls }
         }
         // Arc lays the panel out at its final width and keeps it centred while the window
@@ -482,10 +483,10 @@ private struct BoostEditorView: View {
                 HStack {
                     Button { model.setCode(false) } label: {
                         HStack { Image(systemName: "arrow.left"); Text(L10n.tr("Back")) }
-                            .font(.system(size: 12, weight: .semibold))
-                            .padding(.horizontal, 15).frame(height: 40).contentShape(Rectangle())
+                            .font(.system(size: 12, weight: .bold))
+                            .padding(.horizontal, 14).frame(height: 40).contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain).foregroundStyle(BoostStyle.ink)
+                    .buttonStyle(.plain).foregroundStyle(BoostStyle.headerInk)
                     Spacer()
                 }
             }
@@ -525,8 +526,8 @@ private struct BoostEditorView: View {
                 .disabled(!BoostInstall.canShare(model.boost))
                 Button(L10n.tr("All Boosts…")) { NotificationCenter.default.post(name: .craShowBoostsLibrary, object: nil) }
             } label: {
-                HStack(spacing: 9) {
-                    Text(model.boost.name).font(.system(size: 13, weight: .medium)).foregroundStyle(Color(white: 0.145)).lineLimit(1)
+                HStack(spacing: 8) {
+                    Text(model.boost.name).font(.system(size: 13, weight: .medium)).foregroundStyle(BoostStyle.headerInk).lineLimit(1)
                     Image(systemName: "chevron.down").font(.system(size: 13, weight: .medium)).foregroundStyle(BoostStyle.secondary)
                 }
             }
@@ -638,15 +639,16 @@ private struct BoostEditorView: View {
     }
 
     private var fonts: some View {
-        let columns = Array(repeating: GridItem(.fixed(26), spacing: 1.5), count: 5)
+        let columns = Array(repeating: GridItem(.fixed(26), spacing: 1.75), count: 5)
         return LazyVGrid(columns: columns, spacing: 0) {
             ForEach(Boost.editorFontIndices, id: \.self) { i in
                 Button { model.change { $0.font = $0.font == i ? nil : i } } label: {
                     Hovering { hovered in BoostFontCell(index: i, selected: model.boost.font == i, hovered: hovered) }
                 }
-                .buttonStyle(.plain).help(BoostFontCell.name(i))
+                .buttonStyle(.plain).help(BoostFontCell.name(i)).accessibilityLabel(BoostFontCell.name(i))
             }
         }
+        // Five 26 pt cells and four 1.75 pt gutters leave 5 pt on each side.
         .padding(.vertical, 8).padding(.horizontal, 5)
         .frame(width: 147)
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.white).shadow(color: .black.opacity(0.12), radius: 5, y: 1))
@@ -669,7 +671,8 @@ private struct BoostEditorView: View {
 
     private func cycleLabel(_ title: String, color: Color? = nil) -> some View {
         Hovering { hovered in
-            Text(title).font(BoostStyle.actionLabel)
+            Text(title).font(BoostStyle.actionLabel).tracking(0.2)
+                .offset(x: -0.5, y: 0.5)
                 .foregroundStyle(color == nil ? BoostStyle.ink : .white)
                 .frame(maxWidth: .infinity, minHeight: 38, maxHeight: 38)
                 .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
@@ -681,7 +684,7 @@ private struct BoostEditorView: View {
     private func wide(_ title: String, symbol: String, badge: String, on: Bool = false) -> some View {
         Hovering { hovered in
             HStack {
-                Text(title).font(BoostStyle.actionLabel)
+                Text(title).font(BoostStyle.actionLabel).tracking(0.2).offset(y: 0.5)
                 Spacer()
                 if badge.isEmpty {
                     Image(systemName: symbol).font(BoostStyle.actionSymbol)
@@ -794,7 +797,10 @@ private struct BoostEditorView: View {
                 Spacer()
             }
             .padding(.horizontal, 15)
+            // Center the tools in the remaining 68 pt below the top divider.
+            .padding(.top, 1)
             .frame(height: 69).background(Color.white)
+            .overlay(alignment: .top) { Divider().opacity(0.6) }
         }
         .frame(width: 480)
     }
@@ -828,13 +834,15 @@ struct BoostFontCell: View {
     let index: Int
     var selected = false
     var hovered = false
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
-        // The glyphs' own outline is centred, not the font's line box: Rockwell, Snell Roundhand
-        // and the others with tall ascenders or deep descenders sat up to 2 pt off (#478).
-        // Arc marks the picked font, and the one under the pointer, with a grey disc; the glyph stays grey (#1045).
-        Image(nsImage: Self.glyphs[index]).renderingMode(.template)
-            .foregroundStyle(Color(white: 0.6))
+        let sample = Self.samples[index]
+        Text(verbatim: "Aa")
+            .font(sample.font)
+            .fixedSize()
+            .offset(sample.shift)
+            .foregroundStyle(Color(white: contrast == .increased ? 0.38 : 0.64))
             .frame(width: 26, height: 26)
             .background(Circle().fill(BoostEditorLook.fontDisc(picked: selected, hovered: hovered).map(BoostStyle.color) ?? .clear))
             .contentShape(Rectangle())
@@ -851,8 +859,21 @@ struct BoostFontCell: View {
         }
     }
 
-    /// "Aa" in each of the editor's fonts, cropped to its ink.
-    private static let glyphs: [NSImage] = Boost.fonts.map { image(font(css: $0, size: 12)) }
+    /// Keep native text metrics for each face. In some script fonts the glyphs sit
+    /// far off the line center. Leave sub-point differences alone and round larger
+    /// corrections toward zero in half points to keep the preview crisp at 2×.
+    private static let samples = Boost.fonts.map { css -> (font: Font, shift: CGSize) in
+        let face = font(css: css, size: 12)
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: "Aa", attributes: [.font: face]))
+        let ink = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
+        let advance = CTLineGetTypographicBounds(line, nil, nil, nil)
+        let dx = advance / 2 - ink.midX
+        let dy = ink.midY - (face.ascender + face.descender) / 2
+        func align(_ value: CGFloat) -> CGFloat {
+            abs(value) >= 1 ? (value * 2).rounded(.towardZero) / 2 : 0
+        }
+        return (Font(face), CGSize(width: align(dx), height: align(dy)))
+    }
 
     /// The page's CSS family as a Mac font: the system's own designs for the ui-* names.
     static func font(css name: String, size: CGFloat = 13) -> NSFont {
@@ -867,19 +888,6 @@ struct BoostFontCell: View {
         case "ui-monospace": return design(.monospaced)
         default: return NSFontManager.shared.font(withFamily: name, traits: [], weight: 5, size: size) ?? NSFont(name: name, size: size) ?? system
         }
-    }
-
-    private static func image(_ font: NSFont) -> NSImage {
-        let line = CTLineCreateWithAttributedString(NSAttributedString(string: "Aa", attributes: [.font: font]))
-        let ink = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds).integral
-        let img = NSImage(size: ink.size, flipped: false) { _ in
-            guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
-            ctx.textPosition = CGPoint(x: -ink.minX, y: -ink.minY)
-            CTLineDraw(line, ctx)
-            return true
-        }
-        img.isTemplate = true
-        return img
     }
 
     /// cra://debug?boostFonts=1 (#478): each cell drawn on its own, and how far its ink sits from
@@ -942,6 +950,19 @@ private struct ColorWheel: View {
 
     private static let draggedScale: CGFloat = 1.16
 
+    /// The brushed rim catches its brightest reflection just right of bottom center.
+    private static let metal = AngularGradient(stops: [
+        .init(color: Color(white: 0.9), location: 0),
+        .init(color: Color(white: 0.2), location: 0.125),
+        .init(color: Color(white: 0.35), location: 0.25),
+        .init(color: Color(white: 0.4), location: 0.375),
+        .init(color: Color(white: 0.43), location: 0.5),
+        .init(color: Color(white: 0.61), location: 0.625),
+        .init(color: Color(white: 0.95), location: 0.74),
+        .init(color: Color(white: 0.86), location: 0.865),
+        .init(color: Color(white: 0.9), location: 1)
+    ], center: .center, angle: .degrees(180))
+
     private var spectrum: AngularGradient {
         AngularGradient(stops: BoostWheel.ringGradient.map {
             .init(color: Color(red: $0.1, green: $0.2, blue: $0.3), location: $0.0)
@@ -990,7 +1011,7 @@ private struct ColorWheel: View {
                     if active {
                         spectrum.opacity(0.06)
                     } else {
-                        LinearGradient(colors: [Color(white: 0.95), .white], startPoint: .top, endPoint: .center)
+                        LinearGradient(colors: [Color(white: 0.95), Color(white: 0.99)], startPoint: .top, endPoint: .center)
                     }
                     Canvas { ctx, s in
                         for x in stride(from: 3.0, to: s.width - 3, by: 4) {
@@ -1023,8 +1044,7 @@ private struct ColorWheel: View {
                     // Arc's frame: brushed metal, dark at the top left and right, light at the bottom.
                     RoundedRectangle(cornerRadius: 18, style: .continuous)
                         .inset(by: 3.5)
-                        .stroke(AngularGradient(colors: [Color(white: 0.85), Color(white: 0.22), Color(white: 0.37), Color(white: 0.37),
-                                                         Color(white: 0.37), Color(white: 0.64), Color(white: 0.87), Color(white: 0.85), Color(white: 0.85)], center: .center, angle: .degrees(180)), lineWidth: 7)
+                        .stroke(Self.metal, lineWidth: 7)
                 }
                 handle(.small, accentHSB).position(small)
                 handle(.big, tint).position(big)

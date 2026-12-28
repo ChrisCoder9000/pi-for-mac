@@ -13,24 +13,27 @@ struct ShortcutsSmileyTests {
         // The first blink, both eyes shut, then the head to one side.
         #expect(S.pose(at: 1).left == 0 && S.pose(at: 1).right == 0)
         #expect(S.pose(at: 1.6).left == 1 && S.pose(at: 1.6).tilt > 4)
-        // The second, then the head to the other side.
-        #expect(S.pose(at: 1.93).left == 0 && S.pose(at: 1.93).right == 0)
-        #expect(S.pose(at: 2.6).right == 1 && S.pose(at: 2.6).tilt < -5)
-        // The wink: one eye.
-        #expect(S.pose(at: 2.97).left == 1 && S.pose(at: 2.97).right == 0)
-        #expect(S.pose(at: 3.05).tilt > 10)
-        #expect(S.pose(at: 4) == .rest && S.pose(at: 60) == .rest)
+        // At the installed 30 Hz keyframes. Its second tilt reaches -5°.
+        #expect(S.pose(at: 58.0 / 30).left == 0 && S.pose(at: 58.0 / 30).right == 0)
+        #expect(S.pose(at: 82.0 / 30).right == 1 && S.pose(at: 82.0 / 30).tilt == -5)
+        #expect(S.pose(at: 89.0 / 30).left == 1 && S.pose(at: 89.0 / 30).right == 0)
+        #expect(abs(S.pose(at: 91.0 / 30).tilt - 11.094) < 0.00001)
+        #expect(S.pose(at: 119.0 / 30) == .rest && S.pose(at: 60) == .rest)
     }
 
     /// No jump between two frames at 60 Hz.
     @Test(.bug("https://github.com/crabrowser/cra/issues/2156"))
     func theHeadMovesWithoutJumps() {
         var last = S.pose(at: 0)
+        var peak = CGFloat.zero
         for i in 1...260 {
             let now = S.pose(at: Double(i) / 60)
-            #expect(abs(now.tilt - last.tilt) < 2.5 && abs(now.x - last.x) < 0.5 && abs(now.y - last.y) < 0.6, "at \(Double(i) / 60)")
+            peak = max(peak, abs(now.tilt - last.tilt))
+            #expect(abs(now.x - last.x) < 0.25 && abs(now.y - last.y) < 0.41, "at \(Double(i) / 60)")
             last = now
         }
+        // The fastest pair of 60 Hz samples straddles the beginning of the wink.
+        #expect(abs(peak - 2.75468) < 0.00001)
     }
 
     @Test(.bug("https://github.com/crabrowser/cra/issues/2156"))

@@ -1,0 +1,21 @@
+# On a blank returning launch, route the first key through the application's
+# native event queue, before the Chromium run loop and its shortcut monitors.
+home
+arg --host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1
+seed settings.json {"hasSeenImportPrompt":true,"searchSuggestions":false}
+expect-log Pi empty window ready before Chromium
+wait 1
+cra://debug?key=t,17,1048576&target=idle
+wait 2
+expect-log secure dns: automatic, no provider \(system resolver\)
+cra://debug?commandBarKeys=first
+expect-log command bar keys first: open=1
+cra://debug?commandBarEdit=${ORIGIN}/page.html?n=first-key
+wait 0.4
+cra://debug?key=%0D,36,0
+expect-log n=first-key HTTP
+wait 1
+cra://debug?commandBarKeys=closed
+expect-log command bar keys closed: open=0
+cra://debug?checkStore=1
+reject-log fault:

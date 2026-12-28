@@ -6,6 +6,7 @@ import CraEngine
 @objc(CraBrowserApplication)
 final class CraBrowserApplication: CraApplication {
     override func sendEvent(_ event: NSEvent) {
+        if (delegate as? AppDelegate)?.emptyLaunch?.capture(event) == true { return }
         if event.type == .keyDown { ArcTooltipController.shared.keyDown(event) }
         if event.type == .keyDown, event.modifierFlags.contains([.command, .shift]),
            let target = event.window ?? keyWindow,
@@ -102,6 +103,10 @@ MainActor.assumeIsolated {
     if !MenuBarMode.showsInDockAtLaunch(startedByAppLauncher: WebAppLaunch.startedByLauncher(arguments: CommandLine.arguments)) {
         app.setActivationPolicy(.accessory)
     }
+    // Take the lease before constructing the store so a second copy cannot
+    // cache a stale sidebar while the first is waiting for its initial input.
+    let startupLease = Bundle.main.bundleIdentifier == "local.pi.desktop"
+        ? PiStartupLease.reserve(in: AppPaths.supportDir) : nil
     let delegate = AppDelegate()
     app.delegate = delegate
     // And stays Cra's: Chrome's AppController, made on first use, would take it (#2069).
@@ -128,6 +133,7 @@ MainActor.assumeIsolated {
     CraLog.startSession(owner: initiallyFree)
     if initiallyFree {
         PiFirstLaunch.offer(to: delegate)
+        if startupLease != nil, profileAvailable() { delegate.presentEmptyWindowIfPossible() }
     }
 
     // Passwords and cookies staged by the import go into the profile while no
@@ -219,6 +225,7 @@ MainActor.assumeIsolated {
     var ready = false
     CraEngineRuntime.whenReady {
         ready = true
+        if let startupLease { close(startupLease) }
         ChromiumFilterLists.finishStartupProfileInstall()
         ChromiumBluetoothCache.install()
         ChromiumHistorySwipe.install()
@@ -274,4 +281,5 @@ MainActor.assumeIsolated {
     CraLog.flush()
     delegate.applicationWillShutdown()
     CraEngineRuntime.shutdown()
+    SidebarStore.wholeHistory.didShutDownEngine()
 }

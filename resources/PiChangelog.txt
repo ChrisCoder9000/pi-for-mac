@@ -1,3 +1,13 @@
+Preview 20
+
+Pi can now show an empty window before starting Chromium. Your first click, shortcut or link starts the browser. Windows with tabs to restore still load right away.
+
+Choose Individual visits when importing history. Search dated visits and undo a batch for the current profile in Archive → Imported History. Browser history totals remain a separate choice.
+
+If Pi quits unexpectedly during a history import, it can recover visits that Chromium accepted but had not yet saved.
+
+Classic Settings adds quicker access to Previews and app icons. Keyboard shortcuts have clearer focus and conflict labels. The Shortcuts animation and Boost editor controls more closely match Arc.
+
 Preview 19
 
 On a new profile, you can review a sidebar backup before Chromium starts. Pi also skips optional Google AI setup and avoids checking for Google accounts when there are no Google sign-in cookies.

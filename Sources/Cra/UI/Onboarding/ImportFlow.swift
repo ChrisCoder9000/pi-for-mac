@@ -341,9 +341,11 @@ final class ImportFlowModel {
     }
 
     private var historyTileState: ImportCategory.State {
-        if browserPending > 0 { return .working }
-        return browserFailed > 0 ? .failed : .done
+        if browserPending > 0 || readingVisits { return .working }
+        return browserFailed > 0 || visitsFailed ? .failed : .done
     }
+    private var readingVisits = false
+    private var visitsFailed = false
     private(set) var browserAdded = 0
     private(set) var browserFailed = 0
     var browserStatus: String {
@@ -1041,6 +1043,12 @@ extension ImportFlowModel {
             summary.record(.typed, .add, ImportedTypedHistory.merging(batch.typed, into: [:], profile: nil).count)
             summary.record(.recent, .add, ImportedVisitHistory.merging(batch.visits, into: [:], profile: nil).count)
             if let count = batch.browserCount { summary.record(.history, .approval, count) }
+            if let timeline = batch.timeline {
+                summary.record(.timeline, .approval, timeline.count)
+                summary.record(.timeline, .unsupported, timeline.skipped)
+            } else if historyParts(for: profile.folder).contains(.timeline) {
+                summary.record(.timeline, .unreadable)
+            }
         }
         let packages = Set(selectedPackages.map(\.id))
         for ext in extensions {
@@ -1203,6 +1211,9 @@ extension ImportFlowModel {
                 if counts.retained > 0 { failures.append("Skipped \(counts.retained) rows to keep existing history.") }
             } catch { failures.append("Could not save local suggestions.") }
         }
+        let eventSources = localRows.compactMap { target, batch in batch.timeline.map { (target.profile, $0) } }
+        readingVisits = !eventSources.isEmpty
+        visitsFailed = false
         browserPending = engineSources.count
         browserFailed = 0
         browserAdded = 0
@@ -1238,6 +1249,22 @@ extension ImportFlowModel {
                 categories[i].state = .working
                 switch categories[i].id {
                 case "history":
+                    for (profile, snapshot) in eventSources {
+                        let name = browserTarget(profile)
+                        guard profile.map({ id in store.profiles.contains { $0.id == id } }) ?? true else {
+                            visitsFailed = true
+                            failures.append("Visit destination unavailable.")
+                            continue
+                        }
+                        do {
+                            let added = try await PiVisitTimeline.apply(snapshot, to: profile)
+                            browserOutcomes.append(name + " · \(added) dated visits added, \(snapshot.count - added) already present")
+                        } catch {
+                            visitsFailed = true
+                            failures.append("Could not save individual visits in " + name + ". Retry this profile from Import.")
+                        }
+                    }
+                    readingVisits = false
                     categories[i].state = historyTileState
                 case "extensions":
                     await importExtensions(chosen, tile: i)

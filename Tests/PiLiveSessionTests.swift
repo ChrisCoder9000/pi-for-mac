@@ -71,6 +71,10 @@ struct AppDialog {
         try await until({ plugins.loaded }, "Plugin registry did not load")
         let plugin = "pi.fixture"
         guard let entry = plugins.entries[plugin] else { fatalError("\(plugins.failures)") }
+        let statuses = [200, 403, 503]
+        let finalPaths = ["same", "path", "origin"].flatMap { mode in
+            statuses.map { "/final-\(mode)-\($0)" }
+        }
         for mode in ["control", "revoke", "profile", "remove", "disable", "stop"] {
             store.profile = "Default"
             var folder = SidebarItem.folder("Fixture", parent: nil)
@@ -78,6 +82,16 @@ struct AppDialog {
             folder.liveFolder?.plugin = try LiveFolderManager.configuration(entry: entry, settings: ["mode": mode], filters: [])
             store.liveFolders = [folder]
             let context = store.liveRequestContext(folder.id)!
+
+            if mode == "control" {
+                let item = LiveFolderPluginItem(id: "issue", url: "https://example.test/issue", title: "Example")
+                precondition(store.settings.pullRequestPreviews && manager.accessToken(folder.id) == nil)
+                manager.fetchChecks(for: item, tab: folder.id)
+                try await Task.sleep(nanoseconds: 200_000_000)
+                precondition(requests().isEmpty && manager.checks(for: item, tab: folder.id) == nil)
+                precondition(!manager.reservesChecksSlot(for: item, tab: folder.id))
+                print("PASS U18 offline PR preview left the transport idle before local approval")
+            }
             precondition(manager.setAccess(true, for: folder.id, context: context))
             try await until({ requests().contains("/\(mode)") }, "No first request for \(mode)")
             switch mode {
@@ -115,11 +129,29 @@ struct AppDialog {
                     manager.fetchChecks(for: item, tab: folder.id)
                     return manager.checks(for: item, tab: folder.id)?.passed == 1
                 }, "Re-enabling did not permit a fresh check for the same item")
+
+                struct Receipt: Decodable {
+                    var status: Int
+                    var original: Bool
+                    var body: String
+                }
+                let origins = try plugins.origins(context.plugin!, entry.package)
+                let data = try await plugins.invoke(entry.package, method: "finalResponses",
+                    input: JSONEncoder().encode(finalPaths), origins: origins, profile: nil)
+                let replies = try JSONDecoder().decode([Receipt].self, from: data)
+                precondition(replies.count == finalPaths.count)
+                for (i, reply) in replies.enumerated() {
+                    let allowed = i < statuses.count
+                    precondition(reply.original && reply.status == (allowed ? statuses[i] : 401))
+                    precondition(reply.body == (allowed ? "fixture-body" : ""))
+                }
+                print("PASS U18 200, 403 and 503 retained at the approved URL, sanitized on unreviewed paths and origins")
             }
         }
         try await Task.sleep(nanoseconds: 200_000_000)
         let expected = ["/control", "/control-redirect", "/control-second",
-                        "/checks", "/checks", "/checks-redirect", "/revoke", "/profile", "/remove", "/disable", "/stop"]
+                        "/checks", "/checks", "/checks-redirect"] + finalPaths +
+                       ["/revoke", "/profile", "/remove", "/disable", "/stop"]
         precondition(requests() == expected, "Unexpected requests: \(requests())")
         precondition(store.snapshots == 1)
         print("PASS B32 — disabled PR preview dropped the held redirect. Re-enabled preview fetched the same revision exactly once.")

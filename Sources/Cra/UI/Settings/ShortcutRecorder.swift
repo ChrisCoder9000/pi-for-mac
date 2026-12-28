@@ -102,30 +102,41 @@ struct ShortcutChip: View {
     let keys: String
     let recording: Bool
     let style: ShortcutChipStyle
+    let actionName: String
+    let conflict: String?
+    let records: Bool
+    @Environment(\.accessibilityReduceMotion) private var systemStill
+    @Environment(\.colorSchemeContrast) private var contrast
+    @AppStorage("PiReducedMotion") private var still = false
     let start: () -> Void
     @State private var hovering = false
 
     private static func color(_ t: ShortcutChipStyle.Tone) -> Color { Color(white: t.white, opacity: t.alpha) }
 
     var body: some View {
+        let reduced = ReduceMotion.forced ?? (systemStill || still)
+        let strong = contrast == .increased
         let shape = RoundedRectangle(cornerRadius: ShortcutChipStyle.corner, style: .continuous)
         Button(action: start) {
             Text(keys)
                 .font(.system(size: ShortcutChipStyle.keysSize, weight: .medium))
-                .foregroundStyle(recording ? Color.settingsAccent : Self.color(style.keys))
+                .lineLimit(1).minimumScaleFactor(0.75)
+                .foregroundStyle(recording ? Color.settingsAccent : strong ? Color.primary : Self.color(style.keys))
                 .frame(width: 64, height: 24)
                 .background(shape.fill(Self.color(recording ? ShortcutChipStyle.recordingFill : style.fill)))
-                .overlay(shape.strokeBorder(Self.color(style.edge), lineWidth: 1))
+                .overlay(shape.strokeBorder(strong ? Color.primary : Self.color(style.edge), lineWidth: strong ? 1.5 : 1))
                 .overlay(shape.strokeBorder(Color.settingsAccent.opacity(ShortcutChipStyle.accentEdge(hovering: hovering, recording: recording)), lineWidth: 1))
-                .animation(.easeInOut(duration: ShortcutChipStyle.recordingFade), value: recording)
-                .overlay { if recording, !ReduceMotion.isOn { ShortcutChipRing() } }
+                .animation(reduced ? nil : .easeInOut(duration: ShortcutChipStyle.recordingFade), value: recording)
+                .overlay { if recording, !reduced { ShortcutChipRing().id(hovering) } }
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
-        .accessibilityLabel(L10n.tr("Change Shortcut"))
-        .accessibilityValue(keys)
-        .accessibilityHint(L10n.tr("Click, then press the new shortcut. Esc cancels, ⌫ removes it."))
+        .accessibilityLabel(records ? L10n.tr("Change Shortcut") + ", " + actionName : actionName)
+        .accessibilityValue([recording ? L10n.tr("Recording") : nil, keys == "---" ? L10n.tr("Unassigned") : keys,
+                             conflict].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityHint(records ? L10n.tr("Click, then press the new shortcut. Esc cancels, ⌫ removes it.") :
+            L10n.tr("This shortcut is inactive. Restore the original pin or remove its shortcut to reuse these keys."))
     }
 }
 
@@ -155,8 +166,11 @@ struct ShortcutsSmileyFace: View {
     let start: Date?
     let color: Color
     @State private var done = false
+    @Environment(\.accessibilityReduceMotion) private var systemStill
+    @AppStorage("PiReducedMotion") private var still = false
 
     var body: some View {
+        let start = (ReduceMotion.forced ?? (systemStill || still)) ? nil : self.start
         TimelineView(.animation(paused: start == nil || done)) { context in
             let time = start.map { context.date.timeIntervalSince($0) } ?? 0
             Canvas { canvas, size in

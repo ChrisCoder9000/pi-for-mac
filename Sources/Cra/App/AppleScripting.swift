@@ -8,6 +8,18 @@ import CraEngine
 /// Apple Events is on (off by default, as in Arc). macOS asks before any app may script Cra.
 
 extension AppDelegate {
+    /// Cocoa scripting does not pass through sendEvent. A returned tab or
+    /// window needs its object specifier attached before the caller resumes.
+    fileprivate func afterBrowserStart(_ object: NSObject, perform: @escaping () -> Void) {
+        guard let idle = emptyLaunch else { perform(); return }
+        let command = NSScriptCommand.current()
+        command?.suspendExecution()
+        idle.wake {
+            perform()
+            command?.resumeExecution(withResult: object)
+        }
+    }
+
     @objc func application(_ sender: NSApplication, delegateHandlesKey key: String) -> Bool {
         ["appleScriptWindows", "appleScriptTabs"].contains(key)
     }
@@ -25,14 +37,14 @@ extension AppDelegate {
     /// for New Window and New Incognito Window, GitHub #427): File ▸ New Window's window, or New
     /// Incognito Window's, which the command returns.
     @objc func insertInAppleScriptWindows(_ window: AppleScriptWindowWrapper) {
-        window.attach(openNewWindow(incognito: window.isIncognito))
+        afterBrowserStart(window) { window.attach(self.openNewWindow(incognito: window.isIncognito)) }
     }
 
     /// Arc: a write-only collection that makes a Little Arc; here a Little Window.
     @objc var appleScriptTabs: [AppleScriptTabWrapper] { [] }
 
     @objc func insertInAppleScriptTabs(_ tab: AppleScriptTabWrapper) {
-        _ = openLittleWindow(url: tab.pendingURL ?? "")
+        afterBrowserStart(tab) { _ = self.openLittleWindow(url: tab.pendingURL ?? "") }
     }
 }
 
@@ -121,10 +133,12 @@ final class AppleScriptWindowWrapper: NSObject {
     /// make new tab at end of tabs of window 1 with properties {URL:"…"}: a Today tab, opened.
     @objc func insertInAppleScriptTabs(_ tab: AppleScriptTabWrapper) {
         guard let controller else { return }
-        let url = tab.pendingURL ?? ""
-        if url.isEmpty { controller.openCommandBar(.newTab); return }
-        let item = controller.store.createTab(url: url, in: controller.focusedSpaceID, select: true, window: controller.windowID, fresh: true)
-        tab.attach(item.id, window: self)
+        controller.app.afterBrowserStart(tab) {
+            let url = tab.pendingURL ?? ""
+            if url.isEmpty { controller.openCommandBar(.newTab); return }
+            let item = controller.store.createTab(url: url, in: controller.focusedSpaceID, select: true, window: controller.windowID, fresh: true)
+            tab.attach(item.id, window: self)
+        }
     }
 
     @objc func close(_ command: NSScriptCommand) -> Any? {

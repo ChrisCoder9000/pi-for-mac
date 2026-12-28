@@ -236,8 +236,11 @@ private enum HistoryScenario {
         case "review":
             precondition(!PiLearningImport.available && jobs().isEmpty)
             try await HistoryReviewProbe(source).run()
+        case let name where name.hasPrefix("timeline"):
+            try await TimelineChecks.run(name, s, source, work)
         default: fatalError("Unknown fixture")
         }
+        if phase != "timeline-uncommitted" { SidebarStore.wholeHistory.didShutDownEngine() }
         s.flushSaves()
     }
 }

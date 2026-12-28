@@ -151,8 +151,13 @@ extension LiveFolderManager {
               let context = store.liveRequestContext(folder.id),
               LiveFolderPluginStore.shared.isEnabled(configuration.id),
               let entry = LiveFolderPluginStore.shared.entries[configuration.id] else { return }
+        guard let token = accessToken(folder.id) else {
+            // A saved card can be shown offline. No permission means the
+            // checks plug-in and its network session must stay idle.
+            CraLog.note("pull request checks: blocked without local access")
+            return
+        }
         let profile = store.profilePath(item: tab)
-        guard let token = accessToken(folder.id) else { return }
         let scope = token.uuidString
         let key = PullRequestChecksCache.Key(item)
         if checksCaches[scope] == nil { checksCaches[scope] = PullRequestChecksCache() }

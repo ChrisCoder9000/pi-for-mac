@@ -64,7 +64,7 @@ import Foundation
         prepareHistory()
         try await finish()
         let third = try calls()
-        precondition(third == second.union(["read-Default-browser-typed-visits"]))
+        precondition(third == second.union(["read-Default-browser-timeline-typed-visits"]))
         precondition(historySummaries.count == 1)
         precondition(historySummaries["Default"]?.contains("2 browser URL totals, no individual visit events") == true)
         precondition(historySummaries["Default"]?.contains("Latest ") == true)

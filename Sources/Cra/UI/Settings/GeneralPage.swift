@@ -6,6 +6,8 @@ import SwiftUI
 
 /// Settings ▸ General.
 struct GeneralPage: View {
+    let nav: SettingsNavigation
+    @State private var showsPreviews = false
     @Environment(SidebarStore.self) private var store
     @State private var error: String?
     @State private var webEngine = PageEngines.defaultEngine
@@ -14,6 +16,25 @@ struct GeneralPage: View {
     var body: some View {
         @Bindable var store = store
         SettingsCardPane {
+            SettingsCard {
+                SettingsCardRow {
+                    Text(L10n.tr("Previews"))
+                } trailing: {
+                    Button(L10n.tr("Previews Settings…")) { showsPreviews = true }
+                        .piSheetFocus(presented: showsPreviews)
+                        .accessibilityIdentifier("pi.general.previews")
+                        .sheet(isPresented: $showsPreviews) { PreviewSettingsSheet().environment(store) }
+                }
+                SettingsCardDivider()
+                SettingsCardRow {
+                    Text(L10n.tr("Manage search, Auto-Archive and downloads for each profile."))
+                } trailing: {
+                    Button(L10n.tr("Profile Settings…")) { nav.show(.profiles) }
+                        .accessibilityIdentifier("pi.general.profiles")
+                }
+            }
+            .font(.system(size: 13))
+            .padding(.bottom, 20)
             // #305: onboarding's "Choose where the address bar goes". Arc keeps it in View ▸ Show Toolbar.
             SettingsHeader("Address bar")
             SettingsFeatureCard {

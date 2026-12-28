@@ -38,7 +38,7 @@ def endpoint_family(url):
     return "unclassified"
 
 
-def run(base, port, *, returning=False):
+def run(base, port, *, returning=False, warm=False, idle_seconds=10, after_seconds=4):
     profile = base / "profile"
     profile.mkdir()
     if returning:
@@ -49,10 +49,34 @@ def run(base, port, *, returning=False):
     trace, log = base / "net.json", base / "app.log"
     env = session.environment(base, profile, False)
     env.update(CRA_COMMAND_FILE=str(commands), TMPDIR=str(base / "tmp") + "/")
+    resolver = "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"
+    state = profile / "Chromium/Local State"
+    if warm:
+        # Launch the same profile once, let Chromium finish initializing without
+        # creating a tab, and wait for an orderly shutdown before measuring.
+        with log.open("wb") as stream:
+            seed = subprocess.Popen([str(session.exe), resolver], env=env, cwd=base,
+                                    stdout=stream, stderr=subprocess.STDOUT)
+        try:
+            for expected, line in ((f"pid {seed.pid} reads commands", "cra://debug?checkStore=1"),
+                                   ("secure dns: automatic", "cra://debug?quit=1")):
+                deadline = time.monotonic() + 25
+                while expected not in log.read_text(errors="replace"):
+                    if seed.poll() is not None or time.monotonic() >= deadline:
+                        raise RuntimeError(f"Warm-up failed waiting for {expected}")
+                    time.sleep(.1)
+                with commands.open("a") as out:
+                    print(line, file=out)
+            assert seed.wait(timeout=25) == 0 and state.is_file(), "No persisted Chromium profile"
+        finally:
+            if seed.poll() is None:
+                seed.kill()
+                seed.wait()
+        commands.write_bytes(b"")
+    initial = state.stat() if warm else None
     with log.open("wb") as stream:
         child = subprocess.Popen(
-            [str(session.exe), "--log-net-log=" + str(trace),
-             "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"],
+            [str(session.exe), "--log-net-log=" + str(trace), resolver],
             env=env, cwd=base, stdout=stream, stderr=subprocess.STDOUT,
         )
 
@@ -68,17 +92,14 @@ def run(base, port, *, returning=False):
             time.sleep(.2)
         # A first-run preview is native. Do not equate an absent log with a
         # pass. Prove the browser can start and record the control below.
-        for _ in range(50):
+        screen = "empty window" if returning else "welcome"
+        assert f"Pi {screen} ready before Chromium" in log.read_text(errors="replace"), f"No native {screen}"
+        for _ in range(5 * idle_seconds):
             time.sleep(.2)
             assert child.poll() is None, "Pi exited while idle"
-            if not returning:
-                assert not trace.exists(), "Chromium started before the first action"
-                assert not (profile / "Chromium/Local State").exists(), "Engine wrote profile data during preview"
-        if returning:
-            assert trace.is_file(), "No engine NetLog on returning start"
-        else:
-            assert "Pi welcome ready before Chromium" in log.read_text(errors="replace"), "No welcome screen"
-            print("PASS native welcome idle for 10 seconds without engine NetLog or Local State")
+            assert not trace.exists(), "Chromium started before the first action"
+            assert (state.stat() if state.exists() else None) == initial, "Engine touched Local State before first action"
+        print(f"PASS native {screen} idle for {idle_seconds} seconds without engine NetLog or changes to Local State")
         command(f"open?url=http://127.0.0.1:{port}/pi-network-control")
         deadline = time.monotonic() + 15
         while "loaded 127.0.0.1 (HTTP 200)" not in log.read_text(errors="replace"):
@@ -86,7 +107,7 @@ def run(base, port, *, returning=False):
                 raise RuntimeError("Loopback control did not load")
             time.sleep(.1)
         assert trace.is_file(), "No engine NetLog"
-        time.sleep(4)
+        time.sleep(after_seconds)
     finally:
         if child.poll() is None:
             command("debug?quit=1")
@@ -96,6 +117,9 @@ def run(base, port, *, returning=False):
                 child.kill()
                 child.wait()
     assert child.returncode == 0, "Pi did not exit cleanly"
+    assert "secure dns: automatic, no provider (system resolver)" in log.read_text(errors="replace"), \
+        "Engine did not retain the default automatic Secure DNS setting"
+    print("PASS automatic Secure DNS on browser handoff")
     data = json.loads(trace.read_text())
     events = data["events"]
     kinds = data["constants"]["logEventTypes"]
@@ -143,11 +167,17 @@ def run(base, port, *, returning=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--returning", action="store_true", help="skip onboarding using a pre-existing settings file")
+    parser.add_argument("--warm", action="store_true", help="repeat with a persisted, empty Chromium profile")
+    parser.add_argument("--idle-seconds", type=int, default=10)
+    parser.add_argument("--after-seconds", type=int, default=4)
     args = parser.parse_args()
+    if args.idle_seconds < 10 or args.after_seconds < 4:
+        parser.error("observe at least 10 seconds before navigation and 4 seconds after")
     with tempfile.TemporaryDirectory(dir="/tmp", prefix="pi-engine-launch.") as folder:
         with http.server.ThreadingHTTPServer(("127.0.0.1", 0), session.Page) as server:
             threading.Thread(target=server.serve_forever, daemon=True).start()
             try:
-                run(Path(folder), server.server_port, returning=args.returning)
+                run(Path(folder), server.server_port, returning=args.returning or args.warm, warm=args.warm,
+                    idle_seconds=args.idle_seconds, after_seconds=args.after_seconds)
             finally:
                 server.shutdown()

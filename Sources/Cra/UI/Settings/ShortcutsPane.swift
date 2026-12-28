@@ -201,12 +201,17 @@ struct ShortcutsPane: View {
             .accessibilityLabel(L10n.tr("Shortcut Type"))
             .settingsSearchTarget("Pinned Tabs & Favorites")
             HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass").font(.system(size: 13)).foregroundStyle(.secondary)
+                Image(systemName: "magnifyingglass").font(.system(size: 13)).foregroundStyle(.secondary).accessibilityHidden(true)
                 let prompt = showingTabs ? L10n.tr("Search tabs, spaces or shortcuts") : L10n.tr("Type a feature name or shortcut (like “⌘E”)")
                 TextField("", text: $query, prompt: Text(prompt).foregroundStyle(.secondary))
                     .textFieldStyle(.plain).font(.system(size: 13))
+                    .accessibilityLabel(prompt)
+                    .accessibilityIdentifier("pi.shortcuts.search")
                 if !query.isEmpty {
-                    Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }.buttonStyle(.plain)
+                    Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(L10n.tr("Clear"))
+                        .accessibilityIdentifier("pi.shortcuts.clear")
                 }
                 Button {
                     recorder.stop()
@@ -215,8 +220,10 @@ struct ShortcutsPane: View {
                     Image(systemName: showConflictsOnly ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
                         .foregroundStyle(showConflictsOnly ? Color.accentColor : Color.secondary)
                 }.buttonStyle(.plain)
-                    .help(showConflictsOnly ? "Show all shortcuts" : "Show only conflicting shortcuts")
-                    .accessibilityLabel(showConflictsOnly ? "Show all shortcuts" : "Show only conflicting shortcuts")
+                    .help(showConflictsOnly ? L10n.tr("Show all shortcuts") : L10n.tr("Show only conflicting shortcuts"))
+                    .accessibilityLabel(showConflictsOnly ? L10n.tr("Show all shortcuts") : L10n.tr("Show only conflicting shortcuts"))
+                    .accessibilityAddTraits(showConflictsOnly ? .isSelected : [])
+                    .accessibilityIdentifier("pi.shortcuts.conflicts")
             }
             .padding(.horizontal, 14).frame(height: 46)
             .background(Color.primary.opacity(0.08))
@@ -259,6 +266,7 @@ struct ShortcutsPane: View {
     /// Arc's rule and space are under the first heading only; the next stands apart from the rows over it.
     @ViewBuilder private func heading(_ title: String, first: Bool) -> some View {
         Text(title).font(.system(size: Design.TypeSize.body, weight: .semibold)).foregroundStyle(.secondary)
+            .accessibilityAddTraits(.isHeader)
             .padding(.leading, 16).frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
             .padding(.top, first ? 0 : 20)
         if first {
@@ -320,22 +328,27 @@ struct ShortcutsPane: View {
             .padding(.horizontal, 8).padding(.vertical, 4))
         .contentShape(Rectangle()) }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(a.id == selectedID ? .isSelected : [])
+        .accessibilityValue(a.shortcuts.isEmpty ? L10n.tr("Unassigned") : a.shortcuts.map(\.display).joined(separator: ", "))
+        .settingsRowLayout("Shortcut", pictured: false)
         .overlay(alignment: .trailing) { keys(of: a, conflict: conflict, records: tab?.kind != .unavailable).padding(.trailing, 24) }
     }
 
     /// A tab that's gone keeps its keys on show until they are removed, but records no new ones.
     @ViewBuilder private func keys(of a: KeyAction, conflict: (shortcut: KeyChord, name: String)?, records: Bool) -> some View {
+        let conflictNote = conflict.map { L10n.tr("\($0.shortcut.display) is already in use by “\($0.name)”") }
         let chip = ShortcutChip(keys: a.shortcuts.isEmpty ? "---" : a.shortcuts.map(\.display).joined(separator: " "),
-                                recording: recorder.recording?.action == a.id, style: chip) {
+                                recording: recorder.recording?.action == a.id, style: chip,
+                                actionName: L10n.lookup(a.name), conflict: conflictNote, records: records) {
             if records { record(a.id) } else { choose(a.id) }
         }
         .onChange(of: "\(a.shortcuts.map(\.display).joined(separator: " "))\(conflict == nil ? "" : "!")\(recorder.recording?.action == a.id ? " lit" : "")", initial: true) { _, drawn in
             ShortcutsDetailProbe.chips[a.id] = drawn
         }
-        if let conflict {
-            chip.arcTooltip(L10n.tr("\(conflict.shortcut.display) is already in use by “\(conflict.name)”"))
+        if let conflictNote {
+            chip.arcTooltip(conflictNote)
         } else {
-            chip.help(a.shortcuts.isEmpty ? "Unassigned" : a.shortcuts.map(\.display).joined(separator: "  ·  "))
+            chip.help(a.shortcuts.isEmpty ? L10n.tr("Unassigned") : a.shortcuts.map(\.display).joined(separator: "  ·  "))
         }
     }
 
@@ -420,6 +433,8 @@ struct ShortcutsPane: View {
                     .background(Circle().fill(Color.primary.opacity(0.14)))
             }
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+            .accessibilityLabel(L10n.tr("Shortcut options"))
+            .accessibilityIdentifier("pi.shortcuts.options")
         }
     }
 

@@ -9,6 +9,7 @@ import UniformTypeIdentifiers
 struct IconPane: View {
     private let icons = AppIconManager.shared
     @State private var error: String?
+    @State private var showsList = false
 
     var body: some View {
         let current = icons.selectedID
@@ -37,12 +38,21 @@ struct IconPane: View {
                         }
                     }
                 }
+                .settingsRowLayout("Icon and background", pictured: false)
             }
             if ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 26 {
                 SettingsFootnote("The tiles show the default icon style; the preview follows System Settings ▸ Appearance.")
             }
 
-            SettingsHeader("Ready-made").padding(.top, 14)
+            HStack {
+                SettingsHeader("Ready-made")
+                Spacer()
+                Button(L10n.tr("Choose from List…")) { showsList = true }
+                    .piSheetFocus(presented: showsList)
+                    .accessibilityIdentifier("pi.icons.openList")
+                    .sheet(isPresented: $showsList) { IconChoiceSheet() }
+            }
+            .padding(.top, 8)
             SettingsCard {
                 IconTileRow {
                     ForEach(AppIconManager.readyMade) { option in
@@ -50,6 +60,8 @@ struct IconPane: View {
                                  selected: current == option.id) { icons.select(option.id) }
                     }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .settingsRowLayout("Ready-made", pictured: false)
             }
 
             SettingsHeader("Your own").padding(.top, 14)
@@ -62,6 +74,7 @@ struct IconPane: View {
                     }
                     Button(L10n.tr("Choose Image…")) { chooseImage() }
                 }
+                .settingsRowLayout("Your own icon", pictured: false)
                 .dropDestination(for: URL.self) { urls, _ in
                     guard let url = urls.first else { return false }
                     use(url)
@@ -117,6 +130,73 @@ struct IconPane: View {
         } catch {
             self.error = L10n.tr("“\(url.lastPathComponent)” isn’t an image Cra can read.")
         }
+    }
+}
+
+/// Arc's 81-point choices alongside the Pi composer. The list shares its
+/// live selection and also includes an existing custom or composed icon.
+struct IconChoiceSheet: View {
+    private let icons = AppIconManager.shared
+    @Environment(\.dismiss) private var dismiss
+    @State private var initial: String?
+
+    private var ids: [String] {
+        var items = [AppIconManager.defaultID] + AppIconManager.readyMade.map(\.id)
+        if icons.customImage != nil { items.append(AppIconManager.customID) }
+        if let initial, !items.contains(initial) { items.insert(initial, at: 1) }
+        return items
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(L10n.tr("Icon")).font(.headline).accessibilityAddTraits(.isHeader)
+            ScrollViewReader { reader in
+                List(ids, id: \.self, selection: Binding<String?>(get: { icons.selectedID }, set: {
+                    if let id = $0, id != icons.selectedID { icons.select(id) }
+                })) { id in
+                    choice(id)
+                        .id(id)
+                        .listRowInsets(EdgeInsets())
+                }
+                .listStyle(.plain)
+                .accessibilityLabel(L10n.tr("Icon"))
+                .onAppear {
+                    initial = icons.selectedID
+                    DispatchQueue.main.async { reader.scrollTo(icons.selectedID, anchor: .center) }
+                }
+            }
+            .frame(height: 405)
+            HStack {
+                Spacer()
+                Button(L10n.tr("Done")) { dismiss() }.keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(20)
+        .frame(width: 422)
+        .onExitCommand { dismiss() }
+    }
+
+    private func choice(_ id: String) -> some View {
+        let selected = icons.selectedID == id
+        let name = AppIconManager.name(of: id) ?? "Pi"
+        return HStack(spacing: 10) {
+            IconArt(image: icons.picture(for: id), canvas: 64)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(name).font(.system(size: 14, weight: .semibold)).lineLimit(2)
+                if selected { Text(L10n.tr("CURRENT ICON")).font(.system(size: 11, weight: .semibold)) }
+            }
+            Spacer(minLength: 4)
+            Image(systemName: selected ? "largecircle.fill.circle" : "circle")
+                .accessibilityHidden(true)
+        }
+        .padding(.horizontal, 12)
+        .frame(height: 81)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(L10n.tr("\(name) app icon"))
+        .accessibilityIdentifier("pi.icons.choice." + id)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityAction { icons.select(id) }
     }
 }
 

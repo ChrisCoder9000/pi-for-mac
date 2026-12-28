@@ -12,6 +12,7 @@ struct PiImportCounts: Equatable {
         case links = "Links and archive records", folders = "Folders", preferences = "Preferences"
         case search = "Search engines", rules = "Link routing rules", sites = "Site profiles"
         case picks = "Command Bar choices", typed = "Typed addresses", recent = "Recent pages"
+        case timeline = "Individual visits in Pi"
         case scope = "History profile choices", history = "Browser history URL totals"
         case templates = "Custom search templates", packages = "Extension packages", assignments = "Extension profile assignments"
         case access = "Credential profile choices", passwords = "Passwords", cookies = "Sign-in cookies", notes = "Notes", easels = "Easels"

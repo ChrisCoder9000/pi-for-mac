@@ -96,6 +96,12 @@ extension MainWindowController {
     func refresh(focusPageOnSelectionChange: Bool) {
         LinkSummaryPreviewController.shared.validate(windowID: windowID)
         guard !isTornDown, !isPutAway else { return }
+        // A drop from another app or an accessibility action can select a
+        // page before there has been a mouse or key event in this window.
+        if let idle = app.emptyLaunch, selectedTabID != nil {
+            idle.wake { [weak self] in self?.refresh(focusPageOnSelectionChange: focusPageOnSelectionChange) }
+            return
+        }
         let space = focusedSpace
         if let editor = window?.childWindows?.lazy.compactMap({ $0 as? StyleEditorPanel }).first(where: { !$0.isClosing }),
            let origin = editor.openedFromSpaceID, origin != space.id {

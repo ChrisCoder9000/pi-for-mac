@@ -4,7 +4,7 @@
 # The menu bar's own row is pressed, which is where a typed ⌘W ends up: cra://action would bring the browser window
 # forward first, and a key a scenario posts doesn't reach the menu bar from a window of Chromium's own.
 requires screen
-env CRA_TEST_BACKGROUND=0
+env PI_TEST_FOREGROUND=1
 budget rss=900 stalls50=40
 pace 0.5
 seed settings.json {"hasSeenImportPrompt": true, "toolbarDefaultMigrated": true}
@@ -21,6 +21,9 @@ expect-log task manager: opened from the page in front
 wait 2
 cra://debug?chromeWindows=open
 expect-log chrome window open: .*'Task [Mm]anager'
+# Bring the test process forward without choosing a browser window.
+# Both menu commands below require Task Manager itself to hold the keys.
+app front
 cra://debug?keyWindow=open
 expect-log key window open: NativeWidgetMacNSWindow active=1
 
@@ -36,8 +39,11 @@ cra://debug?browserWindows=after
 expect-log browser windows after: kind=normal .*tabs=2 open=1
 
 # Close Window (⇧⌘W) closes it too, and the browser window stays.
+cra://debug?activate=1
+wait 1
 cra://action/taskManager
 wait 2
+app front
 cra://debug?keyWindow=again
 expect-log key window again: NativeWidgetMacNSWindow active=1
 cra://debug?menuPress=File/Close%20Window

@@ -1,0 +1,12 @@
+# A saved request to open the command bar at launch needs normal startup.
+home
+arg --host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1
+seed settings.json {"hasSeenImportPrompt":true,"startOnNewTab":true,"searchSuggestions":false}
+wait 2
+reject-log Pi empty window ready before Chromium
+expect-log launch: .*on a new tab
+cra://debug?commandBarKeys=launch
+expect-log command bar keys launch: open=1
+cra://debug?key=%1B,53,0
+cra://debug?checkStore=1
+reject-log fault:

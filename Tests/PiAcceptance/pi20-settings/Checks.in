@@ -1,0 +1,199 @@
+import AppKit
+import SwiftUI
+import CraCore
+
+@Observable final class SidebarStore {
+    struct Profile: Identifiable {
+        let id = UUID()
+        let name = "Synthetic research and accessibility services"
+    }
+    var profiles = [Profile()]
+    var settings = AppSettings()
+    var prefs = WindowPrefs()
+    func profileName(_ id: UUID?) -> String { "Default" }
+    func profile(_ id: UUID?) -> Profile? { profiles.first { $0.id == id } }
+    func profilePath(profile: UUID?) -> String { "synthetic" }
+}
+final class FavoritePreviewCard {
+    static let shared = FavoritePreviewCard()
+    var dismissals = 0
+    func dismiss(animated: Bool) { precondition(!animated); dismissals += 1 }
+}
+final class OutlookClient {
+    static let shared = OutlookClient()
+    var revoked = 0
+    func forget(profilePath: String) { precondition(profilePath == "synthetic"); revoked += 1 }
+}
+@MainActor @Observable final class AppIconManager {
+    static let shared = AppIconManager()
+    static let gridBody: CGFloat = 0.8
+    var selectedID = "segments"
+    var customImage: NSImage? = nil
+    func select(_ id: String) { precondition(Self.isPreset(id) || id == Self.customID); selectedID = id }
+    func picture(for id: String) -> NSImage? { NSImage(size: .init(width: 56, height: 56)) }
+    func dockLook(for id: String) -> NSImage? { picture(for: id) }
+    func pick(mark: String) { fatalError() }
+    func pick(background: String) { fatalError() }
+    func removeCustom() { fatalError() }
+    func setCustom(from url: URL) throws { fatalError() }
+}
+enum ReduceMotion { static var forced: Bool? }
+enum ShortcutsDetailProbe { static var rings = 0, facePlays = 0 }
+
+// Observe the exact bindings and strings passed into the native controls.
+// Keep the original SwiftUI modifiers in place.
+@MainActor enum Readout {
+    static var options = [String: Binding<Bool>]()
+    static var labels = [String: String]()
+    static var selectedProfile: Binding<UUID?>?
+    static var selectedIcon: Binding<String?>?
+    static var choices = [String]()
+    static var heights = [String: CGFloat]()
+    static var label = "", value = "", hint = ""
+    static var contrast: ColorSchemeContrast = .standard
+    static var lineWidth: CGFloat = 0
+    static func profile(_ value: Binding<UUID?>) -> Binding<UUID?> { selectedProfile = value; return value }
+    static func option(_ id: String, _ label: String, _ value: Binding<Bool>) -> Binding<Bool> {
+        labels[id] = label
+        options[id] = value
+        return value
+    }
+    static func ids(_ choices: [String]) -> [String] { self.choices = choices; return choices }
+    static func selection(_ value: Binding<String?>) -> Binding<String?> { selectedIcon = value; return value }
+    static func stroke(_ width: CGFloat) -> CGFloat { lineWidth = width; return width }
+}
+extension View {
+    @MainActor func observedLabel(_ label: String) -> some View {
+        Readout.label = label
+        return accessibilityLabel(label)
+    }
+    @MainActor func observedValue(_ value: String) -> some View {
+        Readout.value = value
+        return accessibilityValue(value)
+    }
+    @MainActor func observedHint(_ hint: String) -> some View {
+        Readout.hint = hint
+        return accessibilityHint(hint)
+    }
+}
+
+@main @MainActor enum Check {
+    static var count = 0
+    static func verify(_ ok: Bool, _ why: String) {
+        if !ok { print("FAIL", why); exit(1) }
+        count += 1
+    }
+    static func spin(_ seconds: TimeInterval = 0.12) {
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: seconds))
+    }
+    static func main() {
+        NSApplication.shared.setActivationPolicy(.prohibited)
+        let lang = CommandLine.arguments[1]
+        let folder = URL(fileURLWithPath: "resources/l10n")
+        let catalog = L10nLaunch.catalog(folder: folder, platform: "mac", preferred: [lang], environment: [:], previewDefault: nil)
+        verify(catalog.language == lang && catalog.rejected.isEmpty, "Invalid catalog")
+        L10n.install(catalog)
+        let store = SidebarStore()
+        let window = NSWindow(contentRect: .init(x: -5000, y: -5000, width: 684, height: 562),
+            styleMask: [.borderless], backing: .buffered, defer: false)
+        window.alphaValue = 0
+        window.ignoresMouseEvents = true
+        window.isReleasedWhenClosed = false
+        window.orderBack(nil)
+        defer { window.orderOut(nil) }
+        func show<V:View>(_ view: V, sheet: Bool = false, contrast: Bool = false) {
+            let root = NSHostingView(rootView: view)
+            root.appearance = NSAppearance(named: contrast ? .accessibilityHighContrastDarkAqua : .aqua)
+            let size = sheet ? root.fittingSize : CGSize(width: 684, height: 562)
+            window.setContentSize(size)
+            root.frame = .init(origin: .zero, size: size)
+            window.contentView = root
+            root.layoutSubtreeIfNeeded()
+            spin()
+            if sheet { verify(size.width == 422 && size.height > 405 && size.height < 630, "sheet bounds \(size)") }
+            verify(SettingsRowLayout.problems().isEmpty, "layout \(SettingsRowLayout.problems())")
+            if sheet { print("PASS sheet", lang, size) }
+        }
+        let switches: [(String, WritableKeyPath<AppSettings, Bool>)] = [
+            ("folderPreviews", \.folderPreviews), ("calendarHoverPreview", \.calendarHoverPreview),
+            ("favoritePreviews", \.favoritePreviews), ("outlookCalendarPreviews", \.outlookCalendarPreviews),
+            ("outlookMailPreviews", \.outlookMailPreviews), ("recentPagesPreviews", \.recentPagesPreviews),
+            ("notionCalendarPreviews", \.notionCalendarPreviews), ("pullRequestPreviews", \.pullRequestPreviews)
+        ]
+        show(PreviewsPage().environment(store))
+        verify(SettingsRowLayout.rows.count == 11 && Readout.options.count == 10, "missing preview rows")
+        verify(Set(Readout.labels.values).count == 10 && !Readout.labels.values.contains(""), "missing control names")
+        for (index, pair) in switches.enumerated() {
+            let (id, path) = pair
+            let previous = store.settings[keyPath: path]
+            let dismissals = FavoritePreviewCard.shared.dismissals
+            Readout.options[id]?.wrappedValue = !previous
+            spin(0.06)
+            verify(store.settings[keyPath: path] == !previous, "binding target \(id)")
+            verify(FavoritePreviewCard.shared.dismissals == dismissals + 1, "stale preview \(index)")
+        }
+        verify(store.prefs.previewAccounts.isEmpty, "display changes granted credentials")
+        show(PreviewSettingsSheet().environment(store),sheet:true)
+        verify(SettingsRowLayout.rows.count == 11, "missing sheet rows")
+        for (id, path) in switches {
+            verify(Readout.options[id]?.wrappedValue == store.settings[keyPath: path], "sheet value \(id)")
+        }
+        let profile = store.profiles[0].id
+        Readout.selectedProfile?.wrappedValue = profile
+        spin()
+        for (id, service) in [("gmailAccess", MailPreviewAccess.gmail), ("outlookAccess", .outlook)] {
+            Readout.options[id]?.wrappedValue = true
+            verify(store.prefs.permits(service, profile: profile), "profile permission \(id)")
+            verify(!store.prefs.permits(service, profile: nil), "cross-profile grant \(id)")
+            Readout.options[id]?.wrappedValue = false
+            verify(!store.prefs.permits(service, profile: profile), "revocation \(id)")
+        }
+        verify(OutlookClient.shared.revoked == 1, "Outlook forget count")
+        let stale = Readout.options["gmailAccess"]
+        store.profiles.removeAll()
+        stale?.wrappedValue = true
+        spin()
+        verify(Readout.selectedProfile?.wrappedValue == nil && store.prefs.previewAccounts.isEmpty, "stale profile access")
+        print("PASS", lang, "11 Preview controls, dismissal, access isolation and revocation")
+        show(IconPane())
+        verify(SettingsRowLayout.rows.count == 3, "missing icon rows")
+        verify(AppIconPickerLayout.tiles.count == 23, "missing tiles \(AppIconPickerLayout.tiles.count)")
+        verify(AppIconPickerLayout.tiles.values.allSatisfy(window.contentView!.bounds.contains), "tile clipping")
+        AppIconManager.shared.selectedID = "midnight"
+        AppIconManager.shared.customImage = NSImage(size: .init(width: 128, height: 128))
+        show(IconChoiceSheet(), sheet: true)
+        verify(Set(Readout.choices).count == 13 && Readout.choices.first == AppIconManager.defaultID, "missing icon choices")
+        verify(Readout.heights.count >= 4 && Set(Readout.heights.values) == [81], "icon heights \(Readout.heights)")
+        for id in Readout.choices {
+            Readout.selectedIcon?.wrappedValue = id
+            verify(AppIconManager.shared.selectedID == id, "picked \(id)")
+        }
+        Readout.selectedIcon?.wrappedValue = nil
+        verify(AppIconManager.shared.selectedID == AppIconManager.customID, "deselection reset")
+        print("PASS", lang, "23 composer tiles, 13 icon list choices, 81-point rows")
+        func controls(_ reduced: Bool) {
+            ReduceMotion.forced = reduced
+            Readout.contrast = reduced ? .increased : .standard
+            let start = Date()
+            show(VStack {
+                ShortcutChip(keys: "⌘E", recording: true, style:.style(dark:false), actionName:"Extensions",
+                             conflict:"In use", records:true) {}
+                ShortcutsSmileyFace(start:start, color:.blue).frame(width:64,height:64)
+            },contrast:reduced)
+            spin(0.7)
+            verify(Readout.label.contains("Extensions") && Readout.label.contains(L10n.tr("Change Shortcut")), "chip label")
+            verify(Readout.value.contains("⌘E") && Readout.value.contains("In use") && Readout.value.contains(L10n.tr("Recording")), "chip state")
+            verify(!Readout.hint.isEmpty, "chip hint")
+            verify(Readout.lineWidth == (reduced ? 1.5 : 1), "contrast stroke \(Readout.lineWidth)")
+            verify((ShortcutsDetailProbe.rings > 0) != reduced, "recording motion \(ShortcutsDetailProbe.rings)")
+            verify(ShortcutsDetailProbe.facePlays == (reduced ? 0 : 1), "face motion \(ShortcutsDetailProbe.facePlays)")
+        }
+        controls(true)
+        controls(false)
+        show(ShortcutChip(keys:"---", recording:false, style:.style(dark:false), actionName:"Closed pin", conflict:nil, records:false) {})
+        verify(Readout.label == "Closed pin" && Readout.value == L10n.tr("Unassigned"), "inactive chip")
+        verify(ShortcutsDetailProbe.rings == 0, "recording ring continued after dismissal")
+        print("PASS", lang, "shortcut label, conflict, unavailable pin, contrast and motion")
+        print("PASS", lang, count, "native preference checks")
+    }
+}

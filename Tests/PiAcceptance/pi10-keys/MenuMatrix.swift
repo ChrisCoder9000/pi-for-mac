@@ -38,7 +38,8 @@ import AppKit
         for classic in [false,true] {
             if registry.usesNoteKeys != classic { precondition(registry.setNoteKeys(classic)) }
             let baseline = registry.actions
-            precondition(baseline.count == 185)
+            precondition(baseline.count == 186)
+            precondition(baseline.first { $0.id == "piImportedHistory" }?.shortcuts.isEmpty == true)
             for (index, item) in baseline.enumerated() {
                 let key = String(UnicodeScalar(97 + index % 26)!)
                 let code = codes[index % 26]
@@ -70,7 +71,7 @@ import AppKit
             }
         }
         print("Examined", total, "combinations. Failed",failed)
-        precondition(total == 740)
+        precondition(total == 744)
         if failed > 0 { exit(1) }
     }
 }

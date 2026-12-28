@@ -29,6 +29,18 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         with (scratch/'requests').open('a') as f: print(self.path,file=f)
         mode=self.path[1:]
+        if mode.startswith('final-'):
+            # PiLiveTransport forwards Location as the engine's final URL.
+            # Simulate a completed hop without sending anything off loopback.
+            _,kind,status=mode.split('-')
+            self.send_response(int(status))
+            if kind=='path':
+                self.send_header('Location',origin+'/unreviewed')
+            elif kind=='origin':
+                self.send_header('Location','http://127.0.0.1:1/unreviewed')
+            self.end_headers()
+            self.wfile.write(b'fixture-body')
+            return
         if not mode.endswith(('-redirect','-second')):
             for i in range(1000):
                 if mode=='control' or (scratch/('release-'+mode)).exists(): break
@@ -47,6 +59,13 @@ const origin = "ORIGIN";
 return {
     describe() {return {folderTitle:"Fixture", menuTitle:"Fixture", icon:"icon.svg", filters:[], statusMessages:{}};},
     signIn() {return {title:"Sign in",url:origin,warning:""};},
+    finalResponses(paths) {
+        return paths.map(path => {
+            const url = origin + path;
+            const response = cra.session.fetch(url);
+            return {status:response.status, original:response.url === url, body:response.body};
+        });
+    },
     checks() {
         cra.session.fetch(origin + "/checks");
         return {checks:{passed:1, failed:0, pending:0, skipped:0, failing:[]}};

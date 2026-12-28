@@ -3162,3 +3162,18 @@
 "Sends page text to Google. When off, Pi tries on-device first and asks before sending." = "Çeviride metin Google’a gider. Kapalıysa önce cihazı dener, Google için izin ister.";
 "iCloud sync is unavailable." = "iCloud eşzamanlaması kullanılamıyor.";
 "Selected copies are one-way. For two-way folder sync, choose the same categories on both Macs. iCloud syncs regular Spaces, pinned tabs, Favorites, Easels, settings and shortcuts across Macs on this account." = "Seçili kopyalar tek yönlüdür. İki yönlü klasör eşzamanlaması için iki Mac’te aynı kategorileri seçin. iCloud aynı hesaptaki Mac’ler arasında normal Alanları, sabit sekmeleri, Favorileri, Tuvalleri, ayarları ve kısayolları eşzamanlar.";
+
+/* Classic Settings and shortcut controls */
+"Previews Settings…" = "Önizleme Ayarları…";
+"Profile Settings…" = "Profil Ayarları…";
+"Manage search, Auto-Archive and downloads for each profile." = "Her profil için aramayı, otomatik arşivlemeyi ve indirmeleri yönetin.";
+"Choose from List…" = "Listeden Seç…";
+"Account previews for" = "Hesap önizlemeleri için profil";
+"Allow Gmail for this profile" = "Bu profilde Gmail’e izin ver";
+"Allow Outlook Mail and Calendar for this profile" = "Bu profilde Outlook Posta ve Takvim’e izin ver";
+"Pi uses the signed-in account when you hover. Outlook requests mail and calendar together. The switches above control which cards appear. Access stays on this Mac." = "Pi, imleci üzerine getirdiğinizde açık olan hesabı kullanır. Outlook posta ve takvime birlikte erişim ister. Yukarıdaki seçenekler hangi kartların görüneceğini belirler. Bu izin yalnızca bu Mac’te geçerlidir.";
+"Show all shortcuts" = "Tüm kısayolları göster";
+"Show only conflicting shortcuts" = "Yalnızca çakışan kısayolları göster";
+"Shortcut options" = "Kısayol seçenekleri";
+"Unassigned" = "Atanmamış";
+"Recording" = "Kaydediliyor";

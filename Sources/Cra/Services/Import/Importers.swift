@@ -1699,7 +1699,17 @@ extension SidebarStore {
         let handoff = Self.wholeHistory
         let fm = FileManager.default
         let folder = AppPaths.file(WholeHistoryImport.folder)
-        let names = (try? fm.contentsOfDirectory(atPath: folder.path)) ?? []
+        var names = (try? fm.contentsOfDirectory(atPath: folder.path)) ?? []
+        // A callback certifies that Chromium accepted the rows. Its SQLite
+        // transaction can still roll back on a crash. Recover only files from
+        // an earlier process, never requeue this session’s acknowledgements.
+        for name in names {
+            guard let job = WholeHistoryHandoff.uncommittedJob(name), !handoff.accepted.contains(job) else { continue }
+            do {
+                try fm.moveItem(at: folder.appendingPathComponent(name), to: folder.appendingPathComponent(job.fileName))
+                names.append(job.fileName)
+            } catch { CraLog.note("import: could not recover an interrupted history handoff") }
+        }
         if atLaunch {
             handoff.deferred.removeAll()
             if handoff.copying == 0 {
@@ -1711,7 +1721,28 @@ extension SidebarStore {
             try? fm.removeItem(at: folder.appendingPathComponent(name))
             handoff.reviewedJobs.removeValue(forKey: name)?(-1)
         }
-        if handoff.queue != jobs.run { handoff.queue = jobs.run }
+        let waiting = jobs.run.filter { job in
+            guard let rules = handoff.erasures[job] else { return true }
+            let file = folder.appendingPathComponent(job.fileName)
+            // An active browser job cannot be revoked. Remove its retry file
+            // so that a later launch cannot restore deleted history.
+            if job != handoff.active && rules.allSatisfy({ $0.keep(file) }) {
+                handoff.erasures[job] = nil
+                return true
+            }
+            do { try fm.removeItem(at: file) }
+            catch {
+                handoff.deferred.insert(job)
+                CraLog.note("import: could not remove a pending history file after deletion")
+                return true
+            }
+            handoff.erasures[job] = nil
+            handoff.deferred.remove(job)
+            if job == handoff.active { handoff.retired = job; return true }
+            handoff.reviewedJobs.removeValue(forKey: job.fileName)?(WholeHistoryHandoff.stopped)
+            return false
+        }
+        if handoff.queue != waiting { handoff.queue = waiting }
     }
 
     /// The engine has no safe cancellation or undo for rows already delivered.
@@ -1751,14 +1782,19 @@ extension SidebarStore {
             handoff.attempt = nil
             handoff.active = nil
             guard let self else { return }
-            if !WholeHistoryImport.finished(engineAnswer: added) {
+            if handoff.retired == job {
+                handoff.retired = nil
+                handoff.reviewedJobs.removeValue(forKey: job.fileName)?(added >= 0 ? added : -1)
+            } else if !WholeHistoryImport.finished(engineAnswer: added) {
                 // A failed handoff must not block other profiles or immediately
                 // resubmit this job in a tight loop.
                 handoff.deferred.insert(job)
                 CraLog.note("import: whole history deferred for retry or next launch")
             } else {
-                do { try FileManager.default.removeItem(at: file) }
-                catch { handoff.deferred.insert(job) }
+                do {
+                    if added > 0 { try handoff.accept(job, file: file) }
+                    else { try FileManager.default.removeItem(at: file) }
+                } catch { handoff.deferred.insert(job) }
                 handoff.reviewedJobs.removeValue(forKey: job.fileName)?(added)
                 CraLog.note(added >= 0 ? "import: \(added) pages into the profile's Chromium history" : "import: a whole history the engine couldn't read")
             }
@@ -1811,6 +1847,33 @@ final class WholeHistoryHandoff {
     var queue: [WholeHistoryImport.Job] = []
     var deferred = Set<WholeHistoryImport.Job>()
     var active: WholeHistoryImport.Job?
+    /// The original spool file, renamed rather than copied. On a clean exit
+    /// ChromeMain closes History before the shell retires these acknowledgements.
+    var accepted = Set<WholeHistoryImport.Job>()
+    static func uncommittedJob(_ name: String) -> WholeHistoryImport.Job? {
+        let suffix = ".uncommitted"
+        guard name.hasSuffix(suffix) else { return nil }
+        return WholeHistoryImport.Job(fileName: String(name.dropLast(suffix.count)))
+    }
+    func acceptedFile(_ job: WholeHistoryImport.Job) -> URL {
+        AppPaths.file(WholeHistoryImport.folder).appendingPathComponent(job.fileName).appendingPathExtension("uncommitted")
+    }
+    func accept(_ job: WholeHistoryImport.Job, file: URL) throws {
+        let fm = FileManager.default
+        try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        try fm.moveItem(at: file, to: acceptedFile(job))
+        accepted.insert(job)
+    }
+    func discardAccepted(_ job: WholeHistoryImport.Job) {
+        let file = acceptedFile(job)
+        if unlink(file.path) == 0 || errno == ENOENT { accepted.remove(job) }
+        else { CraLog.note("import: could not retire a delivered history file") }
+    }
+    func didShutDownEngine() {
+        for job in accepted { discardAccepted(job) }
+    }
+    var retired: WholeHistoryImport.Job?
+    var erasures: [WholeHistoryImport.Job: [PiHistoryErasure]] = [:]
     var attempt: UUID?
     var taking: Bool { active != nil }
     var reviewedJobs: [String: @MainActor (Int) -> Void] = [:]

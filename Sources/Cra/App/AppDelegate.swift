@@ -68,7 +68,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     // MARK: Lifecycle
 
-    func applicationDidFinishLaunching(_ notification: Notification) { bootstrapIfNeeded() }
+    // A single, completely empty session can draw its real browser window
+    // without opening a Chromium profile. Never construct two controllers for
+    // that window or replay the launch animation when its first action arrives.
+    private(set) var emptyLaunch: PiEmptyLaunch?
+
+    func presentEmptyWindowIfPossible() {
+        guard pendingURLs.isEmpty, PiEmptyLaunch.eligible(self) else { return }
+        SoftwareUpdater.shared.prepareLaunchFlags()
+        guard !SoftwareUpdater.shared.shouldShowNotes else { return }
+        let idle = PiEmptyLaunch()
+        emptyLaunch = idle
+        SystemAppearance.shared.start()
+        ReduceTransparency.shared.start()
+        stageWebsiteAppearanceChrome(store.settings.websiteAppearance)
+        PointerHover.ignoreRealPointerEventsInTests()
+        installURLEventHandler()
+        observeGlobalShortcut()
+        buildMenus()
+        mainWindows = [MainWindowController(app: self, session: store.prefs.windows[0], restoring: true)]
+        presentLaunchWindows()
+        SoftwareUpdater.shared.start(app: self)
+        guard let window = main.window else { return }
+        idle.wait(in: window, app: self)
+        if idle.quitting {
+            store.flushSaves()
+            CraLog.note("Pi empty window quit before Chromium")
+            CraLog.flush()
+            exit(0)
+        }
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        // When an empty window is already on screen, whenReady in main.swift
+        // performs the bootstrap after the engine has taken over the run loop.
+        if emptyLaunch == nil { bootstrapIfNeeded() }
+    }
 
     /// Settings ▸ General ▸ "Load pinned tabs when Cra opens" (#1283, not in Arc): once the windows are up, every Favorite
     /// and pinned tab loads behind the open tab in the window in front (PinnedLaunchLoad), one every 0.2 s from a second
@@ -102,7 +137,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         DockedWindowAccessibility.focusedWindowOverride = { PictureInPictureChrome.shared.focusedWindowForAccessibility }
         // Before Chromium opens a window: AeroSpace sorts a window once, when it first sees it.
         PictureInPictureAccessibility.install()
-        SystemAppearance.shared.start()
+        if emptyLaunch == nil { SystemAppearance.shared.start() }
         PageCaptures.isExternalWebView = { $0 is WebKitBrowser }
         PageCaptures.isWindowParked = { ($0 as? LittleWindow)?.isParked == true }
         PageCaptures.resolveHostView = { browser in
@@ -110,7 +145,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             if EmbeddedPages.isHost(host) { return EmbeddedPages.pageViews(of: host)?.last }
             return host.contentView
         }
-        PointerHover.ignoreRealPointerEventsInTests()
+        if emptyLaunch == nil { PointerHover.ignoreRealPointerEventsInTests() }
         PowerSource.shared.start()
         ReduceTransparency.shared.start()
         DocumentPictureInPictureSpring.shared.start()
@@ -188,7 +223,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         // WebKit pages' ad blocking, as the last run compiled it, until the lists are read again.
         WebKitContentBlocking.shared.restore()
         startContentBlocking()
-        observeGlobalShortcut()
+        if emptyLaunch == nil { observeGlobalShortcut() }
         observeMenuBarMode()
         SoftwareUpdater.shared.prepareLaunchFlags()
         buildMenus()
@@ -342,7 +377,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         // A window quit in full screen goes back there before it is on screen, as ⌘N's new window does (#1318). Shown
         // windowed first, it got a Space of its own on macOS 27 that the entry then left behind: a black "Cra" in Mission
         // Control for each such window, every launch (#1467).
-        mainWindows = store.prefs.windows.map { MainWindowController(app: self, session: $0, restoring: !needsOnboarding) }
+        if emptyLaunch == nil {
+            mainWindows = store.prefs.windows.map { MainWindowController(app: self, session: $0, restoring: !needsOnboarding) }
+        }
         followKeyWindow()
         observeFlippingRows()
         observeUpdateNotice()
@@ -371,7 +408,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             // orders in on the way (its Chrome window attached to the browser window) stays off screen too.
             if !NSApp.isHidden { NSApp.hide(nil) }
             CraLog.note("launch: a web app's launcher started Cra, browser windows wait until Cra is opened")
-        } else {
+        } else if emptyLaunch == nil {
             presentLaunchWindows()
             // As ⌘T: the command bar makes the new tab, Esc leaves the window empty.
             if startOnNewTab { DispatchQueue.main.async { [weak self] in self?.main.openCommandBar(.newTab) } }
@@ -607,6 +644,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         pendingURLs = []
         for u in urls { openExternalURL(u) }
         Perf.phase("windowsShown")
+        let idle = emptyLaunch
+        emptyLaunch = nil
+        idle?.resume()
     }
 
     /// The browser windows as a launch brings them up: the window in use last in front; a background test copy orders
@@ -1337,7 +1377,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     @objc private func handleGetURLEvent(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
         guard let s = event.paramDescriptor(forKeyword: AEKeyword(keyDirectObject))?.stringValue else { return }
-        if bootstrapped { openExternalURL(s) } else { pendingURLs.append(s) }
+        if bootstrapped { openExternalURL(s) } else { pendingURLs.append(s); emptyLaunch?.wake() }
     }
 
     /// The zone's subscription (CloudSync.subscriptionID): another Mac saved, so a sync round runs now.
@@ -1358,6 +1398,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         for u in urls {
             if bootstrapped { openExternalURL(u.absoluteString) } else { pendingURLs.append(u.absoluteString) }
         }
+        if !urls.isEmpty { emptyLaunch?.wake() }
     }
 
     /// The Dock icon clicked, or Cra opened again by a launcher (Raycast, Spotlight, `open -a`): the window with the
@@ -1407,6 +1448,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if let idle = emptyLaunch {
+            idle.requestTermination()
+            return .terminateCancel
+        }
         // One quit at a time (#426): Chromium's exit sends another terminate once the pages start
         // closing, and a restart can send quit events while the question is open.
         switch quitRequests.begin() {
@@ -3462,6 +3507,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// Keep the originating press when Chromium returns a shortcut outside AppKit's event dispatch.
     /// A command bar result or a click has no corresponding shortcut event.
     private func perform(_ id: String, keyEvent: NSEvent?) {
+        if let idle = emptyLaunch {
+            idle.wake { [weak self] in self?.perform(id, keyEvent: keyEvent) }
+            return
+        }
         // A Use Both press the page left alone comes back by OnKeyEvent or, redispatched by Chromium,
         // through the menu bar: either way it ends here, so the page didn't keep it (#374).
         if useBoth.pageLeft(id) { dropUseBothToast(id) }
@@ -3666,6 +3715,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case "manageExtensions": main.openExtensionsPage()
         case "cast": if main.currentBrowser?.runChromeCommand("IDC_ROUTE_MEDIA") != true { main.showToast(L10n.tr("Nothing to Cast")) }
         case "taskManager": openTaskManager()
+        case "piImportedHistory": useNormalWindow().showImportedHistory()
         case "showArchive": main.showLibrary(.archive)
         case "clearArchive": SidebarMenus.confirmClearArchive(store)
         case "stayOnTop": main.toggleStayOnTop()
@@ -4214,7 +4264,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let archive = NSMenu(title: L10n.tr("Archive"))
         archive.addItem(item("goBack")); archive.addItem(item("goForward"))
         archive.addItem(.separator())
-        for id in ["viewArchive", "showArchive", "clearArchive"] { archive.addItem(item(id)) }
+        for id in ["viewArchive", "piImportedHistory", "showArchive", "clearArchive"] { archive.addItem(item(id)) }
         menubar.addItem(submenu: archive, title: L10n.tr("Archive"))
 
         // Dia: Extensions sits just before Window.

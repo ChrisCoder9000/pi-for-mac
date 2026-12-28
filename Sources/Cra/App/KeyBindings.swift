@@ -545,6 +545,7 @@ extension KeyBindingRegistry {
             // Arc: Archive ▸ View History ⌘Y, Chromium's History page for the space's profile (#590, HistoryPage).
             KeyAction(id: HistoryPage.action, name: L10n.key("View History"), section: .archive, shortcuts: [Shortcut("y", cmd)], triggers: HistoryPage.triggers),
             // Arc: Archive ▸ View Archive…, Clear Archive.
+            KeyAction(id: "piImportedHistory", name: L10n.key("Imported History…"), section: .archive, shortcuts: [], triggers: ["imported visits", "imported history", "visit timeline"]),
             KeyAction(id: "showArchive", name: L10n.key("View Archive…"), section: .archive, shortcuts: [], triggers: ["archive", "archived tabs", "closed tabs"]),
             KeyAction(id: "clearArchive", name: L10n.key("Clear Archive"), section: .archive, shortcuts: [], triggers: ["clear archive"], symbol: "trash"),
             // Window

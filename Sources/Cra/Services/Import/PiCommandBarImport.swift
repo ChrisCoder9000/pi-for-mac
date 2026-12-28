@@ -2,13 +2,14 @@ import Foundation
 
 /// A browser history file, Pi's local completions and the recent-page list are separate choices.
 enum PiHistoryPart: String, CaseIterable, Hashable, Sendable {
-    case typed, visits, browser
+    case typed, visits, browser, timeline
 
     var title: String {
         switch self {
         case .typed: "Typed addresses"
         case .visits: "Recently visited pages"
-        case .browser: "Full browser history"
+        case .browser: "Browser history totals"
+        case .timeline: "Individual visits"
         }
     }
 
@@ -16,6 +17,7 @@ enum PiHistoryPart: String, CaseIterable, Hashable, Sendable {
         switch self {
         case .typed: "Complete addresses in the Command Bar. Up to 1,000 per profile."
         case .visits: "Suggest recent pages without learning typed counts. Up to 3,000 per profile."
+        case .timeline: "Keep dated visits locally in Archive → Imported History. Undo by batch in each profile."
         case .browser: "Send URL totals, typed counts and last visits to Chromium. This can affect suggestions and cannot be undone here."
         }
     }
@@ -27,6 +29,7 @@ struct PiHistoryBatch: Sendable {
     var visits: [ImportedTypedHistory.Row] = []
     var browserCount: Int?
     var browserSnapshot: PiBrowserHistory?
+    var timeline: PiVisitSnapshot?
     var latest: Date?
     var readable = true
 
@@ -102,7 +105,11 @@ struct PiHistoryBatch: Sendable {
             batch.browserCount = snapshot.count
             batch.latest = snapshot.lastVisit
         }
-        let times = batch.typed.map(\.lastVisit) + batch.visits.map(\.lastVisit) + [batch.latest].compactMap { $0 }
+        if parts.contains(.timeline) {
+            batch.timeline = PiVisitSnapshot(db, firefox: firefox)
+            if batch.timeline == nil && parts == [.timeline] { return PiHistoryBatch(readable: false) }
+        }
+        let times = batch.typed.map(\.lastVisit) + batch.visits.map(\.lastVisit) + [batch.latest, batch.timeline?.latest].compactMap { $0 }
         batch.latest = times.max()
         return batch
     }
@@ -119,6 +126,12 @@ struct PiHistoryBatch: Sendable {
             details.append("\(n) recent pages")
         }
         if let n = browserCount { details.append("\(n) browser URL totals, no individual visit events") }
+        if parts.contains(.timeline) {
+            if let timeline {
+                details.append("\(timeline.count) dated visits in Pi")
+                if timeline.skipped > 0 { details.append("\(timeline.skipped) unsupported visits excluded") }
+            } else { details.append("Individual visits unavailable") }
+        }
         if let excluded = browserSnapshot?.skipped, excluded > 0 { details.append("\(excluded) unsupported rows excluded") }
         if let latest { details.append("Latest " + latest.formatted(date: .abbreviated, time: .shortened)) }
         return details.joined(separator: " · ")
@@ -252,7 +265,10 @@ extension SidebarStore {
                 DispatchQueue.main.async {
                     handoff.copying -= 1
                     if copied { self?.takeWholeHistory() }
-                    else { handoff.reviewedJobs.removeValue(forKey: job.fileName)?(-1) }
+                    else {
+                        handoff.erasures[job] = nil
+                        handoff.reviewedJobs.removeValue(forKey: job.fileName)?(-1)
+                    }
                 }
             }
         }

@@ -271,13 +271,20 @@ extension LiveFolderPluginStore {
                 }
             }
             let response = try session.wait(for: pending)
-            if debug { dump(request.json == nil ? "GET" : "POST", target, response, pluginID: session.pluginID) }
             if (300..<400).contains(response.status) {
                 // What was posted never follows a redirect to an address the manifest didn't name.
                 if request.json != nil { return LiveFolderPluginResponse(status: 401, url: request.url, body: "") }
                 address = response.url
                 continue
             }
+            // Older engines may follow a redirect inside a single call.
+            // Never disclose a response from an unreviewed hop to a plug-in
+            // or its diagnostics. Only the engine can prevent the request.
+            if response.status == 0 { return LiveFolderPluginResponse(status: 0, url: request.url, body: "") }
+            guard URL(string: response.url) == url else {
+                return LiveFolderPluginResponse(status: 401, url: request.url, body: "")
+            }
+            if debug { dump(request.json == nil ? "GET" : "POST", target, response, pluginID: session.pluginID) }
             return response
         }
         throw LiveFolderPluginError.executionFailed("Too many session redirects")

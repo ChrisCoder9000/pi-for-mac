@@ -443,7 +443,7 @@ struct SettingsRoot: View {
         case nil:
             switch nav.tab {
             case .sync: SyncPane(nav: nav, actions: actions)
-            case .general: GeneralPage()
+            case .general: GeneralPage(nav: nav)
             case .profiles: ProfilesPane(nav: nav, actions: actions)
             case .shortcuts: ShortcutsPane(nav: nav, actions: actions)
             case .privacy: PrivacyPane(actions: actions, blockLists: nav.blockLists)

@@ -523,7 +523,7 @@ extension SidebarStore {
         history = baseHistory
         if !history.isEmpty { trimHistory() }
         if pending.historySaveNow {
-            historyFile.saveNow(Array(history.values))
+            historyFile.saveErasingPrevious(Array(history.values))
         } else if pending.historyNeedsSave {
             scheduleHistorySave()
         }
@@ -543,7 +543,7 @@ extension SidebarStore {
         }
         ranking = baseRanking
         if pending.rankingSaveNow {
-            rankingFile.saveNow(ranking)
+            rankingFile.saveErasingPrevious(ranking)
         } else if pending.rankingNeedsSave {
             scheduleRankingSave()
         }
@@ -5033,6 +5033,7 @@ extension SidebarStore {
     func deleteProfile(_ id: UUID) {
         guard let p = profile(id), spaces.values.allSatisfy({ $0.profileID != id }),
               !ownsDocumentRecovery(id) else { return }
+        eraseImportedVisits(.allTime, profile: id)
         PiLearningImport.discard()
         let previousAskProfiles = askProfileOwnership(of: profileFavorites.filter { $0.profileID == id }
             .flatMap { tabs(under: $0.containerID).map(\.id) })
@@ -5122,9 +5123,9 @@ extension SidebarStore {
     /// If one file fails, keep the visible store unchanged and roll the first write back.
     func saveImportedLearning(_ entries: [String: HistoryEntry], ranking updated: RankingData) -> Bool {
         waitForSecondaryLoad()
-        if entries != history, !historyFile.saveNow(Array(entries.values)) { return false }
-        if updated != ranking, !rankingFile.saveNow(updated) {
-            if entries != history { historyFile.saveNow(Array(history.values)) }
+        if entries != history, !historyFile.saveErasingPrevious(Array(entries.values)) { return false }
+        if updated != ranking, !rankingFile.saveErasingPrevious(updated) {
+            if entries != history { historyFile.saveErasingPrevious(Array(history.values)) }
             return false
         }
         if entries != history { history = entries }
@@ -5238,6 +5239,7 @@ extension SidebarStore {
     func clearHistory(_ range: BrowsingDataClear.Range, profile: UUID?) {
         waitForSecondaryLoad()
         if profiles.isEmpty && profile == nil { clearHistory(range); return }
+        eraseImportedVisits(range, profile: profile)
         PiLearningImport.discard()
         let owned = Set(archive.lazy.filter {
             CommandBarProfileScope.suggests($0, spaceProfile: { self.profileID(space: $0) }, on: profile)
@@ -5247,8 +5249,8 @@ extension SidebarStore {
         }
         archive = archive.filter { !owned.contains($0.id) || !range.contains($0.archivedAt) }
         archiveChanged = false
-        historyFile.saveNow(Array(history.values))
-        rankingFile.saveNow(ranking)
+        historyFile.saveErasingPrevious(Array(history.values))
+        rankingFile.saveErasingPrevious(ranking)
         archiveFile.saveNow(archive)
         archiveGrowth = ArchiveGrowth(added: 0)
         touch()
@@ -5258,6 +5260,7 @@ extension SidebarStore {
     /// Chrome's Delete browsing data deleted history: the command bar forgets it too, and the
     /// archive (Cra's History) drops the tabs closed in that time.
     func clearHistory(_ range: BrowsingDataClear.Range) {
+        eraseImportedVisits(range, profile: nil, allProfiles: true)
         PiLearningImport.discard()
         (history, ranking) = BrowsingDataClear.clearing(range, history: history, ranking: ranking)
         archive = BrowsingDataClear.keptArchive(archive, clearing: range)
@@ -5269,8 +5272,8 @@ extension SidebarStore {
             pending.rankingSaveNow = true
             pending.archiveSaveNow = true
         } else {
-            historyFile.saveNow(Array(history.values))
-            rankingFile.saveNow(ranking)
+            historyFile.saveErasingPrevious(Array(history.values))
+            rankingFile.saveErasingPrevious(ranking)
             archiveFile.saveNow(archive)
             archiveGrowth = ArchiveGrowth(added: 0)
         }
@@ -5283,15 +5286,16 @@ extension SidebarStore {
     /// Both files are written at once but off the main thread: waiting for them held the bar ~30 ms with a 1.5 MB
     /// history.json (#2223), and the page still leaves the disk within a moment.
     func deleteHistoryPage(_ url: String, profile: UUID?) {
+        eraseImportedVisits(.allTime, profile: profile, url: url)
         PiLearningImport.discard()
         (history, ranking) = SuggestionDeletion.deleting(url, profile: profile, history: history, ranking: ranking)
         if let pending = secondaryLoad {
             pending.historyDeleted.append((url, profile))
-            pending.historyNeedsSave = true
-            pending.rankingNeedsSave = true
+            pending.historySaveNow = true
+            pending.rankingSaveNow = true
         } else {
-            historyFile.save(Array(history.values), delay: 0)
-            rankingFile.save(ranking, delay: 0)
+            historyFile.saveErasingPreviousAsync(Array(history.values))
+            rankingFile.saveErasingPreviousAsync(ranking)
         }
         touch()
     }

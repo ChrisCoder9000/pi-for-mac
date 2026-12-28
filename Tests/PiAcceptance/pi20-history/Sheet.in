@@ -1,0 +1,124 @@
+import AppKit
+import SwiftUI
+import SQLite3
+import CraCore
+
+enum AppPaths {
+    static func file(_ name: String) -> URL {
+        URL(fileURLWithPath: ProcessInfo.processInfo.environment["PI_DATA_DIR"]!).appendingPathComponent(name)
+    }
+}
+enum CraLog { static func note(_ text: String) { fatalError(text) } }
+
+@main @MainActor enum Probe {
+    static var search: Binding<String>!
+    static var page: Binding<Int>!
+    static var data = PiVisitTimeline.Page()
+    static var busy = true
+    static var subtitles = Set<String>()
+    static func subtitle(_ url: String) -> String {
+        subtitles.insert(url)
+        return url
+    }
+
+    static func sample(_ term: Binding<String>, _ number: Binding<Int>, _ result: PiVisitTimeline.Page,
+                       _ loading: Bool, _ notice: String) {
+        precondition(notice.isEmpty, notice)
+        search = term
+        page = number
+        data = result
+        busy = loading
+    }
+    static func wait(_ label: String, _ ready: () -> Bool) {
+        let until = Date().addingTimeInterval(6)
+        repeat {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.04))
+            precondition(Date() < until, "Timeline failed at \(label)")
+        } while busy || !ready()
+        print("PASS", label)
+    }
+
+    static func main() throws {
+        NSApplication.shared.setActivationPolicy(.prohibited)
+        NSApp.finishLaunching()
+        let marker = UUID()
+        let work = UUID()
+        let output = URL(fileURLWithPath: CommandLine.arguments[1])
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+        precondition(!FileManager.default.fileExists(atPath: PiVisitTimeline.file.path))
+        var db: OpaquePointer?
+        precondition(sqlite3_open(PiVisitTimeline.file.path, &db) == SQLITE_OK)
+        let sql = """
+          CREATE TABLE timeline(id INTEGER PRIMARY KEY, profile TEXT, batch TEXT, imported REAL,
+                                url TEXT, title TEXT, stamp INTEGER, typed INTEGER, occurrence INTEGER);
+          WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n<51)
+          INSERT INTO timeline
+          SELECT n,'Default','\(marker)',1692000000,'https://days.example/day/'||n,
+                 CASE n WHEN 1 THEN 'First morning' WHEN 50 THEN 'https://days.example/day/50' WHEN 51 THEN 'Long title \(String(repeating: "界👩‍💻", count: 100))'
+                 ELSE 'Day '||n END,13338000000000000+n,n%2,1 FROM seq;
+          INSERT INTO timeline VALUES (52,'\(work)','\(UUID())',1692000000,
+                'https://work.example/reports/\(String(repeating: "item-", count: 60))','',13339000000000000,0,1);
+          """
+        precondition(sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK)
+        sqlite3_close(db)
+        let window = NSWindow(contentRect: .init(x: -20000, y: -20000, width: 680, height: 520),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.alphaValue = 0
+        window.ignoresMouseEvents = true
+        window.orderBack(nil)
+        defer { window.orderOut(nil) }
+        for (profile, width, height, appearance) in [(Optional<UUID>.none, 680, 520, NSAppearance.Name.aqua),
+                                                      (work, 520, 360, .darkAqua)] {
+            let item = ImportedHistoryView(profile: profile, name: String(repeating: "Research / ", count: 30),
+                                           close: {}, open: { _ in fatalError("Unexpected navigation") })
+            let view = NSHostingView(rootView: item.background(Color(nsColor: .windowBackgroundColor)))
+            view.appearance = NSAppearance(named: appearance)
+            let size = CGSize(width: width, height: height)
+            window.setContentSize(size)
+            view.frame = .init(origin: .zero, size: size)
+            busy = true
+            window.contentView = view
+            view.layoutSubtreeIfNeeded()
+            wait("Profile isolation and page bounds at \(width) × \(height)") {
+                page.wrappedValue == 0 && data.entries.count == (profile == nil ? 50 : 1)
+                  && data.batches.count == 1 && data.more == (profile == nil)
+                  && data.entries.allSatisfy { $0.url.hasPrefix(profile == nil ? "https://days.example/" : "https://work.example/") }
+            }
+            RunLoop.main.run(until: Date().addingTimeInterval(0.25))
+            view.layoutSubtreeIfNeeded()
+            precondition(view.bounds.size == size)
+            let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
+            view.cacheDisplay(in: view.bounds, to: rep)
+            let png = rep.representation(using: .png, properties: [:])!
+            try png.write(to: output.appendingPathComponent("history-\(width).png"))
+            precondition(png.count > 4000, "Empty image")
+            if profile == nil {
+                precondition(subtitles.contains("https://days.example/day/51"))
+                precondition(!subtitles.contains("https://days.example/day/50"))
+                print("PASS secondary address displayed only under a distinct title")
+                precondition(data.entries.first?.id == 51 && data.batches[0].count == 51)
+                page.wrappedValue = 1
+                wait("Second page has one visit and no further page") {
+                    data.entries.count == 1 && data.entries[0].id == 1 && !data.more
+                }
+                search.wrappedValue = "FIRST MORNING"
+                wait("Changing the search resets pagination") {
+                    page.wrappedValue == 0 && data.entries.count == 1 && data.entries[0].title == "First morning"
+                }
+                search.wrappedValue = "FIRST"
+                RunLoop.main.run(until: Date().addingTimeInterval(0.04))
+                search.wrappedValue = "/day/51"
+                wait("Newest query wins and matches a URL") { data.entries.count == 1 && data.entries[0].id == 51 }
+                search.wrappedValue = "work.example"
+            } else {
+                precondition(data.entries[0].title.isEmpty && !data.entries[0].typed)
+                precondition(!subtitles.contains(data.entries[0].url))
+                print("PASS no duplicate address under an untitled visit")
+                search.wrappedValue = "days.example"
+            }
+            wait("Other profile excluded from search") { data.entries.isEmpty && !data.more }
+            window.contentView = nil
+        }
+    }
+}

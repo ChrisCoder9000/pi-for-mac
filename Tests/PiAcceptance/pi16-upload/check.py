@@ -149,6 +149,11 @@ def check(base):
             return
         assert env["CRA_TEST_SCREEN"] == "Cra Test Display"
         send(f"debug?activate=1&window={index}")
+        if sibling:
+            # Move the AppKit first responder, too. CDP alone sends the
+            # mouse event directly to Chromium and skips that transition.
+            assert_key(index, "selected")
+            send("debug?clickAt=650,340")
         # A blank part of this test document, below both file inputs.
         assert evaluate(index, "document.elementFromPoint(90,160).closest('input,label') === null")
         for action in ("mousePressed", "mouseReleased"):
@@ -165,6 +170,14 @@ def check(base):
         raise AssertionError(f"Unable to focus recipient {index}")
 
     sibling = os.environ.get("PI_TEST_UPLOAD_SIBLING") == "1"
+    if sibling:
+        # Use HitchMonitor's foreground exception on the disposable display.
+        # Keep test storage isolated, including the Chromium key store.
+        assert env["CRA_TEST_SCREEN"] == "Cra Test Display"
+        assert os.environ.get("PI_TEST_UPLOAD_FOCUS") == "1"
+        assert env["PI_DATA_DIR"] == env["CRA_DATA_DIR"] == str(store)
+        assert env["CRA_TEST_BACKGROUND"] == "1"
+        env["PI_TEST_FOREGROUND"] = "1"
 
     def assert_key(index, label):
         # A sheet's close and the resulting key-window notifications can
@@ -187,8 +200,13 @@ def check(base):
             return
         assert env["CRA_TEST_SCREEN"] == "Cra Test Display"
         assert os.environ.get("PI_TEST_UPLOAD_FOCUS") == "1"
+        # Exercise an actual handoff. A just-created renderer can initially
+        # report focus even though its window has never held the keyboard.
+        select_recipient(index)
+        assert_key(index, "ownerBeforeSwitch")
         select_recipient(1 - index)
         assert_key(1 - index, "beforePicker")
+        assert not status(index)["active"], "Picker owner must have lost DOM focus before opening"
 
     def cancel(index, control):
         select_for_cancel(index)
@@ -258,6 +276,8 @@ def check(base):
         sheet(index, control, False)
 
     def drop(index, path):
+        if sibling:
+            assert_key(1 - index, "beforeDrop")
         initial = status(index)
         other = status(1 - index)
         # Explicit destination. The last cancelled sheet may have returned
@@ -265,6 +285,8 @@ def check(base):
         start = send(f"debug?dropFile={path}&window={index}")
         wait(start, "dropFile: entered=.* performed=true")
         expect_receipt(index, initial, "drop", "page", [[path.name, "", path.read_text()]])
+        if sibling:
+            assert_key(1 - index, "afterDrop")
         assert other == status(1 - index), "Drop affected the other recipient"
 
     with log.open("wb") as stdout:
@@ -276,6 +298,15 @@ def check(base):
         time.sleep(2)
         launch(0)
         launch(1)
+        if sibling:
+            # Ask macOS to bring only the disposable child forward once.
+            # After this, observe every sheet return without help.
+            helper = base / "front"
+            subprocess.run(["xcrun", "clang", "-fobjc-arc", "-framework", "AppKit",
+                            "-framework", "ApplicationServices", str(suite.parents[2] / "scripts/front-app/front.m"),
+                            "-o", str(helper)], check=True)
+            assert child.poll() is None
+            subprocess.run([str(helper), str(child.pid)], check=True)
         for index in (0, 1):
             for control in ("many", "tree"):
                 cancel(index, control)

@@ -6,7 +6,9 @@ The run asks Chromium to fail external DNS lookups, waits ten seconds, then navi
 
 On a new profile the native welcome must be present throughout the idle period without an engine log or Chromium Local State. The test then queues a real navigation. It counts every request from engine startup through the beginning of that navigation, including jobs issued after the command but before the control. It reports subsequent destinations separately.
 
-Run the same command with **--returning** to seed a profile with onboarding already acknowledged. This requires an engine trace during the idle window. It retains the strict failure for *any* job, including automatic secure DNS upgrade probes. The result depends on the system resolver.
+Run with **--returning** for an empty session with onboarding acknowledged, or **--warm** to start Chromium once, close it cleanly and reuse the resulting empty profile. Both require the native window, no Chromium trace and no changes to Local State while idle. All three modes require a recorded loopback navigation, HTTP 200, automatic system Secure DNS after handoff and zero HTTP(S) or WebSocket jobs before navigation. Use `--idle-seconds 30 --after-seconds 10` to watch past Chromium's normal probe delay on both sides of the handoff.
+
+Pi defers the engine for an idle, single empty window. The first input, external link or browser command starts it. An existing session with tabs or background work still starts normally. After launch, [Chromium decides when to probe](https://github.com/chromium/chromium/blob/main/services/network/network_service.cc) according to its own resolver policy. The harness blocks external resolution, so a recorded retry is an attempted job. The audit does not measure native traffic or establish what reached an external server.
 
 The DNS setting applies to Chromium's resolver in this process only. It cannot demonstrate how the app behaves on an unrestricted network. It does not cover native URLSession, Spotlight, Sparkle, other macOS services, a later timer or every helper. The closed test session does not disable browser protection or component updates.
 

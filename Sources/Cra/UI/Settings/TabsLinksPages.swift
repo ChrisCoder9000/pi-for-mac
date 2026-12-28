@@ -27,14 +27,14 @@ struct PreviewsPage: View {
             SettingsBlurb("Save a click! Hover your mouse over a Folder, Pinned, or Favorited tab to quickly preview what you need from that site!")
             SettingsCard {
                 VStack(alignment: .leading, spacing: 12) {
-                    Toggle(L10n.tr("Folders"), isOn: $store.settings.folderPreviews)
-                    Toggle(L10n.tr("Google Calendar"), isOn: $store.settings.calendarHoverPreview)
-                    Toggle(L10n.tr("Google Mail"), isOn: $store.settings.favoritePreviews)
-                    Toggle(L10n.tr("Outlook Calendar"), isOn: $store.settings.outlookCalendarPreviews)
-                    Toggle(L10n.tr("Outlook Mail"), isOn: $store.settings.outlookMailPreviews)
-                    Toggle(L10n.tr("Recent pages on Linear, Notion, and Figma"), isOn: $store.settings.recentPagesPreviews)
-                    Toggle(L10n.tr("Notion Calendar"), isOn: $store.settings.notionCalendarPreviews)
-                    Toggle(L10n.tr("GitHub Pull Requests"), isOn: $store.settings.pullRequestPreviews)
+                    Toggle(L10n.tr("Folders"), isOn: $store.settings.folderPreviews).previewOption("folderPreviews")
+                    Toggle(L10n.tr("Google Calendar"), isOn: $store.settings.calendarHoverPreview).previewOption("calendarHoverPreview")
+                    Toggle(L10n.tr("Google Mail"), isOn: $store.settings.favoritePreviews).previewOption("favoritePreviews")
+                    Toggle(L10n.tr("Outlook Calendar"), isOn: $store.settings.outlookCalendarPreviews).previewOption("outlookCalendarPreviews")
+                    Toggle(L10n.tr("Outlook Mail"), isOn: $store.settings.outlookMailPreviews).previewOption("outlookMailPreviews")
+                    Toggle(L10n.tr("Recent pages on Linear, Notion, and Figma"), isOn: $store.settings.recentPagesPreviews).previewOption("recentPagesPreviews")
+                    Toggle(L10n.tr("Notion Calendar"), isOn: $store.settings.notionCalendarPreviews).previewOption("notionCalendarPreviews")
+                    Toggle(L10n.tr("GitHub Pull Requests"), isOn: $store.settings.pullRequestPreviews).previewOption("pullRequestPreviews")
                 }
                 .toggleStyle(.checkbox)
                 .font(.system(size: 13))
@@ -45,13 +45,15 @@ struct PreviewsPage: View {
             .padding(.top, 16)
             SettingsCard {
                 VStack(alignment: .leading, spacing: 12) {
-                    Picker("Account previews for", selection: $selectedProfile) {
+                    Picker(L10n.tr("Account previews for"), selection: $selectedProfile) {
                         Text(store.profileName(nil)).tag(nil as UUID?)
                         ForEach(store.profiles) { profile in Text(profile.name).tag(Optional(profile.id)) }
                     }
-                    Toggle("Allow Gmail for this profile", isOn: access(.gmail, for: selectedProfile))
-                    Toggle("Allow Outlook Mail and Calendar for this profile", isOn: access(.outlook, for: selectedProfile))
-                    Text("Pi uses the signed-in account when you hover. Outlook requests mail and calendar together. The switches above control which cards appear. Access stays on this Mac.")
+                    .accessibilityIdentifier("pi.previews.profile")
+                    .settingsRowLayout("Account previews for", pictured: false)
+                    Toggle(L10n.tr("Allow Gmail for this profile"), isOn: access(.gmail, for: selectedProfile)).previewOption("gmailAccess")
+                    Toggle(L10n.tr("Allow Outlook Mail and Calendar for this profile"), isOn: access(.outlook, for: selectedProfile)).previewOption("outlookAccess")
+                    Text(L10n.tr("Pi uses the signed-in account when you hover. Outlook requests mail and calendar together. The switches above control which cards appear. Access stays on this Mac."))
                         .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
                 .toggleStyle(.checkbox)
@@ -63,10 +65,44 @@ struct PreviewsPage: View {
             .onChange(of: store.profiles.map(\.id)) { _, ids in
                 if let id = selectedProfile, !ids.contains(id) { selectedProfile = nil }
             }
-            .onChange(of: store.settings.favoritePreviews) { _, _ in FavoritePreviewCard.shared.dismiss(animated: false) }
-            .onChange(of: store.settings.outlookMailPreviews) { _, _ in FavoritePreviewCard.shared.dismiss(animated: false) }
-            .onChange(of: store.settings.outlookCalendarPreviews) { _, _ in FavoritePreviewCard.shared.dismiss(animated: false) }
+            .onChange(of: [store.settings.folderPreviews, store.settings.calendarHoverPreview,
+                           store.settings.favoritePreviews, store.settings.outlookMailPreviews,
+                           store.settings.outlookCalendarPreviews, store.settings.recentPagesPreviews,
+                           store.settings.notionCalendarPreviews, store.settings.pullRequestPreviews]) { _, _ in
+                FavoritePreviewCard.shared.dismiss(animated: false)
+            }
         }
+    }
+}
+
+private extension View {
+    func previewOption(_ id: String) -> some View {
+        fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityIdentifier("pi.previews." + id)
+            .settingsRowLayout(id, pictured: false)
+    }
+}
+
+/// General's sheet and the expanded Previews page edit the same live values.
+struct PreviewSettingsSheet: View {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(L10n.tr("Show Previews")).font(.headline).accessibilityAddTraits(.isHeader)
+            ScrollView { PreviewsPage().settingsNested() }
+                .frame(height: 450)
+            HStack {
+                Spacer()
+                Button(L10n.tr("Done")) { dismiss() }
+                    .keyboardShortcut(.defaultAction)
+                    .accessibilityIdentifier("pi.previews.done")
+            }
+        }
+        .padding(20)
+        .frame(width: 422)
+        .onExitCommand { dismiss() }
     }
 }
 
