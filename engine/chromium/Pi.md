@@ -25,6 +25,8 @@ The project's estimate for one CPU is about 45 GB for the checkout and engine. L
 python3 -uIBS scripts/pi-chromium.py rebuild --root "$HOME/pi-chromium.noindex"
 ```
 
+When the Python wrapper in depot_tools lacks its interpreter, the builder runs `ensure_bootstrap` and checks that the interpreter is available before starting the sync. This also covers a resumed build with a fresh depot_tools checkout. The read-only preflight never bootstraps tools.
+
 The initial sync downloads the pinned Chromium tag and its dependencies. Later runs reuse the dedicated checkout. The command applies the Pi layer, checks the staged bridge bytes, generates the native build and compiles Chromium. It then builds an ad hoc Pi app in a new `host-*` directory within that workspace. It does not install, publish or replace the vendor engine. The printed host directory contains the app at `build/Pi.app`.
 
 ### Resuming a build

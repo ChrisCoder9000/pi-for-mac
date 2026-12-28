@@ -192,6 +192,28 @@ def build_stage(command, *, root, env):
                 child.wait()
 
 
+def ensure_depot_python(root, depot, env):
+    """gn uses depot_tools' Python even if gclient ran with updates disabled."""
+    if env.get('DEPOT_TOOLS_BOOTSTRAP_PYTHON3') == '0' or not (depot / 'python-bin/python3').is_file():
+        return
+    stamp = depot / 'python3_bin_reldir.txt'
+
+    def ready():
+        directory = stamp.read_text().strip() if stamp.is_file() else ''
+        python = depot / directory / 'python3'
+        return directory and python.is_file() and os.access(python, os.X_OK)
+
+    if ready():
+        return
+    bootstrap = depot / 'ensure_bootstrap'
+    if not bootstrap.is_file() or not os.access(bootstrap, os.X_OK):
+        raise SystemExit(f'Cannot initialize depot_tools Python. Missing executable {bootstrap}')
+    print('Initializing depot_tools before building Chromium.', flush=True)
+    build_stage([bootstrap], root=root, env=dict(env, DEPOT_TOOLS_DIR=str(depot), DEPOT_TOOLS_UPDATE='0'))
+    if not ready():
+        raise SystemExit(f'depot_tools Python is still unavailable. Check {stamp}.')
+
+
 def rebuild(root, depot, current):
     jobs = os.getenv('CRA_SWIFT_JOBS', '3')
     if not re.fullmatch(r'[1-9][0-9]{0,2}', jobs):
@@ -202,6 +224,7 @@ def rebuild(root, depot, current):
     env = {k: v for k, v in os.environ.items() if not k.startswith(('CRA_', 'PI_', 'ENGINE_'))}
     env.update(CHROMIUM_ROOT=str(root), DEPOT_TOOLS=str(depot), CHROMIUM_TAG=PIN, CRA_ARCH=CPU)
     src = root / 'src'
+    ensure_depot_python(root, depot, env)
     if not current:
         build_stage([BUILDER, 'sync'], root=root, env=env)
     require_pinned_source(src)

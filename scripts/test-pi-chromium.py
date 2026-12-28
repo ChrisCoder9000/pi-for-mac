@@ -185,6 +185,46 @@ class BuildGate(unittest.TestCase):
         with patch.dict(os.environ, CRA_SWIFT_JOBS='-j 20'), self.assertRaises(SystemExit):
             builder.rebuild(self.root, self.root / 'depot', current=False)
 
+    def test_bootstrap_initializes_missing_or_stale_python_once(self):
+        depot = self.root / 'tools with spaces'
+        (depot / 'python-bin').mkdir(parents=True)
+        (depot / 'python-bin/python3').touch()
+        initialize = depot / 'ensure_bootstrap'
+        initialize.write_text('''#!/bin/bash
+set -eu
+test "$DEPOT_TOOLS_UPDATE" = 0
+cd "$DEPOT_TOOLS_DIR"
+echo initialized >> calls
+mkdir -p python/bin
+touch python/bin/python3
+chmod +x python/bin/python3
+echo python/bin > python3_bin_reldir.txt
+''')
+        initialize.chmod(0o700)
+        with patch.object(shutil, 'disk_usage', return_value=self.free_space(builder.RESERVE + 1)), \
+                contextlib.redirect_stdout(io.StringIO()):
+            for attempt in range(3):
+                if attempt == 2:
+                    (depot / 'python/bin/python3').unlink()
+                builder.ensure_depot_python(self.root, depot, {'PATH': '/usr/bin:/bin'})
+        self.assertEqual((depot / 'calls').read_text().splitlines(), ['initialized'] * 2)
+
+    def test_bootstrap_respects_opt_out_and_checks_result(self):
+        depot = self.root / 'depot'
+        (depot / 'python-bin').mkdir(parents=True)
+        (depot / 'python-bin/python3').touch()
+        with patch.object(builder, 'build_stage') as stage, contextlib.redirect_stdout(io.StringIO()):
+            builder.ensure_depot_python(self.root, depot, {'DEPOT_TOOLS_BOOTSTRAP_PYTHON3': '0'})
+            with self.assertRaisesRegex(SystemExit, 'Missing executable'):
+                builder.ensure_depot_python(self.root, depot, {})
+            stage.assert_not_called()
+            bootstrap = depot / 'ensure_bootstrap'
+            bootstrap.touch()
+            bootstrap.chmod(0o700)
+            with self.assertRaisesRegex(SystemExit, 'still unavailable'):
+                builder.ensure_depot_python(self.root, depot, {})
+            stage.assert_called_once()
+
     def test_isolated_rebuild_plan(self):
         # Inspect orchestration only. No gclient, compiler or test app is run.
         with patch.dict(os.environ, CRA_INSTALL_DIR='/Applications', CRA_SIGN_IDENTITY='stale',
