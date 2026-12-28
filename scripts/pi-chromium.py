@@ -216,13 +216,19 @@ def ensure_depot_python(root, depot, env):
 
 def rebuild(root, depot, current):
     jobs = os.getenv('CRA_SWIFT_JOBS', '3')
+    engine_jobs = os.getenv('CRA_CHROMIUM_JOBS')
     if not re.fullmatch(r'[1-9][0-9]{0,2}', jobs):
         raise SystemExit('CRA_SWIFT_JOBS must be a positive job count up to 999.')
+    if engine_jobs is not None and not re.fullmatch(r'[1-9][0-9]{0,2}', engine_jobs):
+        raise SystemExit('CRA_CHROMIUM_JOBS must be a positive job count up to 999.')
     root.mkdir(exist_ok=True, parents=True)
     if not (root / MARKER).exists():
         (root / MARKER).write_text(PIN + '\n')
     env = {k: v for k, v in os.environ.items() if not k.startswith(('CRA_', 'PI_', 'ENGINE_'))}
-    env.update(CHROMIUM_ROOT=str(root), DEPOT_TOOLS=str(depot), CHROMIUM_TAG=PIN, CRA_ARCH=CPU)
+    env.update(CHROMIUM_ROOT=str(root), DEPOT_TOOLS=str(depot), CHROMIUM_TAG=PIN, CRA_ARCH=CPU,
+               CRA_CHECK_PI_BRIDGE='1')
+    if engine_jobs is not None:
+        env['CRA_CHROMIUM_JOBS'] = engine_jobs
     src = root / 'src'
     ensure_depot_python(root, depot, env)
     if not current:

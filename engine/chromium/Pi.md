@@ -37,6 +37,8 @@ The fresh 45 GB estimate applies until Git has the pinned source commit and its 
 
 The builder checks free space before and after each long stage and every three seconds during the stage. Below the 6 GiB reserve it stops its own stage and exits with status 71. It never removes files to make room. The reserve protects the system and does not guarantee enough capacity to finish.
 
+On a busy Mac, set `CRA_CHROMIUM_JOBS=5` in the environment to limit simultaneous compiler processes. `CRA_SWIFT_JOBS` controls the later app build independently. Pi requests the fetch, downloads and bridge objects first, then reuses them when building Chrome. The first step alone cannot qualify a framework for use.
+
 ### Verifying the result
 
 The final gate checks for the engine selector, compares the framework UUID with the compiled output, verifies the app signature and runs the full loopback transport test in a disposable profile. A redirect to `/login` must reach the caller as an empty HTTP 302 response without a request to that path. The lifecycle-only option skips this assertion and does not qualify as a rebuild check.

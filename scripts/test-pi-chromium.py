@@ -185,6 +185,23 @@ class BuildGate(unittest.TestCase):
         with patch.dict(os.environ, CRA_SWIFT_JOBS='-j 20'), self.assertRaises(SystemExit):
             builder.rebuild(self.root, self.root / 'depot', current=False)
 
+    def test_chromium_jobs_and_incremental_bridge_targets(self):
+        with patch.dict(os.environ, CRA_CHROMIUM_JOBS='0'), self.assertRaisesRegex(SystemExit, 'CRA_CHROMIUM_JOBS'):
+            builder.rebuild(self.root, self.root / 'depot', current=False)
+        (self.root / 'src').mkdir()
+        depot = self.root / 'depot tools'
+        depot.mkdir()
+        driver = depot / 'autoninja'
+        driver.write_text('#!/bin/bash\necho "$@"\n')
+        driver.chmod(0o700)
+        env = dict(os.environ, CHROMIUM_ROOT=str(self.root), DEPOT_TOOLS=str(depot),
+                   CRA_ARCH='arm64', CRA_CHROMIUM_JOBS='5', CRA_CHECK_PI_BRIDGE='1')
+        calls = subprocess.check_output([builder.BUILDER, 'build'], env=env, text=True).splitlines()
+        self.assertEqual(calls, [
+            '-C out/Cra_arm64 -j5 obj/cra/core/fetch.o obj/cra/core/downloads.o obj/cra/core/bridge.o',
+            '-C out/Cra_arm64 -j5 chrome',
+        ])
+
     def test_bootstrap_initializes_missing_or_stale_python_once(self):
         depot = self.root / 'tools with spaces'
         (depot / 'python-bin').mkdir(parents=True)
@@ -228,7 +245,8 @@ echo python/bin > python3_bin_reldir.txt
     def test_isolated_rebuild_plan(self):
         # Inspect orchestration only. No gclient, compiler or test app is run.
         with patch.dict(os.environ, CRA_INSTALL_DIR='/Applications', CRA_SIGN_IDENTITY='stale',
-                        CRA_ENGINE_OUT='vendor/engine', CRA_GOOGLE_API_KEY='fixture', CRA_SWIFT_JOBS='2'), \
+                        CRA_ENGINE_OUT='vendor/engine', CRA_GOOGLE_API_KEY='fixture', CRA_SWIFT_JOBS='2',
+                        CRA_CHROMIUM_JOBS='6'), \
                 patch.object(builder, 'require_pinned_source'), patch.object(builder, 'require_bridge'), \
                 patch.object(builder, 'engine_id'), patch.object(builder, 'verify') as check, \
                 patch.object(shutil, 'copyfile'), patch.object(subprocess, 'check_output', return_value=b''), \
@@ -243,6 +261,8 @@ echo python/bin > python3_bin_reldir.txt
         env = host.kwargs['env']
         self.assertEqual(env['CRA_SIGN_IDENTITY'], '-')
         self.assertEqual(env['CRA_SWIFT_JOBS'], '2')
+        self.assertEqual(env['CRA_CHROMIUM_JOBS'], '6')
+        self.assertEqual(env['CRA_CHECK_PI_BRIDGE'], '1')
         self.assertEqual(env['CRA_ENGINE_OUT'], str(self.root / 'src/out' / ('Cra_' + builder.CPU)))
         self.assertNotIn('CRA_INSTALL_DIR', env)
         self.assertNotIn('CRA_GOOGLE_API_KEY', env)

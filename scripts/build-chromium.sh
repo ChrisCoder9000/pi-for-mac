@@ -77,7 +77,17 @@ EOF
 }
 
 build() {
-  (cd "$ROOT/src" && nice -n 15 autoninja -C "$OUT" chrome)
+  local args=(-C "$OUT")
+  if [[ -n "${CRA_CHROMIUM_JOBS:-}" ]]; then
+    [[ "$CRA_CHROMIUM_JOBS" =~ ^[1-9][0-9]{0,2}$ ]] || { echo "Invalid CRA_CHROMIUM_JOBS" >&2; return 2; }
+    args+=("-j$CRA_CHROMIUM_JOBS")
+  fi
+  # In Pi's source build, surface bridge errors before spending hours on the
+  # remaining translation units. Both invocations share the same build graph.
+  if [[ "${CRA_CHECK_PI_BRIDGE:-}" == 1 ]]; then
+    (cd "$ROOT/src" && nice -n 15 autoninja "${args[@]}" obj/cra/core/{fetch,downloads,bridge}.o)
+  fi
+  (cd "$ROOT/src" && nice -n 15 autoninja "${args[@]}" chrome)
 }
 
 case "${1:-all}" in
