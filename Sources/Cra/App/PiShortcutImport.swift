@@ -67,6 +67,7 @@ private struct PiShortcutReview: View {
     @State private var readFailed = false
     @State private var canUndo = FileManager.default.fileExists(atPath: PiShortcutChange.journal.path)
     @State private var confirmUndo = false
+    @State private var undoReview: PiShortcutChange.UndoReview?
     @State private var confirmReplace = false
 
     var body: some View {
@@ -107,7 +108,7 @@ private struct PiShortcutReview: View {
             }
             Divider()
             HStack(spacing: 12) {
-                if canUndo { Button("Undo Last Import…") { confirmUndo = true } }
+                if canUndo { Button("Undo Last Import…", action: reviewUndo) }
                 if plan != nil || readFailed {
                     Button("Counts…") {
                         var counts = plan?.counts() ?? PiImportCounts(.shortcuts)
@@ -132,10 +133,16 @@ private struct PiShortcutReview: View {
         .alert("Review needed", isPresented: Binding(get: { !failure.isEmpty }, set: { if !$0 { failure = "" } })) {
             Button("OK") { failure = "" }
         } message: { Text(failure) }
-        .alert("Undo the last shortcut import?", isPresented: $confirmUndo) {
+        .alert("Undo the last shortcut import?", isPresented: $confirmUndo, presenting: undoReview) { review in
             Button("Cancel", role: .cancel) {}
-            Button("Undo Import") { undo() }
-        } message: { Text("Pi will restore affected shortcuts and gestures. Other edits will be kept.") }
+            Button("Undo Import") { undo(review) }
+        } message: { review in
+            if review.keeping.isEmpty {
+                Text("Pi will restore affected shortcuts and gestures. Other edits will be kept.")
+            } else {
+                Text("Pi will restore \(review.restoring.count) settings and keep \(review.keeping.count) that you edited or that would conflict with newer shortcuts. This uses the last undo record.")
+            }
+        }
         .alert("Replace the previous undo record?", isPresented: $confirmReplace) {
             Button("Cancel", role: .cancel) {}
             Button("Apply Changes") { apply() }
@@ -288,14 +295,24 @@ private struct PiShortcutReview: View {
         } catch { failure = error.localizedDescription }
     }
 
-    private func undo() {
+    private func reviewUndo() {
         do {
             let last = try PiShortcutChange.last()
             let current = PiShortcutState(keys: registry.importSnapshot, gestures: PiShortcutImport.gestures())
-            let restored = try last.inverse(current: current, defaults: registry.importDefaults)
-            try PiShortcutChange(before: current, after: restored).commit(
-                registry: registry, undo: true, gestures: PiShortcutImport.gestures, write: PiShortcutImport.writeGestures)
-            finish("Restored previous shortcuts and gestures")
+            let review = try last.reviewUndo(current: current, defaults: registry.importDefaults)
+            guard !review.restoring.isEmpty || review.keeping.isEmpty else {
+                throw PiShortcutFile.Problem("No remaining shortcut can be restored without changing a later edit. Pi kept the undo record.")
+            }
+            undoReview = review
+            confirmUndo = true
+        } catch { failure = error.localizedDescription }
+    }
+
+    private func undo(_ review: PiShortcutChange.UndoReview) {
+        do {
+            try review.apply(registry: registry, gestures: PiShortcutImport.gestures, write: PiShortcutImport.writeGestures)
+            finish(review.keeping.isEmpty ? "Restored previous shortcuts and gestures" :
+                   "Restored \(review.restoring.count) settings · Kept \(review.keeping.count)")
         } catch { failure = error.localizedDescription }
     }
 

@@ -226,6 +226,7 @@ enum PiShortcutTests {
             try change.commit(registry: fresh, gestures: settingsSnapshot) { $0 == record.before.gestures }
         }
         check(fresh.action("newWindow")?.primary == cmdN, "rolled back failed gesture save")
+        try reviewedUndoChecks(registry: fresh)
         try Data(#"{"newWindow":[{"key":"n","modifiers":1048576,"future":1}]}"#.utf8).write(to: data)
         let newer = KeyBindingRegistry()
         check(!newer.replaceImportedShortcuts(.init(), expecting: newer.importSnapshot), "unknown destination fields protected")
@@ -240,6 +241,70 @@ enum PiShortcutTests {
         gestureChecks()
         classicChecks(registry: fresh)
         print("Pi shortcut migration \(count) checks passed")
+    }
+
+    @MainActor static func reviewedUndoChecks(registry: KeyBindingRegistry) throws {
+        let a = Shortcut("a", [.control, .option])
+        let b = Shortcut("b", [.control, .option])
+        let c = Shortcut("c", [.control, .option])
+        let d = Shortcut("d", [.control, .option])
+        let overrides = KeyBindingOverrides(shortcuts: ["newWindow": [a], "newFolder": [b], "newBlankWindow": [c]])
+        let old = PiShortcutState(keys: overrides, gestures: ["modalEnabled": true])
+        var swapped = old
+        swapped.keys.shortcuts = ["newWindow": [b], "newFolder": [c], "newBlankWindow": [a]]
+        swapped.gestures["modalEnabled"] = false
+        let cycle = PiShortcutChange(before: old, after: swapped)
+        let clear = try cycle.reviewUndo(current: swapped, defaults: [])
+        check(clear.inverse.after == old && clear.restoring.count == 4 && clear.keeping.isEmpty, "whole swap restores together")
+        var edited = swapped
+        edited.keys.shortcuts["newWindow"] = [b, d]
+        let partial = try cycle.reviewUndo(current: edited, defaults: [])
+        check(partial.keeping == ["newWindow", "newFolder", "newBlankWindow"] &&
+              partial.restoring == ["modalEnabled"], "new claim protects a chain of displaced keys")
+        check(partial.inverse.after.keys == edited.keys, "keep all affected owners")
+        edited.keys.shortcuts["newWindow"] = [d]
+        let independent = try cycle.reviewUndo(current: edited, defaults: [])
+        check(independent.keeping == ["newWindow"] && independent.restoring.count == 3,
+              "unchanged imports can be restored independently")
+        var used = swapped
+        used.keys.shortcuts["later"] = [a]
+        let later = try cycle.reviewUndo(current: used, defaults: [])
+        check(later.keeping.count == 3, "new outside owner is not displaced")
+        let done = try cycle.reviewUndo(current: old, defaults: [])
+        check(done.restoring.isEmpty && done.keeping.isEmpty, "interrupted undo retries are idempotent")
+
+        var gestures = ["modalEnabled": true]
+        let start = PiShortcutState(keys: registry.importSnapshot, gestures: gestures)
+        var end = start
+        end.keys.shortcuts["newWindow"] = [a]
+        end.keys.shortcuts["newFolder"] = [b]
+        end.gestures["modalEnabled"] = false
+        let change = PiShortcutChange(before: start, after: end)
+        let read = { gestures }
+        let write: ([String: Bool]) -> Bool = { gestures = $0; return true }
+        try change.commit(registry: registry, gestures: read, write: write)
+        registry.setShortcuts([d], for: "newWindow")
+        let current = PiShortcutState(keys: registry.importSnapshot, gestures: gestures)
+        let review = try PiShortcutChange.last().reviewUndo(current: current, defaults: registry.importDefaults)
+        check(review.keeping == ["newWindow"] && review.restoring == ["newFolder", "modalEnabled"],
+              "review partitions personal edits and imported fields")
+        gestures["modalEnabled"] = true
+        rejects("reject a stale undo preview") { try review.apply(registry: registry, gestures: read, write: write) }
+        gestures["modalEnabled"] = false
+        try JSONEncoder().encode(cycle).write(to: PiShortcutChange.journal, options: .atomic)
+        rejects("do not consume another transaction") { try review.apply(registry: registry, gestures: read, write: write) }
+        try JSONEncoder().encode(change).write(to: PiShortcutChange.journal, options: .atomic)
+        rejects("failed write rolls back a partial undo") {
+            try review.apply(registry: registry, gestures: read, write: { $0 == gestures })
+        }
+        let pending = try PiShortcutChange.last()
+        check(registry.importSnapshot == current.keys && pending == change, "failure preserves retry data")
+        try review.apply(registry: registry, gestures: read, write: write)
+        let reopened = KeyBindingRegistry()
+        check(reopened.action("newWindow")?.primary == d && !reopened.isOverridden("newFolder") &&
+              gestures == start.gestures, "partial undo preserves a later edit on restart")
+        check(!FileManager.default.fileExists(atPath: PiShortcutChange.journal.path), "partial undo consumes its journal")
+        registry.resetOverrides()
     }
 
     @MainActor static func arcVersionOneChecks(registry: KeyBindingRegistry) throws -> PiShortcutState {

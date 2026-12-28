@@ -158,46 +158,86 @@ struct PiShortcutPlan {
 
 /// Keep the last import on disk across restarts. Apply the inverse only to the fields that
 /// changed in that import. A later edit to an affected field is never overwritten.
-struct PiShortcutChange: Codable {
+struct PiShortcutChange: Codable, Equatable {
     let before: PiShortcutState
     let after: PiShortcutState
 
-    private var ids: Set<String> {
-        Set(before.keys.shortcuts.keys).union(after.keys.shortcuts.keys).filter {
-            before.keys.shortcuts[$0] != after.keys.shortcuts[$0] ||
-            before.keys.priorities[$0] != after.keys.priorities[$0]
+    struct UndoReview: Equatable {
+        let imported: PiShortcutChange
+        let inverse: PiShortcutChange
+        let restoring: Set<String>
+        let keeping: Set<String>
+
+        @MainActor
+        func apply(registry: KeyBindingRegistry, gestures: () -> [String: Bool],
+                   write: ([String: Bool]) -> Bool) throws {
+            let current = PiShortcutState(keys: registry.importSnapshot, gestures: gestures())
+            let latest = try PiShortcutChange.last()
+            guard try latest.reviewUndo(current: current, defaults: registry.importDefaults) == self else {
+                throw PiShortcutFile.Problem("Shortcuts or the undo record changed. Review the import again.")
+            }
+            try inverse.commit(registry: registry, undo: true, gestures: gestures, write: write)
         }
     }
 
+    /// Keep a shortcut and its priority together. A retained assignment can block
+    /// another restoration, including a chain of swaps or a newly exposed default.
     @MainActor
-    func inverse(current: PiShortcutState, defaults: [KeyAction]) throws -> PiShortcutState {
-        var target = current
-        let changed = ids
-        for id in changed {
-            if current.keys.shortcuts[id] == before.keys.shortcuts[id] &&
-                current.keys.priorities[id] == before.keys.priorities[id] { continue }
-            guard current.keys.shortcuts[id] == after.keys.shortcuts[id],
-                  current.keys.priorities[id] == after.keys.priorities[id] else {
-                throw PiShortcutFile.Problem("A shortcut changed after import. Undo stopped to preserve that edit.")
+    func reviewUndo(current: PiShortcutState, defaults: [KeyAction]) throws -> UndoReview {
+        func matches(_ lhs: PiShortcutState, _ rhs: PiShortcutState, _ id: String) -> Bool {
+            lhs.keys.shortcuts[id] == rhs.keys.shortcuts[id] &&
+            lhs.keys.priorities[id] == rhs.keys.priorities[id]
+        }
+        let affected = Set(before.keys.shortcuts.keys).union(after.keys.shortcuts.keys)
+            .union(before.keys.priorities.keys).union(after.keys.priorities.keys)
+            .filter { !matches(before, after, $0) && !matches(current, before, $0) }
+        var restoring = affected.filter { matches(current, after, $0) }
+        let builtin = Dictionary(uniqueKeysWithValues: defaults.map { ($0.id, $0.shortcuts) })
+        func keys(_ state: PiShortcutState, _ id: String) -> [KeyChord] {
+            state.keys.shortcuts[id] ?? builtin[id] ?? []
+        }
+
+        // A pre-existing shared chord is valid. Only new claims can displace an old owner.
+        var owners: [KeyChord: Set<String>] = [:]
+        for id in restoring {
+            for chord in keys(before, id) { owners[chord, default: []].insert(id) }
+        }
+        var retained = Array(Set(current.keys.shortcuts.keys).union(builtin.keys).subtracting(restoring))
+        while let id = retained.popLast() {
+            let original = Set(keys(before, id))
+            for chord in keys(current, id) where !original.contains(chord) {
+                for other in owners[chord] ?? [] where restoring.remove(other) != nil {
+                    retained.append(other)
+                }
             }
+        }
+        let keeping = affected.subtracting(restoring)
+        var target = current
+        for id in restoring {
             target.keys.shortcuts[id] = before.keys.shortcuts[id]
             target.keys.priorities[id] = before.keys.priorities[id]
         }
         for (key, value) in before.gestures where after.gestures[key] != value {
-            guard current.gestures[key] != nil else { throw PiShortcutFile.Problem("Reopen Pi to undo these gestures.") }
-            target.gestures[key] = value
-        }
-        let builtin = Dictionary(uniqueKeysWithValues: defaults.map { ($0.id, $0.shortcuts) })
-        for id in changed {
-            for chord in target.keys.shortcuts[id] ?? builtin[id] ?? [] {
-                for (other, keys) in current.keys.shortcuts where !changed.contains(other) && keys.contains(chord) {
-                    if before.keys.shortcuts[other]?.contains(chord) != true {
-                        throw PiShortcutFile.Problem("A later assignment uses \(chord.display). Resolve that conflict before undoing.")
-                    }
-                }
+            guard let active = current.gestures[key] else {
+                throw PiShortcutFile.Problem("Reopen Pi to undo these gestures.")
+            }
+            if active != value {
+                target.gestures[key] = value
+                restoring.insert(key)
             }
         }
-        return target
+        return UndoReview(imported: self, inverse: Self(before: current, after: target),
+                          restoring: restoring, keeping: keeping)
+    }
+
+    /// Callers without a confirmation step still require an all-or-nothing undo.
+    @MainActor
+    func inverse(current: PiShortcutState, defaults: [KeyAction]) throws -> PiShortcutState {
+        let review = try reviewUndo(current: current, defaults: defaults)
+        guard review.keeping.isEmpty else {
+            throw PiShortcutFile.Problem("A later assignment prevents a full undo. Review the changes in Import Shortcuts.")
+        }
+        return review.inverse.after
     }
 
     @MainActor static var journal: URL { AppPaths.file("pi-shortcut-undo.json") }
