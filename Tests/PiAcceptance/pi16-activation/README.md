@@ -18,6 +18,16 @@ The checks cover changed paths, a changed key, unreadable preferences, differing
 
 The keyless run checks the pin follows the destination Chromium ID. The keyed run uses the repository's KeptStateExtension. Both check pin order and profile isolation across a second read of the saved settings.
 
+## Extension recovery
+
+```sh
+bash Tests/PiAcceptance/pi16-activation/run.sh --stage-only
+```
+
+This mode uses the isolated Swift harness without launching Pi. The keyless fixture exercises selective undo, a user-edited script, an identical reinstall, changed pins and scopes, failed removal and two packages pinned in reverse order. It recreates interruption states around publication, toolbar writes and removal, then checks the saved state from two fresh processes. These are reconstructed disk states. The harness does not force a crash in a running browser.
+
+The recovery action in Import applies to new reviewed local copies only. Pi checks the package identity again after moving it outside the extension load directory. A changed package, assignment or pin can block rollback of that item. Forgetting the record preserves installed packages. A pending removal must finish before its staged copy can be forgotten. Chromium-owned data, other import categories and cloud settings are outside this action.
+
 ## Chromium activation
 
 The test launches a local Pi build using the exact package, assignment and pin files written by the keyed run. It makes five launches with temporary data.

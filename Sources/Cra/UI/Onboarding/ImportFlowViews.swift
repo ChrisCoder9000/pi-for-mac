@@ -202,6 +202,38 @@ private struct PiLearningUndoButton: View {
     }
 }
 
+private struct PiExtensionUndo: View {
+    let model: ImportFlowModel
+    @State private var selected: ExtensionStore.ImportBatch?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(model.extensionImports) { batch in
+                Button("Extension import · \(batch.date.formatted(date: .abbreviated, time: .shortened)) (\(batch.count))…") {
+                    selected = batch
+                }.buttonStyle(.link)
+            }
+            if model.recoveringExtensions { Text("Checking imported files…").font(.caption) }
+            if let message = model.extensionRecoveryMessage { Text(verbatim: message).font(.caption) }
+        }
+        .disabled(model.recoveringExtensions)
+        .onAppear { model.refreshExtensionImports() }
+        .alert("Manage this extension import?", isPresented: Binding(get: { selected != nil }, set: {
+            if !$0 { selected = nil }
+        }), presenting: selected) { batch in
+            Button("Undo Unchanged Copies", role: .destructive) {
+                Task { await model.recoverExtensions(batch.id, forget: false) }
+            }
+            Button("Forget Undo Record", role: .destructive) {
+                Task { await model.recoverExtensions(batch.id, forget: true) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("Undo removes unchanged local copies and their imported pins. Restart Pi to unload them. Other import categories and Chromium data stay in place. Pi keeps this record until you undo or forget it.")
+        }
+    }
+}
+
 private struct SourceStep: View {
     let model: ImportFlowModel
     let c: ImportColors
@@ -230,6 +262,7 @@ private struct SourceStep: View {
             ImportList(bottom: 8, rise: ImportMetrics.sourceListRise) {
                 VStack(alignment: .leading, spacing: 8) {
                     PiLearningUndoButton(model: model)
+                    PiExtensionUndo(model: model)
                     PiPendingHistory(model: model)
                     LazyVGrid(columns: cols, alignment: .leading, spacing: ImportMetrics.gap) {
                         ForEach(model.listedSources) { s in
@@ -588,6 +621,75 @@ private struct SpacesStep: View {
     }
 }
 
+private struct PiBrowserHistoryPreview: View {
+    let snapshot: PiBrowserHistory
+    let source: String
+    let target: String
+    @State private var presented = false
+
+    var body: some View {
+        Button("Preview addresses…") { presented = true }
+            .accessibilityLabel("Preview browser history from \(source) for \(target)")
+            .buttonStyle(.link)
+            .sheet(isPresented: $presented) {
+                PiBrowserHistoryPage(snapshot: snapshot, source: source, target: target)
+            }
+    }
+}
+
+private struct PiBrowserHistoryPage: View {
+    let snapshot: PiBrowserHistory
+    let source: String
+    let target: String
+    @Environment(\.dismiss) private var dismiss
+    @State private var offset = 0
+    @State private var rows: [PiBrowserHistory.PreviewRow]?
+    @State private var failed = false
+
+    var body: some View {
+        let size = PiBrowserHistory.pageSize
+        let end = min(offset + size, snapshot.count)
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Browser history totals").font(.title2.bold())
+            Text(verbatim: source + " → " + target).lineLimit(2)
+            Text("Each address shows its totals and last visit. Individual visits are a separate import option.")
+                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Group {
+                if failed {
+                    Text("Pi couldn’t read this preview. Go back and review the profile again.")
+                } else if let rows {
+                    List(rows) { row in
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(verbatim: row.url).lineLimit(2).truncationMode(.middle).textSelection(.enabled)
+                            Text("Visits \(row.visits) · Typed \(row.typed) · Last visit \(row.lastVisit.formatted(date: .abbreviated, time: .standard))")
+                                .font(.callout).foregroundStyle(.secondary)
+                        }.padding(.vertical, 4)
+                    }.id(offset)
+                } else {
+                    ProgressView("Reading addresses…")
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .task(id: offset) {
+                let start = offset, history = snapshot
+                let page = await Task.detached(priority: .userInitiated) { try? history.preview(offset: start) }.value
+                guard !Task.isCancelled, start == offset else { return }
+                rows = page
+                failed = page == nil
+            }
+            HStack {
+                Button("Previous") { rows = nil; offset -= size }.disabled(offset == 0 || rows == nil)
+                Button("Next") { rows = nil; offset += size }.disabled(end == snapshot.count || rows == nil)
+                Text("\(offset + 1)–\(end) of \(snapshot.count)").monospacedDigit().foregroundStyle(.secondary)
+                Spacer()
+                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(22)
+        .frame(width: 640, height: 456)
+    }
+}
+
 private struct PiReviewStep: View {
     @State private var inspect = false
     private func total(_ count: Int, _ unit: String) -> String { "\(count) \(unit)" + (count == 1 ? "" : "s") }
@@ -646,6 +748,9 @@ private struct PiReviewStep: View {
                     ForEach(model.selectedHistory, id: \.folder) { profile in
                         let target = model.historyDestination(profile)?.name ?? "Default"
                         row(profile.name + " → " + target, model.historySummaries[profile.folder] ?? "Reading selected history…", "clock")
+                        if let snapshot = model.browserPreview(profile.folder), snapshot.count > 0 {
+                            PiBrowserHistoryPreview(snapshot: snapshot, source: profile.name, target: target)
+                        }
                     }
                     if !plan.commandBarPicks.isEmpty {
                         row("Learned choices", "\(plan.commandBarPicks.count) source records shared across Pi profiles. Existing choices win.", "magnifyingglass")

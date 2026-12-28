@@ -13,6 +13,7 @@ details = views[
 ]
 assign = review[review.index("    func extensionSources(") : review.index("    func route(_ key:")]
 eligibility = flow[flow.index("    func eligible(_ ext:") : flow.index("    var selectedPackages:")]
+recovery = flow[flow.index("    private var extensionBatch =") : flow.index("    var importStore:")]
 stage = flow[
     flow.index("    private func seedPinnedExtensions(") : flow.index(
         "    /// Restarting is needed for extensions"
@@ -21,6 +22,7 @@ stage = flow[
 bridge = (
     bridge.replace("// DETAILS", details)
     .replace("// SOURCES", assign)
+    .replace("// RECOVERY", recovery)
     .replace("// FLOW", eligibility + stage)
 )
 (work / "Stage.swift").write_text(bridge)

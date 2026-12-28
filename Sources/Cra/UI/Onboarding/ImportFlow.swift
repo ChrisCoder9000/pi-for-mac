@@ -106,6 +106,32 @@ final class ImportFlowModel {
     var extensionInfo: [String: PiExtensionDetails] = [:]
     private var reviewedPins: [String: [String]] = [:]
     var installedByImport: Set<String> = []
+    private var extensionBatch = UUID()
+    private(set) var extensionImports: [ExtensionStore.ImportBatch] = []
+    private(set) var extensionRecoveryMessage: String?
+    private(set) var recoveringExtensions = false
+
+    func refreshExtensionImports() {
+        do { extensionImports = try ExtensionStore.importBatches() }
+        catch { extensionRecoveryMessage = "Pi couldn’t read extension undo records. Packages were left in place." }
+    }
+
+    func recoverExtensions(_ batch: UUID, forget: Bool) async {
+        guard !recoveringExtensions else { return }
+        recoveringExtensions = true
+        defer { recoveringExtensions = false; refreshExtensionImports() }
+        do {
+            if forget {
+                try ExtensionStore.forgetImport(batch)
+                extensionRecoveryMessage = "Forgot this undo record. Installed extensions are unchanged."
+            } else {
+                let result = try await ExtensionStore.shared.undoImport(batch)
+                extensionRecoveryMessage = "Removed \(result.removed). Kept \(result.kept) changed or missing copies."
+                    + (result.failed > 0 ? " Couldn’t finish \(result.failed). Try undo again." : "")
+                    + (result.removed > 0 ? " Restart Pi to unload extensions." : "")
+            }
+        } catch { extensionRecoveryMessage = "Pi couldn’t finish extension recovery. Check the data folder and retry." }
+    }
     var importStore: SidebarStore { store }
     private var profileKey: String { source?.rawValue ?? "File" }
 
@@ -320,6 +346,11 @@ final class ImportFlowModel {
     private var historyRequest = UUID()
     private(set) var reviewingHistory = false
     private var historyBatches: [String: PiHistoryBatch] = [:]
+    func browserPreview(_ folder: String) -> PiBrowserHistory? {
+        guard !reviewingHistory, historyParts(for: folder).contains(.browser),
+              selectedHistory.contains(where: { $0.folder == folder }) else { return nil }
+        return historyBatches[folder]?.browserSnapshot
+    }
     private(set) var historySummaries: [String: String] = [:]
     private(set) var canUndoLearning = PiLearningImport.available
     private(set) var undoLearningMessage: String?
@@ -1307,7 +1338,10 @@ extension ImportFlowModel {
                 }) else { return nil }
                 return ExtensionStore.shared.entries.first { $0.id == id }?.extensionID
             }
-            for id in approved { ExtensionStore.shared.setPinned(id, true, inProfile: target) }
+            for id in approved {
+                do { try ExtensionStore.shared.pinImported(id, inProfile: target, batch: extensionBatch) }
+                catch { failures.append("An extension was installed but Pi couldn’t save its toolbar pin.") }
+            }
         }
     }
 
@@ -1320,6 +1354,8 @@ extension ImportFlowModel {
 
     private func importExtensions(_ chosen: [ImportableExtension], tile i: Int) async {
         var failed: [String] = []
+        let batch = UUID()
+        extensionBatch = batch
         for ext in chosen {
             guard let dataDir = source?.dataDir, let profiles = targetProfiles(of: ext), let reviewed = extensionInfo[ext.id],
                   let manifest = reviewed.manifest, reviewed.compatible, !ExtensionStore.isInstalled(id: ext.id) else {
@@ -1328,7 +1364,8 @@ extension ImportFlowModel {
             }
             let sources = review.extensionSources(ext.id, ext.profiles)
             let ok = await Task.detached(priority: .userInitiated) { () -> Bool in
-                (try? ExtensionStore.installReviewed(ext, from: dataDir, sources: sources, targets: profiles, manifest: manifest)) != nil
+                (try? ExtensionStore.installReviewed(ext, from: dataDir, sources: sources, targets: profiles,
+                                                     manifest: manifest, batch: batch)) != nil
             }.value
             if ok { importedExtensionCount += 1; installedByImport.insert(ext.id) } else { failed.append(ext.name) }
         }

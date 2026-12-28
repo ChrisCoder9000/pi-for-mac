@@ -236,7 +236,8 @@ extension ExtensionStore {
     /// Keep a browser import distinct from an explicit local reinstall. A
     /// reviewed import never gets the latter's replace-in-place permission.
     nonisolated static func installReviewed(_ item: ImportableExtension, from userData: URL,
-                                            sources: Set<String>, targets: Set<String>, manifest: Data) throws {
+                                            sources: Set<String>, targets: Set<String>, manifest: Data,
+                                            batch: UUID = UUID()) throws {
         let copy = try ExtensionImporter.reviewedSource(item, userData: userData, folders: sources, manifest: manifest)
         guard let object = try JSONSerialization.jsonObject(with: manifest) as? [String: Any],
               object["manifest_version"] as? Int == 3 else { throw CocoaError(.fileReadCorruptFile) }
@@ -244,7 +245,7 @@ extension ExtensionStore {
             guard let key = key as? String, !key.isEmpty, Data(base64Encoded: key) != nil,
                   chromiumID(key: key, folder: copy.folder) == item.id else { throw CocoaError(.fileReadCorruptFile) }
         }
-        try importExtension(copy, profiles: targets, reviewedManifest: manifest)
+        try importExtension(copy, profiles: targets, reviewedManifest: manifest, batch: batch)
     }
 
     private nonisolated static let importLock = NSLock()
@@ -252,14 +253,16 @@ extension ExtensionStore {
     /// Only publish a complete copy after saving its scope. The importer skips existing installations.
     /// A bundled extension can also be re-linked in place, keeping its current scope.
     nonisolated static func importExtension(_ ext: ImportableExtension, profiles: Set<String>?,
-                                            reviewedManifest: Data? = nil) throws {
-        guard ext.id.range(of: "^[a-p]{32}$", options: .regularExpression) != nil,
+                                            reviewedManifest: Data? = nil, batch: UUID? = nil) throws {
+        guard ext.id.utf8.count == 32, ext.id.utf8.allSatisfy({ (97...112).contains($0) }),
+              batch == nil || (reviewedManifest != nil && profiles != nil),
               profiles?.isEmpty != true else { throw CocoaError(.fileWriteInvalidFileName) }
         let fm = FileManager.default
         try fm.createDirectory(at: directory, withIntermediateDirectories: true)
         let dest = directory.appendingPathComponent(ext.id, isDirectory: true)
         // Outside Extensions so even an interrupted copy is invisible to the next Chromium launch.
-        let staging = AppPaths.file(".pi-extension-" + UUID().uuidString)
+        let stageID = UUID()
+        let staging = AppPaths.file(".pi-extension-" + stageID.uuidString)
         defer { try? fm.removeItem(at: staging) }
         let linked = UnpackedCopies.linksInPlace(path: ext.folder.path)
         if !linked, try ext.folder.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink == true {
@@ -280,6 +283,9 @@ extension ExtensionStore {
               let manifest = try JSONSerialization.jsonObject(with: bytes) as? [String: Any],
               manifest["version"] as? String == ext.version else { throw CocoaError(.fileReadCorruptFile) }
 
+        // Hash on the import worker, before acquiring the store lock. Never
+        // claim ownership of a link into an application or the source profile.
+        let identity = try batch.map { _ in try scanPackage(staging).digest }
         importLock.lock()
         defer { importLock.unlock() }
         let before = try readProfiles()
@@ -297,14 +303,38 @@ extension ExtensionStore {
             // A stale record for a missing package cannot grant additional profiles.
             scopes.remove(folder: ext.id)
             scopes.add(folder: ext.id, profiles: profiles, folderExisted: false)
-            if scopes != before { try saveProfiles(scopes) }
+            // Write the receipt first. If Pi exits after writing the scope or
+            // moving the folder, the next launch can still undo just this copy.
+            if let batch, let identity, let profiles {
+                var journal = try readImports()
+                let runtime = chromiumID(key: manifest["key"] as? String, folder: dest)
+                journal.append(ImportedCopy(batch: batch, stage: stageID, folder: ext.id, runtime: runtime,
+                                            identity: identity, previous: before.folders[ext.id], targets: profiles.sorted(),
+                                            positions: positions(runtime, in: try readPins())))
+                try writeImports(journal)
+            }
             do {
+                if scopes != before { try saveProfiles(scopes) }
                 try fm.moveItem(at: staging, to: dest)
             } catch {
-                if scopes != before { try saveProfiles(before) }
+                if scopes != before, try readProfiles() == scopes { try saveProfiles(before) }
+                if batch != nil { try writeImports(readImports().filter { $0.stage != stageID }) }
                 throw error
             }
+            if batch != nil {
+                // A failed receipt update must never enter the pre-move
+                // rollback path and clear the scope of a published package.
+                do {
+                    var journal = try readImports()
+                    if let i = journal.firstIndex(where: { $0.stage == stageID }) {
+                        journal[i].published = true
+                        try writeImports(journal)
+                    }
+                } catch { CraLog.note("Extension published with pending recovery record") }
+            }
         }
+        // A reviewed copy doesn't authorize replacing a prior store decision.
+        if batch != nil { return }
         var refusals = loadRefusals()
         if refusals.forget(folder: ext.id) { saveRefusals(refusals) }
     }
@@ -1050,7 +1080,7 @@ extension ExtensionStore {
 
     // MARK: Pinned extensions (Dia's Extensions ▸ Pin Extensions…; toolbar buttons)
 
-    private static var pinnedFile: URL { AppPaths.file("pinned-extensions.json") }
+    nonisolated private static var pinnedFile: URL { AppPaths.file("pinned-extensions.json") }
 
     /// Before Cra has a list of its own, the browser it replaces supplies one: Arc keeps its
     /// pinned extensions in Chromium's `extensions.pinned_extensions` pref, as do Dia and Chrome.
@@ -1371,15 +1401,309 @@ extension ExtensionStore {
         reload()
     }
 
-    func remove(_ entry: Entry) {
-        try? FileManager.default.removeItem(at: entry.url)
-        if !entry.managedByChrome {
-            var scopes = Self.loadProfiles()
-            scopes.remove(folder: entry.id)
-            try? Self.saveProfiles(scopes)
+    @discardableResult
+    func remove(_ entry: Entry) -> Bool {
+        guard !entry.managedByChrome, entries.contains(where: { $0.id == entry.id && $0.url == entry.url }),
+              entry.url.deletingLastPathComponent().standardizedFileURL == Self.directory.standardizedFileURL else { return false }
+        do {
+            try Self.importLock.withLock {
+                var scopes = try Self.readProfiles()
+                guard scopes.profiles(ofFolder: entry.id) == entry.profiles else { throw CocoaError(.fileWriteUnknown) }
+                var saved = try Self.readPins()
+                let before = saved
+                if !entries.contains(where: { $0.id != entry.id && $0.extensionID == entry.extensionID }) {
+                    saved.removeAll { $0 == entry.extensionID }
+                }
+                // A missing scope means "all profiles". Never clear it while
+                // any part of a package can still load at the original path.
+                try FileManager.default.removeItem(at: entry.url)
+                scopes.remove(folder: entry.id)
+                try Self.saveProfiles(scopes)
+                if saved != before { try Self.writePins(saved) }
+            }
+        } catch {
+            CraLog.note("Extension removal failed (\(error.localizedDescription))")
+            return false
         }
         needsRestart = true
         reload()
+        return true
+    }
+}
+
+// MARK: Local recovery for reviewed extension copies
+
+extension ExtensionStore {
+    struct ImportBatch: Identifiable {
+        let id: UUID
+        let date: Date
+        let count: Int
+    }
+
+    private struct ImportedCopy: Codable, Sendable, Equatable {
+        let batch: UUID
+        let stage: UUID
+        let folder: String
+        let runtime: String
+        let identity: Data
+        let previous: [String]?
+        let targets: [String]
+        var positions: [String: Int]
+        var addedPins: [String: Bool] = [:] // profile -> originally inherited the shared pins
+        var pendingPin: String?
+        var published = false
+        var undoing = false
+        var date = Date()
+
+        var staging: URL { AppPaths.file(".pi-extension-" + stage.uuidString) }
+        var destination: URL { ExtensionStore.directory.appendingPathComponent(folder, isDirectory: true) }
+    }
+
+    private nonisolated static var importsFile: URL { AppPaths.file("extension-imports.json") }
+
+    private nonisolated static func readImports() throws -> [ImportedCopy] {
+        let values: [ImportedCopy]
+        do { values = try JSONDecoder().decode([ImportedCopy].self, from: Data(contentsOf: importsFile)) }
+        catch CocoaError.fileReadNoSuchFile { return [] }
+        guard Set(values.map(\.stage)).count == values.count, values.allSatisfy({ item in
+            [item.folder, item.runtime].allSatisfy { $0.utf8.count == 32 && $0.utf8.allSatisfy { (97...112).contains($0) } }
+                && item.identity.count == 32 && !item.targets.isEmpty
+                && Set(item.addedPins.keys).isSubset(of: Set(item.targets))
+        }) else { throw CocoaError(.fileReadCorruptFile) }
+        return values
+    }
+
+    private nonisolated static func writeImports(_ values: [ImportedCopy]) throws {
+        if values.isEmpty { try FileManager.default.removeItem(at: importsFile) }
+        else { try JSONEncoder().encode(values).write(to: importsFile, options: .atomic) }
+    }
+
+    private nonisolated static func readPins() throws -> PinnedExtensions {
+        do { return try JSONDecoder().decode(PinnedExtensions.self, from: Data(contentsOf: pinnedFile)) }
+        catch CocoaError.fileReadNoSuchFile { return PinnedExtensions() }
+    }
+
+    private nonisolated static func writePins(_ value: PinnedExtensions) throws {
+        try JSONEncoder().encode(value).write(to: pinnedFile, options: .atomic)
+    }
+
+    private nonisolated static func positions(_ runtime: String, in pins: PinnedExtensions) -> [String: Int] {
+        var result = pins.profiles.compactMapValues { $0.firstIndex(of: runtime) }
+        result["*"] = pins.shared.firstIndex(of: runtime)
+        return result
+    }
+
+    // Include the actual filesystem object as well as every file's name and
+    // bytes. A reinstall with an identical manifest is somebody else's copy.
+    private struct PackageScan: Sendable {
+        let digest: Data
+        let stamps: [String: String]
+
+        static func stamp(_ s: stat) -> String {
+            "\(s.st_dev)/\(s.st_ino)/\(s.st_size)/\(s.st_ctimespec.tv_sec)/\(s.st_ctimespec.tv_nsec)"
+        }
+
+        // Cover the return from the background read to the main actor.
+        // File contents have already been checked on the worker.
+        var current: Bool {
+            stamps.allSatisfy { path, stamp in
+                var info = stat()
+                return lstat(path, &info) == 0 && Self.stamp(info) == stamp
+            }
+        }
+    }
+
+    private nonisolated static func scanPackage(_ root: URL, checkChanges: Bool = false) throws -> PackageScan {
+        var digest = SHA256()
+        var stamps: [String: String] = [:]
+        func visit(_ url: URL, depth: Int) throws {
+            var info = stat()
+            guard depth <= 128, lstat(url.path, &info) == 0 else { throw CocoaError(.fileReadUnknown) }
+            let kind = info.st_mode & S_IFMT
+            if checkChanges { stamps[url.path] = PackageScan.stamp(info) }
+            guard kind == S_IFDIR || (kind == S_IFREG && depth > 0 && info.st_nlink == 1) else {
+                throw CocoaError(.fileReadUnsupportedScheme)
+            }
+            if depth > 0 { digest.update(data: Data(url.lastPathComponent.utf8)) }
+            digest.update(data: Data("\0\(info.st_dev)/\(info.st_ino)/\(info.st_mode)/\(info.st_size)\0".utf8))
+            if kind == S_IFDIR {
+                let names = try FileManager.default.contentsOfDirectory(atPath: url.path)
+                for name in names.sorted() { try visit(url.appendingPathComponent(name), depth: depth + 1) }
+            } else {
+                let fd = open(url.path, O_RDONLY | O_NOFOLLOW)
+                guard fd >= 0 else { throw CocoaError(.fileReadUnknown) }
+                let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+                defer { try? handle.close() }
+                while let data = try handle.read(upToCount: 128 * 1024), !data.isEmpty { digest.update(data: data) }
+            }
+        }
+        try visit(root, depth: 0)
+        return PackageScan(digest: Data(digest.finalize()), stamps: stamps)
+    }
+
+    static func importBatches() throws -> [ImportBatch] {
+        let rows = try readImports()
+        return Dictionary(grouping: rows, by: \.batch).map { id, items in
+            ImportBatch(id: id, date: items[0].date, count: items.count)
+        }.sorted { $0.date > $1.date }
+    }
+
+    static func forgetImport(_ batch: UUID) throws {
+        try importLock.withLock {
+            let journal = try readImports()
+            guard !journal.contains(where: {
+                $0.batch == batch && FileManager.default.fileExists(atPath: $0.staging.path)
+            }) else { throw CocoaError(.fileWriteUnknown) }
+            let remaining = journal.filter { $0.batch != batch }
+            if remaining.count != journal.count { try writeImports(remaining) }
+        }
+    }
+
+    func pinImported(_ runtime: String, inProfile profile: String, batch: UUID) throws {
+        try Self.importLock.withLock {
+            var journal = try Self.readImports()
+            guard let index = journal.firstIndex(where: { $0.batch == batch && $0.runtime == runtime }),
+                  !journal[index].undoing, journal[index].targets.contains(profile),
+                  try Self.readProfiles().folders[journal[index].folder] == journal[index].targets else {
+                throw CocoaError(.fileWriteUnknown)
+            }
+            var saved = try Self.readPins()
+            guard journal[index].positions == Self.positions(runtime, in: saved) else { throw CocoaError(.fileWriteUnknown) }
+            guard !saved.isPinned(runtime, inProfile: profile) else { return }
+            let previous = journal
+            journal[index].published = true
+            journal[index].pendingPin = profile
+            journal[index].addedPins[profile] = saved.profiles[profile] == nil
+            saved.setPinned(runtime, true, inProfile: profile)
+            journal[index].positions = Self.positions(runtime, in: saved)
+            try Self.writeImports(journal)
+            do { try Self.writePins(saved) }
+            catch { try Self.writeImports(previous); throw error }
+            pinned.setPinned(runtime, true, inProfile: profile)
+            journal[index].pendingPin = nil
+            try Self.writeImports(journal)
+        }
+        NotificationCenter.default.post(name: .craPinnedExtensionsChanged, object: self)
+    }
+
+    private static func directoryExists(_ url: URL) throws -> Bool {
+        var info = stat()
+        if lstat(url.path, &info) == 0 {
+            guard info.st_mode & S_IFMT == S_IFDIR else { throw CocoaError(.fileReadUnsupportedScheme) }
+            return true
+        }
+        if errno == ENOENT { return false }
+        throw CocoaError(.fileReadUnknown)
+    }
+
+    private func unchanged(_ copy: ImportedCopy, recovering: Bool) throws -> Bool {
+        guard !shares.isShared(copy.runtime), !entries.contains(where: {
+            $0.extensionID == copy.runtime && ($0.id != copy.folder || $0.managedByChrome ||
+                !$0.disabledProfiles.isEmpty || !$0.incognitoProfiles.isEmpty)
+        }) else { return false }
+        let scope = try Self.readProfiles().folders[copy.folder]
+        guard scope == copy.targets || (recovering || !copy.published) && scope == copy.previous else { return false }
+        let current = Self.positions(copy.runtime, in: try Self.readPins())
+        if current == copy.positions { return true }
+        var before = copy.positions
+        if let pending = copy.pendingPin { before[pending] = nil }
+        if recovering { for profile in copy.addedPins.keys { before[profile] = nil } }
+        return current == before
+    }
+
+    /// Keep a changed copy and its settings together. Interrupted removals
+    /// retain the original directory outside Extensions until metadata is durable.
+    private func undoCopy(_ copy: ImportedCopy) async throws -> Bool {
+        guard try Self.directoryExists(Self.directory) else { return false }
+        let staged = try Self.directoryExists(copy.staging)
+        let installed = try Self.directoryExists(copy.destination)
+        guard !(staged && installed), staged || installed || !copy.published || copy.undoing else { return false }
+        let recovering = copy.undoing && !installed
+        if installed {
+            let hash = await Task.detached { try? Self.scanPackage(copy.destination).digest }.value
+            guard hash == copy.identity else { return false }
+        }
+        var claimed = copy
+        claimed.undoing = true
+        let reserved = try Self.importLock.withLock { () throws -> Bool in
+            var journal = try Self.readImports()
+            guard let i = journal.firstIndex(of: copy), try unchanged(copy, recovering: recovering) else { return false }
+            journal[i] = claimed
+            try Self.writeImports(journal)
+            if installed && renamex_np(copy.destination.path, copy.staging.path, UInt32(RENAME_EXCL)) != 0 {
+                throw CocoaError(.fileWriteUnknown)
+            }
+            return true
+        }
+        guard reserved else { return false }
+
+        // Recheck the object actually moved, including its inode and scripts.
+        // Another installer could have swapped it during the detached read.
+        let present = staged || installed
+        let verified = !present ? nil : await Task.detached {
+            try? Self.scanPackage(copy.staging, checkChanges: true)
+        }.value
+        return try Self.importLock.withLock {
+            var journal = try Self.readImports()
+            guard let i = journal.firstIndex(of: claimed),
+                  try !Self.directoryExists(copy.destination) else { return false }
+            guard !present || (verified?.digest == copy.identity && verified?.current == true),
+                  try Self.directoryExists(copy.staging) == present,
+                  try unchanged(copy, recovering: recovering) else {
+                if installed, try Self.directoryExists(copy.staging),
+                   try Self.readProfiles().folders[copy.folder] == copy.targets,
+                   renamex_np(copy.staging.path, copy.destination.path, UInt32(RENAME_EXCL)) == 0 {
+                    journal[i] = copy
+                    try Self.writeImports(journal)
+                }
+                return false
+            }
+            var saved = try Self.readPins()
+            let prior = saved
+            for (profile, inherited) in copy.addedPins {
+                saved.setPinned(copy.runtime, false, inProfile: profile)
+                if inherited && saved.profiles[profile] == saved.shared { saved.profiles[profile] = nil }
+            }
+            if saved != prior {
+                try Self.writePins(saved)
+                pinned = saved
+                // Imports and toolbar order can differ. Shift recorded indices
+                // only where this removal moved a previously unchanged pin.
+                for j in journal.indices where j != i {
+                    let runtime = journal[j].runtime
+                    if journal[j].positions == Self.positions(runtime, in: prior) {
+                        journal[j].positions = Self.positions(runtime, in: saved)
+                    }
+                }
+            }
+            var scopes = try Self.readProfiles()
+            if scopes.folders[copy.folder] != copy.previous {
+                scopes.folders[copy.folder] = copy.previous
+                try Self.saveProfiles(scopes)
+            }
+            if present { try FileManager.default.removeItem(at: copy.staging) }
+            journal.remove(at: i)
+            try Self.writeImports(journal)
+            return true
+        }
+    }
+
+    func undoImport(_ batch: UUID) async throws -> (removed: Int, kept: Int, failed: Int) {
+        var removed = 0, kept = 0, failed = 0
+        let stages = try Self.readImports().reversed().filter { $0.batch == batch }.map(\.stage)
+        for stage in stages {
+            guard let copy = try Self.readImports().first(where: { $0.stage == stage }) else { continue }
+            do {
+                if try await undoCopy(copy) { removed += 1; importedThisLaunch.remove(copy.folder) }
+                else { kept += 1 }
+            } catch { failed += 1 }
+        }
+        if removed + failed > 0 {
+            needsRestart = true
+            reload()
+            NotificationCenter.default.post(name: .craPinnedExtensionsChanged, object: self)
+        }
+        return (removed, kept, failed)
     }
 }
 

@@ -21,6 +21,11 @@ for folder in ("Default","Other"):
             ("https://alpine.example/","Alpine",25,count,13420000000200000,0),
             ("https://recent.example/","Recent",12,0,13420000000800000,0),
             ("https://hidden.example/","Hidden",5,3,13420000000900000,1)])
+(src/"Paged").mkdir()
+with sqlite3.connect(src/"Paged"/"History") as conn:
+    conn.execute("CREATE TABLE urls(url TEXT,title TEXT,visit_count INTEGER,typed_count INTEGER,last_visit_time INTEGER,hidden INTEGER)")
+    conn.executemany("INSERT INTO urls VALUES(?,?,?,?,?,?)", [
+        (f"https://review.example/{i}", "Page", i+2, i, 13420000000200000+i, 0) for i in range(103)])
 (src/"Filtered").mkdir()
 with sqlite3.connect(src/"Filtered"/"History") as conn:
     conn.execute("CREATE TABLE urls(url TEXT,title TEXT,visit_count INTEGER,typed_count INTEGER,last_visit_time INTEGER,hidden INTEGER)")

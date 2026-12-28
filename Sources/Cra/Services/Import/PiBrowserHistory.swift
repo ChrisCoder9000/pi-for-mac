@@ -10,6 +10,52 @@ struct PiBrowserHistory: Sendable {
     let skipped: Int
     let lastVisit: Date?
 
+    struct PreviewRow: Sendable, Identifiable {
+        let id: Int64
+        let url: String
+        let visits: Int64
+        let typed: Int64
+        let lastVisit: Date
+    }
+
+    static let pageSize = 50
+
+    /// Inspect the approval snapshot in source order. Never reopen the source
+    /// profile, create another history file or materialize all URL strings.
+    func preview(offset: Int) throws -> [PreviewRow] {
+        guard offset >= 0, offset <= count else { throw CocoaError(.fileReadUnknown) }
+        return try bytes.withUnsafeBytes { data in
+            var db: OpaquePointer?
+            defer { sqlite3_close(db) }
+            let memory = UnsafeMutablePointer(mutating: data.bindMemory(to: UInt8.self).baseAddress)
+            let size = sqlite3_int64(data.count)
+            guard sqlite3_open(":memory:", &db) == SQLITE_OK,
+                  sqlite3_deserialize(db, "main", memory, size, size, UInt32(SQLITE_DESERIALIZE_READONLY)) == SQLITE_OK
+            else { throw CocoaError(.fileReadCorruptFile) }
+            let query = """
+                SELECT rowid, url, visit_count, typed_count, last_visit_time
+                FROM pages ORDER BY rowid LIMIT ? OFFSET ?
+                """
+            var statement: OpaquePointer?
+            defer { sqlite3_finalize(statement) }
+            guard sqlite3_prepare_v2(db, query, -1, &statement, nil) == SQLITE_OK,
+                  sqlite3_bind_int64(statement, 1, Int64(Self.pageSize)) == SQLITE_OK,
+                  sqlite3_bind_int64(statement, 2, Int64(offset)) == SQLITE_OK
+            else { throw CocoaError(.fileReadCorruptFile) }
+            var rows: [PreviewRow] = []
+            while true {
+                let result = sqlite3_step(statement)
+                if result == SQLITE_DONE, rows.count == min(Self.pageSize, count - offset) { return rows }
+                guard result == SQLITE_ROW, let url = sqlite3_column_text(statement, 1) else {
+                    throw CocoaError(.fileReadCorruptFile)
+                }
+                rows.append(PreviewRow(id: sqlite3_column_int64(statement, 0), url: String(cString: url),
+                                       visits: sqlite3_column_int64(statement, 2), typed: sqlite3_column_int64(statement, 3),
+                                       lastVisit: ImportedTypedHistory.chromiumDate(sqlite3_column_int64(statement, 4))))
+            }
+        }
+    }
+
     init?(_ source: SQLiteSnapshot, firefox: Bool) {
         let fm = FileManager.default
         let folder = fm.temporaryDirectory.appendingPathComponent("pi-pages-" + UUID().uuidString)

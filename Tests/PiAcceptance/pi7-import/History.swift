@@ -177,6 +177,21 @@ private enum HistoryScenario {
             let approved = ["Filtered": filtered, "Other": read([.browser])]
             let picked = ImportHistorySource(folder: "Filtered", profile: nil)
             try Data("Changed after approval".utf8).write(to: source.appendingPathComponent("Filtered/History"))
+            let allowed = try filtered.browserSnapshot!.preview(offset: 0)
+            precondition(allowed.count == 1 && allowed[0].url == "https://kept.example/" &&
+                         allowed[0].visits == 8 && allowed[0].typed == 5 && allowed[0].lastVisit == filtered.latest)
+            let pages = PiHistoryBatch.read(dataDir: source, folder: "Paged", kind: .chromium, parts: [.browser]).browserSnapshot!
+            precondition(pages.count == 103 && (try? pages.preview(offset: -1)) == nil &&
+                         (try? pages.preview(offset: 104)) == nil)
+            let chunks = try [0, 50, 100, 103].map { try pages.preview(offset: $0) }
+            precondition(chunks.map(\.count) == [50, 50, 3, 0])
+            let all = chunks.flatMap { $0 }
+            precondition(Set(all.map(\.id)).count == pages.count)
+            for (i, row) in all.enumerated() {
+                precondition(row.url == "https://review.example/\(i)" && row.visits == i + 2 && row.typed == i)
+                precondition(row.lastVisit == ImportedTypedHistory.chromiumDate(13420000000200000 + Int64(i)))
+            }
+            print("PASS paginated all 103 approved addresses with counts and last visits. Source edits and excluded rows were absent")
             let q = SidebarStore.wholeHistory
             var asked = Set<String>(), outcomes: [Int] = []
             q.engine = { file, sql, profile, answer in

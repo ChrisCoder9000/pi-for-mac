@@ -4,11 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
 suite="$PWD/Tests/PiAcceptance/pi16-activation"
-export CRA_APP="$(cd "${CRA_APP:-$PWD/build/Pi.app}" && pwd)"
-test "$(plutil -extract CFBundleIdentifier raw "$CRA_APP/Contents/Info.plist")" = local.pi.desktop
-codesign -dv "$CRA_APP" 2>&1 | grep -Fx 'Signature=adhoc' >/dev/null
-test -x "$CRA_APP/Contents/MacOS/Pi"
-work="$(mktemp -d /tmp/pi16-activation.XXXXXX)"
+work="$(mktemp -d "${PI_TEST_ROOT:-/tmp}/pi16-activation.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 unset CRA_FLAGS CRA_MCP_ENABLED CRA_SYNC_ICLOUD_DIR CRA_ARC_DIR CRA_DIA_DIR CRA_TEST_ACTIVATE CRA_SCENARIO_SCREEN CRA_SCENARIO_DATA
 export HOME="$work/home" CFFIXED_USER_HOME="$work/home" CRA_DATA_DIR="$work/state" PI_DATA_DIR="$work/state"
@@ -28,8 +24,15 @@ xcrun swiftc -swift-version 5 -parse-as-library "${CRACORE[@]}" \
     Tests/ExtensionStoreSupport/AppServices.swift "$work/Stage.swift" -o "$work/stage"
 mkdir -p "$work/keyless"
 CRA_DATA_DIR="$work/keyless" PI_DATA_DIR="$work/keyless" "$work/stage" "$PWD/Tests/Fixtures/KeptStateExtension" keyless
+for pass in 1 2; do
+    CRA_DATA_DIR="$work/keyless" PI_DATA_DIR="$work/keyless" "$work/stage" "$PWD/Tests/Fixtures/KeptStateExtension" reopened
+done
 "$work/stage" "$PWD/Tests/Fixtures/KeptStateExtension" keyed
 if [[ "${1:-}" = --stage-only ]]; then exit 0; fi
+export CRA_APP="$(cd "${CRA_APP:-$PWD/build/Pi.app}" && pwd)"
+test "$(plutil -extract CFBundleIdentifier raw "$CRA_APP/Contents/Info.plist")" = local.pi.desktop
+codesign -dv "$CRA_APP" 2>&1 | grep -Fx 'Signature=adhoc' >/dev/null
+test -x "$CRA_APP/Contents/MacOS/Pi"
 cp -R scripts test-local.sh "$work/"
 cp -R Tests/Fixtures "$work/Tests/"
 published="$work/Tests/Fixtures/PiStaged"

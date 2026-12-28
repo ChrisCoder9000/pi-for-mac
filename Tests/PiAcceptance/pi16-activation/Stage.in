@@ -28,6 +28,7 @@ final class Stage {
     var reviewedPins = [String: [String]]()
     var extensionInfo = [String: PiExtensionDetails]()
     var installedByImport = Set<String>()
+    // RECOVERY
     // FLOW
 
     static func main() async throws {
@@ -35,6 +36,16 @@ final class Stage {
         let fm = FileManager.default
         let fixture = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
         let id = "fkceipaadhnmgengacinjlbngcedpnaf"
+        if CommandLine.arguments.last == "reopened" {
+            let reopened = ExtensionStore.shared
+            let prior = reopened.entries.first { $0.id == "prior" }!
+            precondition(reopened.entries.count == 1 && reopened.pinnedIDs(inProfile: "Default") == [prior.extensionID])
+            precondition(!ExtensionStore.isInstalled(id: id))
+            let batches = try ExtensionStore.importBatches()
+            precondition(batches.isEmpty && !fm.fileExists(atPath: AppPaths.file("extension-imports.json").path))
+            print("PASS Fresh process found the prior extension and pin only. No pending activation or undo.")
+            return
+        }
         let keyless = CommandLine.arguments.last == "keyless"
         let userData = ImportSource.arc.dataDir
         print(keyless ? "Keyless installation" : "Keyed installation")
@@ -181,7 +192,126 @@ final class Stage {
         precondition(second.categories[0].state == .failed && second.importedExtensionCount == 0 && !second.failures.isEmpty)
         print("PASS Repeat review keeps installed package and separates failure from activation")
         if keyless {
-            result.remove(entry)
+            let batch = subject.extensionBatch
+            subject.refreshExtensionImports()
+            precondition(subject.extensionImports.map(\.id) == [batch])
+            let journal = AppPaths.file("extension-imports.json")
+            let worker = entry.url.appendingPathComponent("worker.js")
+            let originalWorker = try Data(contentsOf: worker)
+            try Data("edited after import".utf8).write(to: worker)
+            await subject.recoverExtensions(batch, forget: false)
+            precondition(subject.extensionRecoveryMessage?.contains("Kept 1") == true)
+            precondition((try? Data(contentsOf: worker)) == Data("edited after import".utf8))
+            try originalWorker.write(to: worker)
+            result.setPinned(entry.extensionID, false, inProfile: "Default")
+            let changedPin = try await result.undoImport(batch)
+            precondition(changedPin.kept == 1 && !result.isPinned(entry.extensionID, inProfile: "Default"))
+            result.setPinned(entry.extensionID, true, inProfile: "Default")
+            try JSONEncoder().encode(ExtensionProfiles(folders: [id: ["Profile 2"]])).write(to: scope)
+            let changedScope = try await result.undoImport(batch)
+            precondition(changedScope.kept == 1 && ExtensionStore.isInstalled(id: id))
+            try oldScope.write(to: scope)
+            print("PASS Changed script with identical manifest, user pin and profile changes protected")
+
+            let away = AppPaths.file("away")
+            try fm.moveItem(at: entry.url, to: away)
+            precondition(!result.remove(entry))
+            precondition((try? Data(contentsOf: scope)) == oldScope)
+            try fm.copyItem(at: away, to: entry.url)
+            let replaced = try await result.undoImport(batch)
+            precondition(replaced.kept == 1 && ExtensionStore.isInstalled(id: id))
+            try fm.removeItem(at: entry.url)
+            try fm.moveItem(at: away, to: entry.url)
+            print("PASS Failed removal retained scopes. Byte-identical reinstall protected by ownership check")
+
+            // An unrelated pin in a different profile survives the local undo.
+            result.setPinned(priorPins[0], true, inProfile: "Profile 2")
+            await subject.recoverExtensions(batch, forget: false)
+            precondition(subject.extensionImports.isEmpty && !ExtensionStore.isInstalled(id: id))
+            precondition(result.pinnedIDs(inProfile: "Profile 2") == priorPins)
+            print("PASS Local undo restored the previous toolbar and preserved a later profile edit")
+
+            func stage(_ name: String, _ group: UUID) throws -> ExtensionStore.Entry {
+                let package = ImportableExtension(id: name, name: ext.name, version: ext.version,
+                                                  folder: ext.folder, isEnabled: true, icon: nil)
+                try ExtensionStore.importExtension(package, profiles: ["Default"], reviewedManifest: manifest, batch: group)
+                result.noteImported([name])
+                return result.entries.first { $0.id == name }!
+            }
+            let group = UUID()
+            let first = try stage(id, group)
+            let last = try stage(String(repeating: "b", count: 32), group)
+            try result.pinImported(last.extensionID, inProfile: "Default", batch: group)
+            try result.pinImported(first.extensionID, inProfile: "Default", batch: group)
+            let reversePins = try await result.undoImport(group)
+            precondition(reversePins.removed == 2 && result.pinnedIDs(inProfile: "Default") == priorPins)
+            print("PASS Two imports with reversed pin order undo together")
+
+            // Recreate the state after publishing scope but before moving
+            // the package. A failed stage may have already been cleaned up.
+            for vanished in [false, true] {
+                let batch = UUID()
+                let e = try stage(id, batch)
+                var rows = try JSONSerialization.jsonObject(with: Data(contentsOf: journal)) as! [[String: Any]]
+                rows[0]["published"] = false
+                let path = AppPaths.file(".pi-extension-" + (rows[0]["stage"] as! String))
+                try JSONSerialization.data(withJSONObject: rows).write(to: journal)
+                try fm.moveItem(at: e.url, to: path)
+                if vanished { try fm.removeItem(at: path) }
+                let recovered = try await ExtensionStore().undoImport(batch)
+                precondition(recovered.removed == 1 && !fm.fileExists(atPath: path.path))
+                precondition(ExtensionStore.loadProfiles().profiles(ofFolder: id) == nil)
+            }
+            print("PASS Interrupted scope publication recovered with and without a staged package")
+
+            // Restart with the pin intent durable but the toolbar unchanged.
+            let pending = UUID()
+            let pendingEntry = try stage(id, pending)
+            let unpinned = try Data(contentsOf: pins)
+            try result.pinImported(pendingEntry.extensionID, inProfile: "Default", batch: pending)
+            var pendingRows = try JSONSerialization.jsonObject(with: Data(contentsOf: journal)) as! [[String: Any]]
+            pendingRows[0]["pendingPin"] = "Default"
+            try JSONSerialization.data(withJSONObject: pendingRows).write(to: journal)
+            try unpinned.write(to: pins)
+            let pinUndo = try await ExtensionStore().undoImport(pending)
+            precondition(pinUndo.removed == 1 && (try? Data(contentsOf: pins)) == unpinned)
+            print("PASS Interrupted pin publication did not remove an unrelated toolbar entry")
+
+            // Recreate a stop after moving the copy outside the load list.
+            let interrupted = UUID()
+            let interruptedEntry = try stage(id, interrupted)
+            try result.pinImported(interruptedEntry.extensionID, inProfile: "Default", batch: interrupted)
+            var rows = try JSONSerialization.jsonObject(with: Data(contentsOf: journal)) as! [[String: Any]]
+            rows[0]["undoing"] = true
+            let hidden = AppPaths.file(".pi-extension-" + (rows[0]["stage"] as! String))
+            try JSONSerialization.data(withJSONObject: rows).write(to: journal)
+            try fm.moveItem(at: interruptedEntry.url, to: hidden)
+            let currentPins = try Data(contentsOf: pins)
+            let hiddenWorker = hidden.appendingPathComponent("worker.js")
+            try Data("keep this edit".utf8).write(to: hiddenWorker)
+            let protected = try await ExtensionStore().undoImport(interrupted)
+            precondition(protected.kept == 1 && fm.fileExists(atPath: hiddenWorker.path))
+            precondition((try? Data(contentsOf: pins)) == currentPins)
+            precondition(ExtensionStore.loadProfiles().profiles(ofFolder: id) == ["Default"])
+            do {
+                try ExtensionStore.forgetImport(interrupted)
+                fatalError("Cannot forget the location of a retained package")
+            } catch {}
+            try originalWorker.write(to: hiddenWorker)
+            let resumed = try await ExtensionStore().undoImport(interrupted)
+            precondition(resumed.removed == 1 && !fm.fileExists(atPath: hidden.path))
+            let repeated = try await ExtensionStore().undoImport(interrupted)
+            precondition(repeated.removed == 0 && repeated.failed == 0)
+            print("PASS Rechecked the moved package before changing scope or pins. Interrupted undo resumed once.")
+
+            let forget = UUID()
+            let manual = try stage(id, forget)
+            try result.pinImported(manual.extensionID, inProfile: "Default", batch: forget)
+            await subject.recoverExtensions(forget, forget: true)
+            precondition(subject.extensionImports.isEmpty && ExtensionStore.isInstalled(id: id))
+            precondition(result.remove(manual))
+            let durablePins = try JSONDecoder().decode(PinnedExtensions.self, from: Data(contentsOf: pins))
+            precondition(durablePins.ids(inProfile: "Default") == priorPins)
             let reopened = ExtensionStore()
             precondition(!ExtensionStore.isInstalled(id: id))
             precondition(ExtensionStore.loadProfiles().profiles(ofFolder: id) == nil)
