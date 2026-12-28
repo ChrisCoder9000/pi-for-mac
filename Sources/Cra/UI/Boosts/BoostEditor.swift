@@ -429,7 +429,7 @@ private enum BoostStyle {
 
     static let actionSymbol = Font.system(size: 14, weight: .medium)
     static let headerSymbol = Font.system(size: 15, weight: .semibold)
-    static let actionLabel = Font.system(size: 13.5, weight: .medium)
+    static let actionLabel = Font.system(size: 14, weight: .medium, design: .rounded)
     static let panel = color(BoostEditorLook.panel)
     static let header = color(BoostEditorLook.header)
     // The Code view uses neutral grays, unlike the subtly tinted main panel.
@@ -680,8 +680,7 @@ private struct BoostEditorView: View {
 
     private func cycleLabel(_ title: String, color: Color? = nil) -> some View {
         Hovering { hovered in
-            Text(title).font(BoostStyle.actionLabel).tracking(0.15)
-                .offset(x: -0.5, y: 0.5)
+            Text(title).font(BoostStyle.actionLabel)
                 .foregroundStyle(color == nil ? BoostStyle.buttonInk : .white)
                 .frame(maxWidth: .infinity, minHeight: 38, maxHeight: 38)
                 .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
@@ -693,7 +692,7 @@ private struct BoostEditorView: View {
     private func wide(_ title: String, symbol: String, badge: String, on: Bool = false) -> some View {
         Hovering { hovered in
             HStack {
-                Text(title).font(BoostStyle.actionLabel).tracking(0.2).offset(y: 0.5)
+                Text(title).font(BoostStyle.actionLabel)
                 Spacer()
                 if badge.isEmpty {
                     Image(systemName: symbol).font(BoostStyle.actionSymbol)
