@@ -707,7 +707,8 @@ private struct PiReviewStep: View {
         let counts = plan.report(includeArchive: true)
         ZStack(alignment: .topLeading) {
             BackLink(c: c) { model.reviewing = false }
-            StepHeader(title: "Review your import", subtitle: model.supportsSidebarUndo ?
+            StepHeader(title: "Review your import", subtitle: model.linkedHistoryReview ?
+                       "Undo Last Sidebar Import can restore the sidebar and archive and stop pending history. Chromium keeps pages already received." : model.supportsSidebarUndo ?
                        "Undo Last Sidebar Import can reverse this sidebar and archive selection. Review recovery details below." :
                        "Pi keeps your Spaces. Imported settings can replace preferences. There’s no single undo.", c: c)
             ImportList {
@@ -755,7 +756,10 @@ private struct PiReviewStep: View {
                     if !plan.commandBarPicks.isEmpty {
                         row("Learned choices", "\(plan.commandBarPicks.count) source records shared across Pi profiles. Existing choices win.", "magnifyingglass")
                     }
-                    if !plan.commandBarPicks.isEmpty || model.historySelected {
+                    if model.linkedHistoryReview {
+                        Text("Pi saves the sidebar first. If Pi quits before history is queued, retry history alone or undo the sidebar before importing again. Queued history resumes on launch. Chromium may finish a batch already in progress.")
+                            .font(.caption).foregroundStyle(c.caption).fixedSize(horizontal: false, vertical: true)
+                    } else if !plan.commandBarPicks.isEmpty || model.historySelected {
                         Text("Undo imported visits in Archive → Imported History and local suggestions in the browser chooser. Chromium history stays in place.")
                             .font(.caption).foregroundStyle(c.caption).fixedSize(horizontal: false, vertical: true)
                     }

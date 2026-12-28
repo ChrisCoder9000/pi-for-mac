@@ -1025,6 +1025,17 @@ extension ImportFlowModel {
             selectedExtensions.isEmpty && passwordCount + signInCount == 0 && !historySelected && picked.commandBarPicks.isEmpty
     }
 
+    /// Keep a larger or mixed import on its existing independent paths. A
+    /// linked job can only carry the exact snapshot and mapping reviewed here.
+    private func linkedHistory(_ plan: ImportPlan) -> PiSidebarHistory.BrowserJob? {
+        guard !firstRun, !reviewingHistory, selectedExtensions.isEmpty, passwordCount + signInCount == 0,
+              source != nil, historySelected else { return nil }
+        return PiSidebarHistory.browserJob(for: plan, in: store, profiles: selectedHistory,
+                                            parts: historyParts(for:), batches: historyBatches)
+    }
+
+    var linkedHistoryReview: Bool { linkedHistory(selection) != nil }
+
     /// Recompute for each review. Summaries can never retain a credential,
     /// source-specific error message, extension title or URL from an earlier view.
     var previewCounts: PiImportCounts {
@@ -1100,7 +1111,10 @@ extension ImportFlowModel {
     }
 
     var reviewReceipt: String {
-        previewCounts.text + "\n" + (supportsSidebarUndo ? "Local sidebar and archive undo available." : "No single undo for this selection.")
+        if linkedHistoryReview {
+            return previewCounts.text + "\nSidebar and archive undo stops pending history. Pages already sent to Chromium may remain."
+        }
+        return previewCounts.text + "\n" + (supportsSidebarUndo ? "Local sidebar and archive undo available." : "No single undo for this selection.")
     }
 
     func saveReviewSummary() {
@@ -1118,10 +1132,11 @@ extension ImportFlowModel {
             alert.runModal()
             return
         }
+        let linked = linkedHistory(selection)
         let guarded: SidebarStore.ImportResult?
         do {
-            if supportsSidebarUndo {
-                guarded = try PiSidebarHistory.commit(selection, in: store, expected: reviewedRevision)
+            if supportsSidebarUndo || linked != nil {
+                guarded = try PiSidebarHistory.commit(selection, in: store, expected: reviewedRevision, browser: linked)
             } else {
                 try PiSidebarHistory.verify(selection, in: store, revision: reviewedRevision)
                 guard !PiSidebarHistory.hasPending else { throw PiSidebarHistory.Failure.interrupted }
@@ -1252,8 +1267,7 @@ extension ImportFlowModel {
         if let source {
             for target in engineSources {
                 let name = browserTarget(target.profile)
-                store.queueBrowserHistory(userData: source.dataDir, sources: [target], kind: source.kind, reviewed: batches,
-                                         browserResult: { [weak self] count in
+                let report: @MainActor (Int) -> Void = { [weak self] count in
                     guard let self else { return }
                     self.browserPending = max(0, self.browserPending - 1)
                     if count == WholeHistoryHandoff.stopped {
@@ -1270,7 +1284,16 @@ extension ImportFlowModel {
                     if let index = self.categories.firstIndex(where: { $0.id == "history" }) {
                         self.categories[index].state = self.historyTileState
                     }
-                })
+                }
+                if let linked {
+                    // commit already published this exact job. Register the
+                    // observer before starting the engine, which may reply now.
+                    browserQueue.reviewedJobs[linked.job.fileName] = report
+                    store.takeWholeHistory()
+                } else {
+                    store.queueBrowserHistory(userData: source.dataDir, sources: [target], kind: source.kind, reviewed: batches,
+                                              browserResult: report)
+                }
             }
         }
         favicons.reset()

@@ -108,18 +108,55 @@ struct PiBrowserHistory: Sendable {
         }, nil, nil, nil) == SQLITE_OK
     }
 
-    /// Publish only a complete file. A crash before the rename leaves a .part
-    /// that the launch cleanup can remove, never a partial engine job.
-    func enqueue(_ job: WholeHistoryImport.Job, in directory: URL) throws {
+    var byteCount: Int64 { Int64(bytes.count) }
+
+    /// An unpublished copy cannot be discovered by Chromium. A combined
+    /// sidebar import holds it until its own disk writes have been verified.
+    func stage(_ job: WholeHistoryImport.Job, in directory: URL, verify: Bool) throws -> URL {
         let fm = FileManager.default
         try fm.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        guard try directory.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink == false else {
+            throw CocoaError(.fileWriteNoPermission)
+        }
         let target = directory.appendingPathComponent(job.fileName)
         let part = target.appendingPathExtension("part")
-        guard fm.createFile(atPath: part.path, contents: bytes, attributes: [.posixPermissions: 0o600]) else {
+        let descriptor = open(part.path, O_WRONLY | O_CLOEXEC | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)
+        guard descriptor >= 0 else { throw CocoaError(.fileWriteUnknown) }
+        let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        do {
+            try handle.write(contentsOf: bytes)
+            if verify { try handle.synchronize() }
+            try handle.close()
+            return part
+        } catch {
+            try? handle.close()
+            try? fm.removeItem(at: part)
+            throw error
+        }
+    }
+
+    /// Publish only a complete file. A crash before the rename leaves a .part
+    /// that the launch cleanup can remove, never a partial engine job.
+    func publish(_ part: URL, as job: WholeHistoryImport.Job, verify: Bool) throws {
+        let target = part.deletingLastPathComponent().appendingPathComponent(job.fileName)
+        if verify {
+            var info = stat()
+            guard lstat(part.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
+                  info.st_nlink == 1, info.st_mode & 0o077 == 0, info.st_size == byteCount,
+                  try Data(contentsOf: part, options: .mappedIfSafe) == bytes else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+        }
+        guard renamex_np(part.path, target.path, UInt32(RENAME_EXCL)) == 0 else {
             throw CocoaError(.fileWriteUnknown)
         }
+    }
+
+    func enqueue(_ job: WholeHistoryImport.Job, in directory: URL) throws {
+        let part = try stage(job, in: directory, verify: false)
+        let fm = FileManager.default
         defer { try? fm.removeItem(at: part) }
-        try fm.moveItem(at: part, to: target)
+        try publish(part, as: job, verify: false)
     }
 }
 

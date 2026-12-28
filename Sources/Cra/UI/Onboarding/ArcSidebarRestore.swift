@@ -509,6 +509,44 @@ enum PiSidebarHistory {
         var savedAt: Date?
         var undoInProgress: Bool?
         var completedHash: Data?
+        // The random queue identity only. URLs and source profile names stay
+        // out of the link between the two recovery mechanisms.
+        var browserJob: String?
+    }
+
+    /// One approved aggregate file permits one atomic publication. Larger
+    /// imports stay on the asynchronous path rather than blocking AppKit.
+    struct BrowserJob {
+        let job: WholeHistoryImport.Job
+        let snapshot: PiBrowserHistory
+        let folder: String
+        let directory: String
+
+        @MainActor
+        func matches(_ plan: ImportPlan, in store: SidebarStore) -> Bool {
+            guard plan.settings.isEmpty, plan.commandBarPicks.isEmpty, plan.piReviewedArchive,
+                  !plan.spaces.isEmpty || !plan.favorites.isEmpty || !plan.archive.isEmpty,
+                  snapshot.count > 0, snapshot.byteCount <= 16 * 1024 * 1024,
+                  plan.piDestinations[folder] == .existing(directory),
+                  plan.spaces.allSatisfy({ plan.piDestinations[$0.historySource] != nil }),
+                  plan.piDestinations.values.allSatisfy({ target in
+                      guard case .existing(let selected) = target else { return false }
+                      return selected == "Default" || store.profiles.contains { $0.directoryName == selected }
+                  }) else { return false }
+            if let id = job.profile { return store.profiles.contains { $0.id == id && $0.directoryName == directory } }
+            return directory == "Default"
+        }
+    }
+
+    static func browserJob(for plan: ImportPlan, in store: SidebarStore, profiles: [ImportedProfile],
+                           parts: (String) -> Set<PiHistoryPart>, batches: [String: PiHistoryBatch]) -> BrowserJob? {
+        guard profiles.count == 1, let folder = profiles.first?.folder, parts(folder) == [.browser],
+              case .existing(let directory) = plan.piDestinations[folder],
+              let batch = batches[folder], batch.readable, batch.typed.isEmpty, batch.visits.isEmpty,
+              batch.timeline == nil, let snapshot = batch.browserSnapshot, batch.browserCount == snapshot.count else { return nil }
+        let profile = store.profiles.first { $0.directoryName == directory }?.id
+        let result = BrowserJob(job: WholeHistoryImport.Job(profile: profile), snapshot: snapshot, folder: folder, directory: directory)
+        return result.matches(plan, in: store) ? result : nil
     }
     enum Failure: Error { case changed, missing, stale, interrupted, full, persistence }
     private static var pending: URL { SettingsSyncService.sidebarRecoveryFile }
@@ -622,7 +660,8 @@ enum PiSidebarHistory {
 
     /// Before mutation, check that the prior operation is settled and reserve a
     /// user-only recovery file. Tests can supply a simulated free-space count.
-    static func stage(_ plan: ImportPlan, in store: SidebarStore, expected: Data?, freeBytes: Int64? = nil) throws -> Receipt {
+    static func stage(_ plan: ImportPlan, in store: SidebarStore, expected: Data?, freeBytes: Int64? = nil,
+                      browser: BrowserJob? = nil) throws -> Receipt {
         try verify(plan, in: store, revision: expected)
         if hasPending {
             let old = try read(pending)
@@ -635,11 +674,12 @@ enum PiSidebarHistory {
         }
         let before = store.document.forSync()
         let receipt = Receipt(before: before, postHash: try digest(before),
-                              sources: Set(plan.spaces.compactMap(\.piSourceID)), savedAt: Date())
+                              sources: Set(plan.spaces.compactMap(\.piSourceID)), savedAt: Date(),
+                              browserJob: browser?.job.fileName)
         let attrs = try FileManager.default.attributesOfFileSystem(forPath: AppPaths.supportDir.path)
         let free = freeBytes ?? (attrs[.systemFreeSize] as? NSNumber)?.int64Value ?? 0
         let needed = Int64(try JSONEncoder().encode(receipt).count) * 5 + Int64(plan.tabCount + plan.archive.count) * 4096 + 4_194_304
-        guard free >= needed else { throw Failure.full }
+        guard free >= needed + (browser?.snapshot.byteCount ?? 0) else { throw Failure.full }
         try write(receipt, to: pending)
         return receipt
     }
@@ -662,42 +702,87 @@ enum PiSidebarHistory {
 
     /// Batch imports and removals rewrite archive.json as a whole. A failed
     /// disk write must not become a successful import or consume the undo copy.
-    private static func checkArchiveWrite(_ rows: [ArchivedItem]) throws {
+    private static func checkArchiveWrite(_ rows: [ArchivedItem], verifying receipt: Receipt? = nil) throws {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         let stored = try decoder.decode([ArchivedItem].self, from: Data(contentsOf: AppPaths.file("archive.json")))
         guard stored.map(\.id) == rows.map(\.id) else { throw Failure.persistence }
+        if let receipt, let ids = receipt.archiveIDs {
+            guard try archiveHash(stored, ids: ids) == receipt.archiveHash else { throw Failure.persistence }
+        }
     }
 
     /// There is no suspension point between the snapshot, apply and commit.
     /// Keep the previous undo file until the new sidebar has reached disk.
-    static func commit(_ plan: ImportPlan, in store: SidebarStore, expected: Data?) throws -> SidebarStore.ImportResult {
-        guard plan.commandBarPicks.isEmpty, plan.settings.isEmpty else { throw Failure.stale }
-        let receipt = try stage(plan, in: store, expected: expected)
+    enum CommitStep { case staged, saved, finalized, published }
+    static func commit(_ plan: ImportPlan, in store: SidebarStore, expected: Data?, browser: BrowserJob? = nil,
+                       afterStep: (CommitStep) -> Void = { _ in }) throws -> SidebarStore.ImportResult {
+        guard plan.commandBarPicks.isEmpty, plan.settings.isEmpty,
+              browser?.matches(plan, in: store) != false else { throw Failure.stale }
+        let fm = FileManager.default
+        let prior = browser != nil && fm.fileExists(atPath: file.path) ? try read() : nil
+        let receipt = try stage(plan, in: store, expected: expected, browser: browser)
+        var part: URL?
+        if let browser {
+            do { part = try browser.snapshot.stage(browser.job, in: AppPaths.file(WholeHistoryImport.folder), verify: true) }
+            catch {
+                try? fm.removeItem(at: pending)
+                throw Failure.persistence
+            }
+        }
+        defer { if let part { _ = unlink(part.path) } }
+        afterStep(.staged)
         let oldArchive = store.archive
         let oldIDs = Set(oldArchive.map(\.id))
         let result = store.apply(plan, includeArchive: !plan.archive.isEmpty, includeSettings: false)
+        var replaced = false
+        var rollback = receipt
         do {
             let after = store.document.forSync()
             let ids = Set(store.archive.map(\.id))
             guard oldIDs.isSubset(of: ids), result.spaceIDs.count == plan.spaces.count else { throw Failure.changed }
             let added = ids.subtracting(oldIDs)
             let ready = Receipt(before: receipt.before, postHash: try digest(after), sources: receipt.sources,
-                                after: after, archiveIDs: added, archiveHash: try archiveHash(store.archive, ids: added), savedAt: Date())
+                                after: after, archiveIDs: added, archiveHash: try archiveHash(store.archive, ids: added), savedAt: Date(),
+                                browserJob: receipt.browserJob)
+            rollback = ready
             try write(ready, to: pending)
             store.flushSaves()
             try checkSidebarWrite(ready.postHash)
-            if !added.isEmpty { try checkArchiveWrite(store.archive) }
+            if !added.isEmpty { try checkArchiveWrite(store.archive, verifying: browser == nil ? nil : ready) }
             try write(ready, to: file)
-            try? FileManager.default.removeItem(at: pending)
+            replaced = true
+            afterStep(.saved)
+            if let browser, let part {
+                let saved = try read()
+                guard saved.browserJob == browser.job.fileName, saved.postHash == ready.postHash,
+                      saved.archiveHash == ready.archiveHash, result.profiles.folders[browser.folder] == browser.directory
+                else { throw Failure.persistence }
+                // Finalize the checkpoint first. A crash on either side of
+                // this unlink can leave only an inert .part. The browser
+                // never sees a replayable job with a pending sidebar write.
+                try fm.removeItem(at: pending)
+                afterStep(.finalized)
+                try browser.snapshot.publish(part, as: browser.job, verify: true)
+            } else {
+                try? fm.removeItem(at: pending)
+            }
+            afterStep(.published)
             return result
         } catch {
+            // A refused final rename leaves the completed receipt intact.
+            // Reinstate the journal before rollback can change either file.
+            if replaced && !hasPending { try write(rollback, to: pending) }
             store.replace(document: receipt.before)
             let restoreArchive = store.archive != oldArchive
             if restoreArchive { store.takeSyncedArchive(oldArchive); store.touchAfterImport() }
             store.flushSaves()
             let sidebarSaved = (try? checkSidebarWrite(receipt.postHash)) != nil
             let archiveSaved = !restoreArchive || (try? checkArchiveWrite(oldArchive)) != nil
+            if replaced {
+                if let prior { try write(prior, to: file) }
+                else { try fm.removeItem(at: file) }
+            }
             if sidebarSaved && archiveSaved { try? FileManager.default.removeItem(at: pending) }
             throw error
         }
@@ -865,6 +950,28 @@ enum PiSidebarHistory {
         return try selective(receipt, current: store.document).0
     }
 
+    /// Cancel only the job published with this checkpoint. The private spool
+    /// can be waiting, in flight, accepted or left over from an earlier launch.
+    /// Existing URLs in Chromium never establish ownership.
+    private static func stopHistory(_ receipt: Receipt, in store: SidebarStore) throws {
+        guard let name = receipt.browserJob else { return }
+        guard let job = WholeHistoryImport.Job(fileName: name), name == job.fileName else { throw Failure.changed }
+        let queue = SidebarStore.wholeHistory
+        let folder = AppPaths.file(WholeHistoryImport.folder)
+        var attributes = stat()
+        if lstat(folder.path, &attributes) == 0 {
+            guard attributes.st_mode & S_IFMT == S_IFDIR else { throw Failure.persistence }
+        } else if errno != ENOENT { throw Failure.persistence }
+        if queue.queue.contains(job) {
+            guard store.stopBrowserHistory(job) else { throw Failure.persistence }
+        } else if queue.active == job { throw Failure.persistence }
+        let source = folder.appendingPathComponent(name)
+        for url in [source, source.appendingPathExtension("part"), queue.acceptedFile(job)] {
+            guard unlink(url.path) == 0 || errno == ENOENT else { throw Failure.persistence }
+        }
+        queue.accepted.remove(job)
+    }
+
     /// Persist the exact approved target before removing either category.
     /// An interruption may leave either document on either side of the
     /// change. A third revision is an edit and always stops resumption.
@@ -895,6 +1002,9 @@ enum PiSidebarHistory {
         }
         let remove = try archiveRemoval(receipt, in: store, interrupted: interrupted)
         let target = try digest(previous)
+        // Check for conflicting user edits before revoking anything. Retire
+        // the queue before writing an undo journal that could survive a quit.
+        try stopHistory(receipt, in: store)
         if receipt.undoInProgress != true && (current != target || !remove.isEmpty) {
             // A crash before the first replacement must preserve any unsaved
             // edits included in this confirmation, too.
@@ -947,6 +1057,7 @@ struct PiRecoveryOptions: View {
                     Text("Local recovery").font(.headline)
                     Text("Pi keeps one sidebar checkpoint on this Mac until you undo, delete it or finish another recoverable import. It contains private page addresses and titles.")
                     Text("Choose Undo Last Sidebar Import in the Pi menu. Pi preserves unrelated renames and can keep renamed imports or changed Space themes when you confirm. Moving or deleting items can prevent undo.")
+                    Text("For a linked history import, undo stops the remaining batches. Chromium may finish its current batch and keeps pages it already received.")
                     Text("This does not recall changes already sent to other devices.").foregroundStyle(.secondary)
                     if PiSidebarHistory.available {
                         Text(PiSidebarHistory.hasPending ? "An import may have been interrupted." : "A recovery copy is available.").bold()
