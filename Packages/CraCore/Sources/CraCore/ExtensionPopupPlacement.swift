@@ -5,6 +5,53 @@ import Foundation
 /// Arc's BrowserExtensionWindow). Chrome shows a popup only once its page has loaded, and until Cra finds that
 /// window it isn't framed: found too late, it stays where Chrome put it, under a toolbar nobody sees.
 public enum ExtensionPopupPlacement {
+    /// There is one presenter. A timer or a trigger reply from an old request
+    /// must never consume the window or clear the state of a newer one.
+    public struct Watch {
+        public enum Owner: Equatable {
+            case toolbar(Int)
+            case automatic(String)
+        }
+
+        public private(set) var owner: Owner?
+        public private(set) var target: String?
+        private var extensionID: String?
+
+        public init() {}
+
+        public mutating func begin(action: Int, extensionID: String) {
+            owner = .toolbar(action)
+            self.extensionID = extensionID
+            target = nil
+        }
+
+        /// Pair a target with its own toolbar press only. An unrelated popup
+        /// uses its normal shortcut anchor, never the toolbar press's anchor.
+        public mutating func attach(target: String, extensionID: String) -> Bool {
+            guard case .toolbar = owner, self.extensionID == extensionID, self.target == nil else { return false }
+            self.target = target
+            return true
+        }
+
+        public mutating func beginAutomatic(target: String) {
+            owner = .automatic(target)
+            self.target = target
+            extensionID = nil
+        }
+
+        @discardableResult
+        public mutating func finish(_ request: Owner) -> Bool {
+            guard owner == request else { return false }
+            self = Self()
+            return true
+        }
+
+        public mutating func closed(target: String) -> Bool {
+            guard let owner, self.target == target else { return false }
+            return finish(owner)
+        }
+    }
+
     /// No popup page yet: an action without a popup (chrome.action.onClicked) never shows one, so Cra stops
     /// looking soon, and a popup from another extension's shortcut can be placed again.
     public static let withoutPage: TimeInterval = 3

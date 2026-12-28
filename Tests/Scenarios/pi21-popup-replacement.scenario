@@ -1,0 +1,20 @@
+# Change tabs during startup while a popup is still loading. Its old anchor
+# must not consume or time out the next press. No focus or network outside Pi.
+budget rss=900 stalls50=35
+seed settings.json {"hasSeenImportPrompt": true, "toolbarDefaultMigrated": true, "showToolbar": true}
+extension ${FIXTURES}/SlowPopupExtension
+cra://debug?windowSize=1200x800
+cra://open?url=${PAGE}?n=front%26popupRoute=/
+expect-log GET /page\.html\?n=slow-armed-route
+cra://debug?pinExtension=${SLOW_POPUP_EXTENSION_ID}
+cra://debug?extensionAction=${SLOW_POPUP_EXTENSION_ID}
+wait 1
+cra://open?url=${PAGE}?n=second
+expect-log GET /page\.html\?n=slow-armed HTTP
+cra://debug?extensionAction=${SLOW_POPUP_EXTENSION_ID}
+until-log cra://debug?extensionPopup=replacement extension popup replacement: shown
+expect-log GET /page\.html\?n=slow-popup-image
+cra://debug?key=w,13,1048576&target=popup
+until-log cra://debug?extensionPopup=closed extension popup closed: closed
+reject-log extension popup not shown
+reject-log fault:

@@ -4,6 +4,39 @@ import Testing
 
 /// How long Cra watches for an extension popup to frame it (1Password's popup after it unlocks, 5 Dec 2026).
 struct ExtensionPopupPlacementTests {
+    @Test func aSupersededPressCannotConsumeTheNewWindow() {
+        var watch = ExtensionPopupPlacement.Watch()
+        watch.begin(action: 1, extensionID: "notes")
+        #expect(watch.attach(target: "old", extensionID: "notes"))
+        watch.begin(action: 2, extensionID: "notes")
+        #expect(watch.target == nil)
+        #expect(watch.attach(target: "new", extensionID: "notes"))
+        #expect(!watch.finish(.toolbar(1)))
+        #expect(!watch.closed(target: "old"))
+        #expect(watch.target == "new")
+        #expect(watch.finish(.toolbar(2)))
+        #expect(!watch.finish(.toolbar(2)))
+        #expect(watch.owner == nil && watch.target == nil)
+    }
+
+    @Test func aDestroyedPageRetiresItsTimerBeforeTheNextPopup() {
+        var watch = ExtensionPopupPlacement.Watch()
+        watch.begin(action: 1, extensionID: "reader")
+        #expect(!watch.attach(target: "other", extensionID: "notes"))
+        #expect(watch.attach(target: "first", extensionID: "reader"))
+        #expect(!watch.attach(target: "second", extensionID: "reader"))
+        #expect(watch.closed(target: "first"))
+        #expect(watch.owner == nil)
+        watch.beginAutomatic(target: "second")
+        #expect(!watch.finish(.toolbar(1)))
+        #expect(watch.owner == .automatic("second"))
+        watch.begin(action: 2, extensionID: "reader")
+        #expect(!watch.finish(.automatic("second")))
+        #expect(!watch.closed(target: "second"))
+        #expect(watch.owner == .toolbar(2))
+        #expect(watch.target == nil)
+    }
+
     @Test func anActionWithoutAPopupPageStopsTheWatchSoon() {
         #expect(ExtensionPopupPlacement.keepsLooking(elapsed: 0, pageLoading: false))
         #expect(ExtensionPopupPlacement.keepsLooking(elapsed: 2.9, pageLoading: false))
