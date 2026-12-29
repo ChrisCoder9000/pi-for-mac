@@ -7,8 +7,8 @@ app="$(cd "${CRA_APP:-$PWD/build/Pi.app}" && pwd -P)"
 test -x "$app/Contents/MacOS/Pi"
 test "$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")" = local.pi.desktop
 case "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" in
-  0.1.0-pi.12|0.1.0-pi.13|0.1.0-pi.14|0.1.0-pi.15|0.1.0-pi.16|0.1.0-pi.17) ;;
-  *) echo "Expected Pi Preview 12 through 17" >&2; exit 2 ;;
+  0.1.0-pi.12|0.1.0-pi.13|0.1.0-pi.14|0.1.0-pi.15|0.1.0-pi.16|0.1.0-pi.17|0.1.0-pi.18|0.1.0-pi.19|0.1.0-pi.20|0.1.0-pi.21) ;;
+  *) echo "Expected Pi Preview 12 through 21" >&2; exit 2 ;;
 esac
 mkdir -p build
 work="$(mktemp -d "$PWD/build/pi12-browser.XXXXXX")"
