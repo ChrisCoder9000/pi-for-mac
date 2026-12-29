@@ -95,10 +95,36 @@ enum NewestCopy {
         return alert.runModal(over: nil)
     }
 
+    /// Chromium can return an initialization failure even after another copy
+    /// has handled a launch. Prefer the actual owner over an arbitrary Pi PID.
+    @MainActor static func activateRunningPi(plainLaunch: Bool) -> Bool {
+        guard Bundle.main.bundleIdentifier == "local.pi.desktop",
+              let owner = profileOwner(), !owner.isTerminated else { return false }
+        if plainLaunch {
+            // Let the normal upgrade path replace an older version. Keep URL,
+            // app launcher and special-mode arguments on Chromium's handoff path.
+            guard let url = owner.bundleURL, let running = shortVersion(at: url),
+                  !isOlder(running, than: version),
+                  CommandLine.arguments.dropFirst().allSatisfy({
+                      $0 == "--disable-features=AimEnabled" ||
+                      $0.hasPrefix("--optimization-guide-manifest-override=") ||
+                      $0.hasPrefix("-psn_")
+                  }) else { return false }
+        }
+        if ProcessInfo.processInfo.environment["CRA_TEST_BACKGROUND"] != "1" {
+            owner.unhide()
+            guard owner.activate() || owner.isActive else { return false }
+        }
+        NSLog("Pi handed launch to profile owner (pid %d)", owner.processIdentifier)
+        return true
+    }
+
     private static func profileOwner() -> NSRunningApplication? {
+        var bytes = [CChar](repeating: 0, count: 256)
+        guard gethostname(&bytes, bytes.count) == 0 else { return nil }
         let lock = AppPaths.chromiumCache.appendingPathComponent("SingletonLock").path
         guard let target = try? FileManager.default.destinationOfSymbolicLink(atPath: lock),
-              let pid = target.split(separator: "-").last.flatMap({ pid_t($0) }), pid != getpid(),
+              let pid = DataFolderOwner.localPID(lockTarget: target, host: String(cString: bytes)), pid != getpid(),
               let app = NSRunningApplication(processIdentifier: pid),
               app.bundleIdentifier == Bundle.main.bundleIdentifier else { return nil }
         return app

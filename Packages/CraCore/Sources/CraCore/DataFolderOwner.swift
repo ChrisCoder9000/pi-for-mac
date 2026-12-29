@@ -6,15 +6,21 @@ import Foundation
 /// migrations of this folder (extension copies, staged imports, removed profiles) need only the folder to be free
 /// (GitHub #299's unpacked-extension-copy failed locally because any running Cra counted).
 public enum DataFolderOwner {
+    /// Only a PID on this machine can be activated or asked to quit. A remote
+    /// lock with a coincidentally matching PID must never target a local app.
+    public static func localPID(lockTarget: String?, host: String) -> Int32? {
+        guard !host.isEmpty, let target = lockTarget,
+              let dash = target.lastIndex(of: "-"), target[..<dash] == host else { return nil }
+        let digits = target[target.index(after: dash)...]
+        guard let pid = Int32(digits), pid > 0, String(pid) == digits else { return nil }
+        return pid
+    }
+
     /// `lockTarget`: where `SingletonLock` points, nil without one. `host`: this Mac's host name. `isAlive`: whether
     /// a process id runs. A lock from another host, or one this can't read, counts as held.
     public static func isFree(lockTarget: String?, host: String, me: Int32, isAlive: (Int32) -> Bool) -> Bool {
-        guard let target = lockTarget else { return true }
-        guard let dash = target.lastIndex(of: "-"), let pid = Int32(target[target.index(after: dash)...]), pid > 0 else {
-            return false
-        }
-        let lockHost = String(target[..<dash])
-        guard lockHost == host else { return false }
+        guard lockTarget != nil else { return true }
+        guard let pid = localPID(lockTarget: lockTarget, host: host) else { return false }
         return pid == me || !isAlive(pid)
     }
 }

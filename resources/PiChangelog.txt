@@ -1,5 +1,7 @@
 Preview 21
 
+Opening a second copy of Pi now brings the running browser forward when it already owns your profile. This fixes a misleading Chromium startup error.
+
 Live Folders retain saved items when the engine cannot check redirects before sending a request. Signed-in refreshes and Gmail previews pause on those builds. Public RSS feeds can refresh without cookies.
 
 When undoing a sidebar import, you can keep titles and Space themes you edited. Pi can resume an interrupted undo before sharing changes.

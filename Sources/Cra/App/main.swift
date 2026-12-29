@@ -103,6 +103,9 @@ MainActor.assumeIsolated {
     if !MenuBarMode.showsInDockAtLaunch(startedByAppLauncher: WebAppLaunch.startedByLauncher(arguments: CommandLine.arguments)) {
         app.setActivationPolicy(.accessory)
     }
+    // A Finder launch of a second copy must not open the profile, rotate
+    // chromium.log or initialize another browser under the existing session.
+    if NewestCopy.activateRunningPi(plainLaunch: true) { exit(0) }
     // Take the lease before constructing the store so a second copy cannot
     // cache a stale sidebar while the first is waiting for its initial input.
     let startupLease = Bundle.main.bundleIdentifier == "local.pi.desktop"
@@ -208,6 +211,7 @@ MainActor.assumeIsolated {
                                            useMockKeychain: !SafeStorage.usesKeychain)
     // Chromium didn't start: another Cra is running and got our command line (just activate it), or it failed.
     @MainActor func didNotStart() -> Never {
+        if NewestCopy.activateRunningPi(plainLaunch: false) { exit(0) }
         if CraEngineRuntime.anotherInstanceWasNotified() {
             NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "dk.kildahl.cra")
                 .first { $0.processIdentifier != ProcessInfo.processInfo.processIdentifier }?
