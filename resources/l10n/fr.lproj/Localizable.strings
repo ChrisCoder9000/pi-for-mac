@@ -304,3 +304,15 @@
 "Opens the saved page in a new Today tab without changing the pin." = "Ouvre la page dans un nouvel onglet du jour sans modifier l’épingle.";
 "Sends page text to Google. When off, Pi tries on-device first and asks before sending." = "Envoie le texte à Google. Sinon, Pi essaie en local et demande avant l’envoi.";
 "Selected copies are one-way. For two-way folder sync, choose the same categories on both Macs. iCloud syncs regular Spaces, pinned tabs, Favorites, Easels, settings and shortcuts across Macs on this account." = "Les copies sont à sens unique. Pour synchroniser un dossier dans les deux sens, choisissez les mêmes catégories sur les deux Mac. iCloud synchronise les espaces standard, les onglets épinglés, les favoris, les tableaux, les réglages et les raccourcis entre les Mac de ce compte.";
+
+// Live Folder permissions
+"Allow Updates in This Profile" = "Autoriser les mises à jour dans ce profil";
+"Updates paused on this Mac" = "Mises à jour en pause sur ce Mac";
+"Live Folder paused. Review access for this profile." = "Dossier dynamique en pause. Vérifiez les autorisations de ce profil.";
+"Allow Live Folder updates?" = "Autoriser les mises à jour du dossier dynamique ?";
+"%@ can use signed-in sessions in %@ to refresh this folder and check matching pages. Revoke access from the folder menu at any time.\n\n%@" = "%@ peut utiliser les sessions ouvertes dans le profil %@ pour actualiser ce dossier et vérifier les pages correspondantes. Vous pouvez révoquer cet accès à tout moment dans le menu du dossier.\n\n%@";
+"Allow Updates" = "Autoriser les mises à jour";
+"Updates paused" = "Mises à jour en pause";
+"The folder changed or Pi could not save access. Try again from the folder menu." = "Le dossier a changé ou Pi n’a pas pu enregistrer l’autorisation. Réessayez depuis le menu du dossier.";
+"Could not save this change" = "Impossible d’enregistrer cette modification";
+"Updates are paused for this session. Check disk access before restarting Pi." = "Les mises à jour sont en pause pour cette session. Vérifiez l’accès au disque avant de relancer Pi.";

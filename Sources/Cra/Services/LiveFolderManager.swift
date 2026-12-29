@@ -90,19 +90,19 @@ final class LiveFolderManager {
     func requestAccess(_ id: UUID, in window: NSWindow?) {
         guard let context = store?.liveRequestContext(id), let config = context.plugin else { return }
         let sites = config.sessionOrigins.sorted().joined(separator: "\n")
-        let dialog = AppDialog(title: "Allow Live Folder updates?",
-            message: "\(config.id) can use signed-in sessions in \(context.profile) to refresh this folder and check matching pages. Revoke access from the folder menu at any time.\n\n\(sites)",
-            actions: [DialogAction("Allow Updates"), .cancel])
+        let dialog = AppDialog(title: L10n.tr("Allow Live Folder updates?"),
+            message: L10n.tr("\(config.id) can use signed-in sessions in \(context.profile) to refresh this folder and check matching pages. Revoke access from the folder menu at any time.\n\n\(sites)"),
+            actions: [DialogAction(L10n.tr("Allow Updates")), .cancel])
         guard dialog.runModal(over: window) == .alertFirstButtonReturn else { return }
         if !setAccess(true, for: id, context: context) {
-            AppDialog(title: "Updates paused", message: "The folder changed or Pi could not save access. Try again from the folder menu.").runModal(over: window)
+            AppDialog(title: L10n.tr("Updates paused"), message: L10n.tr("The folder changed or Pi could not save access. Try again from the folder menu.")).runModal(over: window)
         }
     }
 
     func pause(_ id: UUID, in window: NSWindow?) {
         guard let context = store?.liveRequestContext(id) else { return }
         if !setAccess(false, for: id, context: context) {
-            AppDialog(title: "Could not save this change", message: "Updates are paused for this session. Check disk access before restarting Pi.").runModal(over: window)
+            AppDialog(title: L10n.tr("Could not save this change"), message: L10n.tr("Updates are paused for this session. Check disk access before restarting Pi.")).runModal(over: window)
         }
     }
 

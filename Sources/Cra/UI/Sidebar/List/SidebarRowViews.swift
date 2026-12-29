@@ -3384,7 +3384,7 @@ final class FolderRowView: SidebarRowView, NSTextFieldDelegate {
         if m.live {
             if LiveFolderManager.shared.accessToken(id) == nil {
                 accessory = SidebarGlyphButton(symbol: "pause.circle", size: 26, iconSize: 13,
-                    help: "Live Folder paused. Review access for this profile.", colors: colors) { [weak self] in
+                    help: L10n.tr("Live Folder paused. Review access for this profile."), colors: colors) { [weak self] in
                         LiveFolderManager.shared.requestAccess(id, in: self?.window)
                     }
             } else if m.liveBusy {

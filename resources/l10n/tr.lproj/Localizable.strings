@@ -3178,3 +3178,15 @@
 "Shortcut options" = "Kısayol seçenekleri";
 "Unassigned" = "Atanmamış";
 "Recording" = "Kaydediliyor";
+
+// Live Folder permissions
+"Allow Updates in This Profile" = "Bu Profilde Güncellemelere İzin Ver";
+"Updates paused on this Mac" = "Bu Mac’te güncellemeler duraklatıldı";
+"Live Folder paused. Review access for this profile." = "Canlı Klasör duraklatıldı. Bu profilin erişim izinlerini gözden geçirin.";
+"Allow Live Folder updates?" = "Canlı Klasör güncellemelerine izin verilsin mi?";
+"%@ can use signed-in sessions in %@ to refresh this folder and check matching pages. Revoke access from the folder menu at any time.\n\n%@" = "%@ bu klasörü yenilemek ve eşleşen sayfaları denetlemek için %@ profilindeki açık oturumları kullanabilir. Erişimi istediğiniz zaman klasör menüsünden iptal edebilirsiniz.\n\n%@";
+"Allow Updates" = "Güncellemelere İzin Ver";
+"Updates paused" = "Güncellemeler duraklatıldı";
+"The folder changed or Pi could not save access. Try again from the folder menu." = "Klasör değişti veya Pi erişim iznini kaydedemedi. Klasör menüsünden tekrar deneyin.";
+"Could not save this change" = "Bu değişiklik kaydedilemedi";
+"Updates are paused for this session. Check disk access before restarting Pi." = "Güncellemeler bu oturum için duraklatıldı. Pi’yi yeniden başlatmadan önce disk erişimini denetleyin.";

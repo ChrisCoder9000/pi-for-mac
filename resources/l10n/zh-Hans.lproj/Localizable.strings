@@ -3240,3 +3240,15 @@
 "Motion Settings…" = "动效设置…";
 "Sends page text to Google. When off, Pi tries on-device first and asks before sending." = "将页面文本发送给 Google。关闭后，Pi 会先尝试在设备上翻译，发送前征求同意。";
 "Selected copies are one-way. For two-way folder sync, choose the same categories on both Macs. iCloud syncs regular Spaces, pinned tabs, Favorites, Easels, settings and shortcuts across Macs on this account." = "所选副本为单向复制。要双向同步文件夹，请在两台 Mac 上选择相同的类别。iCloud 会在此账户下的 Mac 之间同步普通空间、固定标签页、收藏、画板、设置和快捷键。";
+
+// Live Folder permissions
+"Allow Updates in This Profile" = "允许在此个人资料中更新";
+"Updates paused on this Mac" = "此 Mac 上的更新已暂停";
+"Live Folder paused. Review access for this profile." = "动态文件夹已暂停。请检查此个人资料的访问权限。";
+"Allow Live Folder updates?" = "允许更新动态文件夹吗？";
+"%@ can use signed-in sessions in %@ to refresh this folder and check matching pages. Revoke access from the folder menu at any time.\n\n%@" = "%@ 可以使用个人资料“%@”中已登录的会话来刷新此文件夹并检查匹配的页面。你可以随时通过文件夹菜单撤销访问权限。\n\n%@";
+"Allow Updates" = "允许更新";
+"Updates paused" = "更新已暂停";
+"The folder changed or Pi could not save access. Try again from the folder menu." = "文件夹已更改，或 Pi 无法保存访问权限。请在文件夹菜单中重试。";
+"Could not save this change" = "无法保存此更改";
+"Updates are paused for this session. Check disk access before restarting Pi." = "本次会话的更新已暂停。请在重新启动 Pi 前检查磁盘访问权限。";

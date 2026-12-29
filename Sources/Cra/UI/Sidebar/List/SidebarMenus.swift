@@ -579,11 +579,11 @@ enum SidebarMenus {
         let entry = LiveFolderPluginStore.shared.entry(for: live)
         let requests = submenu(menu, entry?.shown.menuTitle ?? item.title ?? L10n.tr("Live Folder"), image: entry?.icon)
         let allowed = manager.accessToken(id) != nil
-        add(requests, "Allow Updates in This Profile", enabled: live.plugin != nil, on: allowed) {
+        add(requests, L10n.tr("Allow Updates in This Profile"), enabled: live.plugin != nil, on: allowed) {
             if allowed { manager.pause(id, in: AppDialog.parentWindow) }
             else { manager.requestAccess(id, in: AppDialog.parentWindow) }
         }
-        note(requests, allowed ? (manager.refreshing.contains(id) ? L10n.tr("Updating…") : LiveFolderText.lastUpdate(live)) : "Updates paused on this Mac")
+        note(requests, allowed ? (manager.refreshing.contains(id) ? L10n.tr("Updating…") : LiveFolderText.lastUpdate(live)) : L10n.tr("Updates paused on this Mac"))
         if let detail = live.plugin?.detailLabel { note(requests, detail) }
         if let intervals = entry?.shown.refreshIntervals, !intervals.isEmpty {
             let sub = submenu(requests, L10n.tr("Fetch Interval"))

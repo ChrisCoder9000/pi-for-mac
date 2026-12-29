@@ -1135,3 +1135,15 @@
 "Syncs Macs on this iCloud account." = "同じ iCloud アカウントの Mac 間で同期します。";
 "Sends page text to Google. When off, Pi tries on-device first and asks before sending." = "ページのテキストを Google に送信します。オフではまずデバイス上で翻訳し、送信前に確認します。";
 "Selected copies are one-way. For two-way folder sync, choose the same categories on both Macs. iCloud syncs regular Spaces, pinned tabs, Favorites, Easels, settings and shortcuts across Macs on this account." = "選択したコピーは一方向です。フォルダを双方向に同期するには、両方の Mac で同じカテゴリを選択してください。iCloud はこのアカウントの Mac 間で通常のスペース、固定タブ、お気に入り、イーゼル、設定、ショートカットを同期します。";
+
+// Live Folder permissions
+"Allow Updates in This Profile" = "このプロファイルでの更新を許可";
+"Updates paused on this Mac" = "このMacでは更新を一時停止中";
+"Live Folder paused. Review access for this profile." = "ライブフォルダーの更新は一時停止中です。このプロファイルのアクセス権を確認してください。";
+"Allow Live Folder updates?" = "ライブフォルダーの更新を許可しますか？";
+"%@ can use signed-in sessions in %@ to refresh this folder and check matching pages. Revoke access from the folder menu at any time.\n\n%@" = "%@ は、プロファイル「%@」のログイン済みセッションを使用して、このフォルダーを更新し、一致するページを確認できます。アクセス権はフォルダーのメニューからいつでも取り消せます。\n\n%@";
+"Allow Updates" = "更新を許可";
+"Updates paused" = "更新を一時停止中";
+"The folder changed or Pi could not save access. Try again from the folder menu." = "フォルダーが変更されたか、Pi がアクセス権を保存できませんでした。フォルダーのメニューからやり直してください。";
+"Could not save this change" = "変更を保存できませんでした";
+"Updates are paused for this session. Check disk access before restarting Pi." = "このセッションでは更新を一時停止しています。Pi を再起動する前にディスクへのアクセス権を確認してください。";

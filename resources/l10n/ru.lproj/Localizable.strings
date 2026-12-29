@@ -3335,3 +3335,15 @@
 "Motion Settings…" = "Настройки анимации…";
 "Sends page text to Google. When off, Pi tries on-device first and asks before sending." = "Текст отправляется в Google. Иначе Pi сначала переводит локально и спрашивает перед отправкой.";
 "Selected copies are one-way. For two-way folder sync, choose the same categories on both Macs. iCloud syncs regular Spaces, pinned tabs, Favorites, Easels, settings and shortcuts across Macs on this account." = "Копирование одностороннее. Для двусторонней синхронизации папок выберите одинаковые категории на обоих Mac. iCloud синхронизирует обычные пространства, закреплённые вкладки, избранное, холсты, настройки и сочетания клавиш между Mac с этой учётной записью.";
+
+// Live Folder permissions
+"Allow Updates in This Profile" = "Разрешить обновления в этом профиле";
+"Updates paused on this Mac" = "Обновления на этом Mac приостановлены";
+"Live Folder paused. Review access for this profile." = "Обновление смарт-папки приостановлено. Проверьте права доступа для этого профиля.";
+"Allow Live Folder updates?" = "Разрешить обновления смарт-папки?";
+"%@ can use signed-in sessions in %@ to refresh this folder and check matching pages. Revoke access from the folder menu at any time.\n\n%@" = "%@ может использовать активные сеансы в профиле «%@» для обновления этой папки и проверки подходящих страниц. Отозвать доступ можно в любой момент в меню папки.\n\n%@";
+"Allow Updates" = "Разрешить обновления";
+"Updates paused" = "Обновления приостановлены";
+"The folder changed or Pi could not save access. Try again from the folder menu." = "Папка изменилась или Pi не удалось сохранить разрешение. Повторите попытку в меню папки.";
+"Could not save this change" = "Не удалось сохранить изменение";
+"Updates are paused for this session. Check disk access before restarting Pi." = "Обновления приостановлены на время сеанса. Проверьте доступ к диску перед перезапуском Pi.";

@@ -3241,3 +3241,15 @@
 "Motion Settings…" = "動態效果設定…";
 "Sends page text to Google. When off, Pi tries on-device first and asks before sending." = "將網頁文字傳送給 Google。關閉後，Pi 會先嘗試在裝置上翻譯，傳送前徵求同意。";
 "Selected copies are one-way. For two-way folder sync, choose the same categories on both Macs. iCloud syncs regular Spaces, pinned tabs, Favorites, Easels, settings and shortcuts across Macs on this account." = "選取的副本為單向拷貝。若要雙向同步檔案夾，請在兩部 Mac 上選取相同的類別。iCloud 會在此帳號下的 Mac 之間同步一般空間、釘選分頁、喜好項目、畫板、設定和快速鍵。";
+
+// Live Folder permissions
+"Allow Updates in This Profile" = "允許在此個人檔案中更新";
+"Updates paused on this Mac" = "此 Mac 上的更新已暫停";
+"Live Folder paused. Review access for this profile." = "即時檔案夾已暫停。請檢查此個人檔案的存取權限。";
+"Allow Live Folder updates?" = "允許更新即時檔案夾嗎？";
+"%@ can use signed-in sessions in %@ to refresh this folder and check matching pages. Revoke access from the folder menu at any time.\n\n%@" = "%@ 可以使用個人檔案「%@」中已登入的工作階段來重新整理此檔案夾並檢查相符的頁面。你可以隨時從檔案夾選單撤銷存取權限。\n\n%@";
+"Allow Updates" = "允許更新";
+"Updates paused" = "更新已暫停";
+"The folder changed or Pi could not save access. Try again from the folder menu." = "檔案夾已更改，或 Pi 無法儲存存取權限。請從檔案夾選單再試一次。";
+"Could not save this change" = "無法儲存此更改";
+"Updates are paused for this session. Check disk access before restarting Pi." = "此工作階段的更新已暫停。請在重新啟動 Pi 前檢查磁碟存取權限。";
