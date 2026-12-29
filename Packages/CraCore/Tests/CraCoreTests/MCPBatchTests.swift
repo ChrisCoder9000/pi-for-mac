@@ -198,6 +198,22 @@ struct MCPBatchTests {
         #expect((stepSC["error"] as? [String: String]) == ["code": "timed_out"])
     }
 
+    @Test func largeBatchKeepsOutcomesAndFailureWithinFrame() async throws {
+        var calls = 0
+        let result = await MCPBatch.run(Array(repeating: ["tool": "page_read"], count: 50), on: UUID(),
+                                        disabledTools: { [] }, canContinue: { true }) { _, _ in
+            calls += 1
+            if calls == 49 { return MCPError.content("Timed out", code: .timedOut) }
+            return MCPProtocol.content(String(repeating: "a", count: 64000))
+        }
+        #expect(calls == 49)
+        #expect(result["isError"] as? Bool == true)
+        #expect(try statuses(result) == Array(repeating: "succeeded", count: 48) + ["failed", "not_run"])
+        let encoded = try JSONSerialization.data(withJSONObject: MCPProtocol.result(id: 1, value: result))
+        #expect(encoded.count <= MCPProtocol.messageLimit)
+        #expect(String(decoding: encoded, as: UTF8.self).contains("outputOmitted"))
+    }
+
     private func statuses(_ result: [String: Any]) throws -> [String] {
         let structured = try #require(result["structuredContent"] as? [String: Any])
         let rows = try #require(structured["steps"] as? [[String: Any]])

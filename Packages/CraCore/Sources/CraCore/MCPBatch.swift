@@ -9,6 +9,8 @@ public enum MCPBatch {
         var rows: [[String: Any]] = []
         var failed = false
         var failedError: [String: Any]?
+        // Leave room for the envelope and a short outcome for each remaining step.
+        var remaining = MCPProtocol.messageLimit - 4096 - 512 * steps.count
         for (index, step) in steps.enumerated() {
             let tool = step["tool"] as? String ?? ""
             let intermediate = compact && index < steps.count - 1
@@ -16,6 +18,21 @@ public enum MCPBatch {
             var row: [String: Any] = ["step": index + 1, "tool": tool, "contentStart": start]
             defer {
                 row["contentCount"] = content.count - start
+                // Account for only this step, even when compact output keeps just metadata.
+                let bytes = (try? JSONSerialization.data(withJSONObject: [row, Array(content[start...])]).count)
+                    ?? Int.max
+                if bytes <= remaining {
+                    remaining -= bytes
+                } else {
+                    content.removeSubrange(start...)
+                    row["structuredContent"] = nil
+                    row["tool"] = tool.utf8.count <= 64 ? tool : "unknown"
+                    row["contentCount"] = 1
+                    row["outputOmitted"] = true
+                    let status = row["status"] as? String ?? "unknown"
+                    let text = "Step \(index + 1) \(status). Output omitted (\(bytes) bytes). Request smaller reads separately. Do not repeat actions."
+                    content.append(["type": "text", "text": text])
+                }
                 rows.append(row)
             }
             guard !failed, canContinue() else {
