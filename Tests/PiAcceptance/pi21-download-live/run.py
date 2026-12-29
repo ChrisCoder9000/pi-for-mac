@@ -22,7 +22,7 @@ HERE = Path(__file__).resolve().parent
 SIDEBAR = HERE.parents[1] / "Fixtures/TwoProfiles/sidebar.json"
 BLOCK = 65536
 PROGRESS = "65.5/262.1 KB"
-CASES = ("both", "cancel", "cancel-reverse", "shared-folder")
+CASES = ("both", "cancel", "cancel-reverse", "shared-folder", "interrupted")
 EXISTING = b"previously saved report"
 
 
@@ -55,6 +55,11 @@ class Fixture(BaseHTTPRequestHandler):
             self.wfile.write(block)
             self.wfile.flush()
             if self.server.gates[code].wait(120):
+                if self.server.interrupted and code == "B":
+                    # The declared body is four blocks. End the response at
+                    # one block while the first profile is still downloading.
+                    self.close_connection = True
+                    return
                 self.wfile.write(block * 3)
             else:
                 self.server.errors.append("timeout " + code)
@@ -109,7 +114,7 @@ def seed(base, reverse, shared=False):
     return store, assignments
 
 
-def check_disk(base, store, assignments, origin, cancel):
+def check_disk(base, store, assignments, origin, cancel, interrupted):
     # Read the profile-local IDs directly. A fresh profile alone does not prove a collision.
     ids, guids, expected = [], set(), {}
     for code, (_, owner, path) in assignments.items():
@@ -120,6 +125,12 @@ def check_disk(base, store, assignments, origin, cancel):
                 SELECT d.id, d.guid, d.state, u.url FROM downloads d
                 JOIN downloads_url_chains u ON d.id = u.id WHERE u.chain_index = 0
             """).fetchall()
+        if interrupted and code == "B":
+            # DownloadHistory::NeedToUpdateDownloadHistory stores an interrupted
+            # transfer in Chromium's in-progress DB, not its terminal History.
+            assert not rows, (owner, rows)
+            assert not path.exists(), "a truncated file was published"
+            continue
         assert len(rows) == 1, (owner, rows)
         raw, guid, state, url = rows[0]
         cancelled = cancel and code == "B"
@@ -132,9 +143,15 @@ def check_disk(base, store, assignments, origin, cancel):
             assert data == code.encode() * BLOCK * 4, (owner, code)
             print(f"{code} {owner} sha256={sha256(data).hexdigest()}")
             expected[str(path)] = owner
-    assert ids[0] == ids[1] and len(guids) == 2, f"Expected two distinct items with the same raw ID, got {ids}"
+    if not interrupted:
+        assert ids[0] == ids[1] and len(guids) == 2, f"Expected two distinct items with the same raw ID, got {ids}"
     actual = {str(p) for p in (base / "files").rglob("*") if p.is_file()}
     expected_files = set(expected)
+    if interrupted:
+        partial = assignments["B"][2].with_suffix(".bin.crdownload")
+        if partial.exists():
+            assert partial.read_bytes() == b"B" * BLOCK
+            expected_files.add(str(partial))
     if assignments["A"][2].parent == assignments["B"][2].parent:
         original = base / "files/shared/report.bin"
         assert original.read_bytes() == EXISTING
@@ -212,14 +229,17 @@ def browser(base, server, session, case):
             control("cancel")
             snapshot("cancelled", [PROGRESS, "Cancelled"])
         server.gates["B"].set()
-        if not server.cancel:
+        if server.interrupted:
+            snapshot("interrupted", [PROGRESS, "Failed to Download"])
+        elif not server.cancel:
             snapshot("onlyA", [PROGRESS], 1)
         server.gates["A"].set()
-        snapshot("done", ["Cancelled"] if server.cancel else [], 1 if server.cancel else 2)
+        remaining = ["Failed to Download"] if server.interrupted else ["Cancelled"] if server.cancel else []
+        snapshot("done", remaining, 1 if remaining else 2)
         send("debug?quit=1")
         assert child.wait(timeout=25) == 0
         assert "fault:" not in log.read_text(errors="replace")
-        return check_disk(base, store, assignments, origin, server.cancel)
+        return check_disk(base, store, assignments, origin, server.cancel, server.interrupted)
     except Exception:
         # The temporary storage is removed even on failure. Retain the relevant
         # progress and control messages in the caller's test log.
@@ -249,6 +269,7 @@ def main():
         cancel = case in ("cancel", "cancel-reverse")
         with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server:
             server.requests, server.errors, server.cancel = [], [], cancel
+            server.interrupted = case == "interrupted"
             server.gates = {k: threading.Event() for k in "AB"}
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
@@ -260,7 +281,10 @@ def main():
                         fixture_only(server)
                     else:
                         raw = browser(base, server, session, case)
-                assert server.requests == ["A", "B"] and not server.errors, (server.requests, server.errors)
+                # The pinned DownloadItemImpl retries an interrupted GET
+                # kMaxAutoResumeAttempts (5) times. Never retry profile A.
+                expected = ["A", "B"] + (["B"] * 5 if server.interrupted else [])
+                assert server.requests == expected and not server.errors, (server.requests, server.errors)
             finally:
                 for gate in server.gates.values():
                     gate.set()
@@ -268,6 +292,8 @@ def main():
                 thread.join()
         if args.fixture_only:
             print("PASS loopback fixture only, no browser launched")
+        elif case == "interrupted":
+            print("PASS B10 interrupted, failure shown, truncated file withheld, other transfer saved")
         else:
             print(f"PASS B10 {case}, colliding Chromium ID {raw}, files and owners verified")
 

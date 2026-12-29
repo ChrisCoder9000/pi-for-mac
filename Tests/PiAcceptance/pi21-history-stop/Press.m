@@ -61,19 +61,29 @@ static int perform(pid_t pid, NSString *mode, NSString *executable) {
     BOOL dismissed = [mode isEqualToString:@"dismissed"];
     NSString *button = (opening || waiting || dismissed) ? @"Stop…" : ([mode isEqualToString:@"cancel"] ? @"Cancel" : @"Stop Import");
     NSMutableArray *elements = [NSMutableArray array];
-    BOOL onImport = NO;
+    BOOL onImport = NO, foundPanel = NO;
+    NSMutableArray<NSString *> *sizes = [NSMutableArray array];
     for (id object in windows) {
         AXUIElementRef window = (__bridge AXUIElementRef)object;
         CGRect rect = frame(window);
+        BOOL panelSize = fabs(rect.size.width - 928) <= 2 && fabs(rect.size.height - 544) <= 2;
+        if (panelSize) foundPanel = YES;
         if (!CGRectContainsRect(screen, rect)) continue;
-        if (fabs(rect.size.width - 928) <= 2 && fabs(rect.size.height - 544) <= 2) {
+        [sizes addObject:[NSString stringWithFormat:@"%.1fx%.1f", rect.size.width, rect.size.height]];
+        if (panelSize) {
             onImport = YES;
             collect(window, elements, 0);
         } else if (!opening && !waiting && rect.size.width <= 650 && rect.size.height <= 500) {
             collect(window, elements, 0);
         }
     }
-    if (!onImport) return 1;
+    if (!onImport) {
+        fprintf(stderr, "Import panel %s. Test app windows on the isolated display: %lu of %lu (%s).\n",
+                foundPanel ? "outside the test display" : "not exposed at 928 x 544",
+                (unsigned long)sizes.count, (unsigned long)windows.count,
+                [sizes componentsJoinedByString:@", "].UTF8String);
+        return 1;
+    }
     BOOL row = NO, question = NO, explanation = NO;
     AXUIElementRef match = NULL;
     for (id object in elements) {
