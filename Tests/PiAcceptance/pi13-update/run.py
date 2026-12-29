@@ -93,6 +93,15 @@ def build_fixture(base, app, env, version, build, url, public, notes):
                 SUScheduledCheckInterval=28800)
     (app / PLIST).write_bytes(plistlib.dumps(info))
     (app / NOTES).write_text(notes)
+    # Sparkle's two XPC peers must share the temporary host's test identity.
+    # A release candidate's helpers still have a Developer ID signature.
+    # Work only in this test's private copy. Never sign the input or use a
+    # publisher key for a fixture that points at a disposable loopback feed.
+    framework = app / 'Contents/Frameworks/Sparkle.framework'
+    helpers = [framework / 'Versions/B/Autoupdate', framework / 'Versions/B/Updater.app']
+    for target in [*helpers, framework]:
+        require(target.resolve(strict=True).is_relative_to(app.resolve()), 'Unexpected Sparkle fixture path')
+        run('/usr/bin/codesign', '--force', '--sign', '-', target)
     run('/usr/bin/codesign', '--force', '--sign', '-', '--entitlements', ROOT / 'resources/Cra.entitlements', app)
     run('/usr/bin/codesign', '--verify', '--deep', '--strict', app)
 
