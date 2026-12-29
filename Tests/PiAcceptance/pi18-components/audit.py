@@ -19,10 +19,23 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("app", type=Path)
 parser.add_argument("output", type=Path)
 parser.add_argument("--source-ref", help="Source tag or commit for a historical build")
+parser.add_argument("--engine-out", type=Path, help="Chromium GN output directory used as CRA_ENGINE_OUT")
+parser.add_argument("--host-root", type=Path, help="Pi source root holding this build's generated icon caches")
 args = parser.parse_args()
 app, out = args.app.resolve(), args.output.resolve()
 if not (app / "Contents/MacOS/Pi").is_file() or out == app or app in out.parents:
     parser.error("Provide a built Pi.app and a separate output directory")
+engine_out = args.engine_out.resolve() if args.engine_out else None
+engine_root = ROOT / "vendor/engine"
+host = ROOT
+if args.host_root and not engine_out:
+    parser.error("--host-root requires --engine-out")
+if engine_out:
+    engine_root = engine_out / "Cra.app/Contents/Frameworks"
+    if not (engine_out / "args.gn").is_file() or not (engine_root / "Cra Framework.framework").is_dir():
+        parser.error("--engine-out must contain args.gn and the built Cra.app framework")
+    if engine_out in out.parents or engine_out == out or engine_out in app.parents or app in engine_out.parents:
+        parser.error("Keep the reference Chromium build, Pi.app and reports separate")
 out.mkdir(parents=True, exist_ok=True)
 issues, reviews = [], []
 
@@ -54,6 +67,11 @@ def run(*cmd):
 
 inputs = ["resources", "scripts/fetch-engine.sh", "scripts/fetch-sparkle.sh", "scripts/build.sh",
           "LICENSE", "brand/arc-icons/LICENSE", "engine/chromium/patches/ungoogled/LICENSE", "Sources"]
+if engine_out:
+    icon_scripts = ["scripts/"+name for name in (
+        "build.sh", "compile-app-icon.sh", "layered-app-icons.sh", "make-layered-app-icons.py",
+        "compile-layered-app-icons.sh", "render-icon-as-macos.sh", "icon-without-macos27-features.py")]
+    inputs += ["scripts/build-chromium.sh", "engine/chromium/cra", *icon_scripts[1:]]
 if args.source_ref:
     ref = run("git", "rev-parse", "--verify", args.source_ref+"^{commit}")
     data = sp.check_output(["git", "archive", ref, "--", *inputs], cwd=ROOT)
@@ -110,10 +128,54 @@ version = re.search(r"ENGINE_VERSION:-([0-9.]+)", engine)[1]
 release = re.search(r"if \[ .* = (engine-[\d.-]+) \]", engine)[1]
 sv = re.search(r'SPARKLE_VERSION="([\d.]+)"', sparkle)[1]
 cpu = {"arm64":"arm64", "x86_64":"x64"}[run("lipo", "-archs", app / "Contents/MacOS/Pi")]
-pins = [
-    (f"cra_framework_{cpu}.tar.xz", release, re.search(cpu+r"\) expected=(\w{64})", engine)[1]),
-    (f"Sparkle-{sv}.tar.xz", sv, re.search(r"SPARKLE_SHA256:-([a-f0-9]{64})", sparkle)[1])
-]
+pins = [(f"Sparkle-{sv}.tar.xz", sv, re.search(r"SPARKLE_SHA256:-([a-f0-9]{64})", sparkle)[1])]
+if not engine_out:
+    pins.insert(0, (f"cra_framework_{cpu}.tar.xz", release, re.search(cpu+r"\) expected=(\w{64})", engine)[1]))
+else:
+    # A local build has no downloaded engine archive. Check the actual inputs
+    # and compare the linked framework with the one inside its Cra.app.
+    checkout = engine_out.parent.parent
+    tag = re.search(rb"CHROMIUM_TAG:-([0-9.]+)", source["scripts/build-chromium.sh"])[1].decode()
+    if not (checkout / ".git").exists() or not (checkout / "cra").is_dir():
+        parser.error("--engine-out must be inside the patched Chromium checkout at src/out/<target>")
+    head = run("git", "-C", checkout, "rev-parse", "--verify", "HEAD")
+    if tag != version or head != run("git", "-C", checkout, "rev-parse", "--verify", "refs/tags/"+tag+"^{commit}"):
+        issues.append("Chromium checkout does not match the pinned engine version")
+    gn = (engine_out / "args.gn").read_bytes()
+    if not re.search(r'^\s*target_cpu\s*=\s*"'+cpu+r'"\s*$', gn.decode(), re.M):
+        issues.append("Chromium output target CPU disagrees with Pi")
+    copied = {name: name[len("engine/chromium/cra/"):] for name in source if name.startswith("engine/chromium/cra/")}
+    for header in ("include/CraEngine.h", "CraContentBlocker.h", "CraSafeBrowsingUpdate.h"):
+        copied["Sources/CraEngine/"+header] = Path(header).name
+    rows = []
+    for name, leaf in sorted(copied.items()):
+        path = checkout / "cra" / leaf
+        actual = inspect(path)[1] if path.is_file() and checkout in path.resolve().parents and not path.is_symlink() else ""
+        if actual != sha(source[name]):
+            issues.append("Missing or different Chromium input: "+name)
+        rows.append((name, "src/cra/"+leaf, sha(source[name]), actual))
+    write("Chromium inputs", "Source|Checkout path|Expected SHA256|Checkout SHA256", rows)
+    linked = engine_out / "obj/chrome/chrome_framework_shared_library/Cra Framework"
+    built = engine_root / "Cra Framework.framework/Versions" / version / "Cra Framework"
+    if not all(p.is_file() and engine_out in p.resolve().parents for p in (linked, built)):
+        parser.error("Missing or external Chromium framework link output")
+    linked_digest = inspect(linked)[1]
+    if linked_digest != inspect(built)[1]:
+        issues.append("Cra.app does not contain the framework produced by the linker")
+    # pi-chromium.py builds the host in an isolated sibling directory.
+    # Use one coherent cache, never mix artifacts across Pi builds.
+    hosts = [p for p in checkout.parent.glob("host-*") if not p.is_symlink() and (p/"build/app-icon").is_dir()]
+    if args.host_root:
+        host = args.host_root.resolve()
+    elif len(hosts) > 1:
+        parser.error("More than one isolated Pi build exists. Select one with --host-root")
+    elif hosts:
+        host = hosts[0]
+    icon_files = sorted(p for p in source if p.startswith(("resources/AppIcon.icon/", "resources/AppIcon-Original.icon/", "resources/app-icons/")))
+    for name in icon_scripts + icon_files:
+        path = host / name
+        if not path.is_file() or host not in path.resolve().parents or inspect(path)[1] != sha(source[name]):
+            issues.append("Missing or different host icon input: "+name)
 archives = []
 for filename, revision, pin in pins:
     path = ROOT / "LocalDependencies" / filename
@@ -127,6 +189,20 @@ write("Pinned archives", "Local input|Revision|Pin|Local SHA256", archives)
 files, digests, bundles, links, privacy, natives, dependencies = [], {}, [], [], [], [], []
 arc = re.compile(r"(?i)(?:^|/)(?:Arc|The Browser Company)(?:$|[ ./])|company\.thebrowser\.")
 frameworks = {"Cra Framework.framework":"engine", "Sparkle.framework":"sparkle"}
+roots = {"engine": engine_root, "sparkle": ROOT / "vendor/sparkle"}
+
+
+def reference(short):
+    family = frameworks.get(short.split("/")[0], "unknown")
+    path = roots.get(family, ROOT / "vendor/unknown") / short
+    if engine_out and family == "engine":
+        if engine_out not in path.resolve().parents or not path.is_file():
+            issues.append("Missing or external Chromium output: "+short)
+            return None, "engine-out/Cra.app/Contents/Frameworks/"+short
+        return path, "engine-out/Cra.app/Contents/Frameworks/"+short
+    return path, str(path.relative_to(ROOT))
+
+
 for path in sorted(app.rglob("*")):
     name = str(path.relative_to(app))
     if path.is_symlink():
@@ -195,15 +271,19 @@ for name in natives:
     original = ""
     if name.startswith(F):
         short = name[len(F):]
-        original = ROOT / "vendor" / frameworks.get(short.split("/")[0], "unknown") / short
-        if original.is_file():
-            check = "UUID match" if ids and ids.issubset(uuids(original)) else "different"
+        binary, original = reference(short)
+        if binary is None:
+            check = "engine unavailable"
+        elif binary.is_file():
+            upstream = uuids(binary)
+            local = engine_out and short.startswith("Cra Framework.framework/")
+            match = ids == upstream if local else ids.issubset(upstream)
+            check = "UUID match" if ids and match else "different"
             if check == "different":
                 issues.append("Unexpected native UUID: "+name)
         else:
             reviews.append("Missing vendor binary: "+name)
             check = "vendor unavailable"
-        original = str(original.relative_to(ROOT))
     native_rows.append((name, "; ".join(sorted(ids)), original, check))
 write("Native identities", "Binary|UUIDs|Upstream cache|Check", native_rows)
 
@@ -259,11 +339,12 @@ for path, owner, kind, _, digest in files:
         result = "vendor"
         if path.endswith(("Info.plist", "CodeResources")):
             continue
-        label = "vendor/"+frameworks[owner]+"/"+path[len(F):]
-        original = ROOT / label
+        original, label = reference(path[len(F):])
         if path.endswith("/Resources/app.icns") and frameworks[owner] == "engine":
             label = R+"AppIcon.icns"
             origin = digests.get(label, "missing")
+        elif original is None:
+            origin, result = "", "engine unavailable"
         elif original.is_file():
             origin = inspect(original)[1]
         else:
@@ -272,20 +353,26 @@ for path, owner, kind, _, digest in files:
             reviews.append("Check vendored file "+label)
     else:
         continue
-    if not args.source_ref and result == "generated" and not origin:
+    if (not args.source_ref or engine_out) and result == "generated" and not origin:
         candidates = []
         if label == "scripts/compile-app-icon.sh":
-            candidates = [ROOT / "build/app-icon" / Path(relative).name]
+            candidates = [host / "build/app-icon" / Path(relative).name]
         elif label == "scripts/layered-app-icons.sh":
-            candidates = sorted((ROOT / "build/layered-app-icons").glob("*/"+relative[len("app-icons/"):]))
+            candidates = sorted((host / "build/layered-app-icons").glob("*/"+relative[len("app-icons/"):]))
         elif label == "development copy marker":
-            candidates = [ROOT / ("vendor/engine/.cra-source" if relative == ".engine-source" else "vendor/sparkle/VERSION")]
+            candidates = [engine_root / ".cra-source" if relative == ".engine-source" else ROOT / "vendor/sparkle/VERSION"]
         for candidate in candidates:
             if candidate.is_file():
-                label = str(candidate.relative_to(ROOT))
+                base = host if host in candidate.parents else ROOT
+                if engine_out and base not in candidate.resolve().parents:
+                    issues.append("External generated asset: "+relative)
+                    continue
+                label = ("host/" if base != ROOT else "") + str(candidate.relative_to(base))
                 origin = inspect(candidate)[1]
                 if digest == origin:
                     break
+        if engine_out and not origin:
+            issues.append("No generated reference found for "+relative)
     if origin:
         result = "match" if origin == digest else "different"
         if result == "different":
@@ -336,6 +423,15 @@ summary = {
     "privacy_manifests":sum(f[0].endswith(".xcprivacy") for f in files),
     "discrepancies":issues, "review":reviews
 }
+if engine_out:
+    identity = sorted(uuids(built))
+    packaged = app / F / built.relative_to(engine_root)
+    if len(identity) != 1 or not packaged.is_file() or identity != sorted(uuids(packaged)):
+        issues.append("Pi is missing the selected native Chromium framework or its UUID differs")
+    summary["chromium_build"] = {
+        "tag": tag, "commit": head, "args_gn_sha256": sha(gn), "copied_inputs": len(copied),
+        "linked_sha256": linked_digest, "uuids": identity, "icon_cache": host.name+"/build",
+    }
 report = json.dumps(summary, indent=2)
 (out/"summary.json").write_text(report+"\n")
 print(report)

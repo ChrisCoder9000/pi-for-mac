@@ -68,6 +68,35 @@ class BuildGate(unittest.TestCase):
     def free_space(self, amount):
         return shutil.disk_usage(self.root)._replace(free=amount)
 
+    def test_updating_the_pin_preserves_the_previous_checkout(self):
+        root, depot, git = self.make_partial_source()
+        git('tag', builder.PIN)
+        (root / '.cra-tag').write_text(builder.PIN)
+        # A second local commit represents a candidate tag, not a network build.
+        candidate = '999.0.0.1'
+        git('commit', '--allow-empty', '-qm', 'candidate')
+        git('tag', candidate)
+        git('checkout', '-q', '--detach', builder.PIN)
+        with patch.object(shutil, 'disk_usage', return_value=self.free_space(65 * 10**9)), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertTrue(builder.preflight(root, depot))
+            second = self.root / 'candidate'
+            shutil.copytree(root, second)
+            with patch.object(builder, 'PIN', candidate):
+                with self.assertRaisesRegex(SystemExit, 'for this tag'):
+                    builder.preflight(root, depot)
+                (second / builder.MARKER).write_text(candidate)
+                self.assertFalse(builder.preflight(second, depot))
+                with self.assertRaisesRegex(SystemExit, 'HEAD'):
+                    builder.require_pinned_source(second / 'src')
+                subprocess.run(['git', '-c', 'core.hooksPath=/dev/null', 'checkout', '-q', '--detach', candidate],
+                               cwd=second / 'src', check=True)
+                (second / '.cra-tag').write_text(candidate)
+                self.assertTrue(builder.preflight(second, depot))
+                builder.require_pinned_source(second / 'src')
+            self.assertTrue(builder.preflight(root, depot))
+            builder.require_pinned_source(root / 'src')
+
     def test_partial_source_resumes_only_after_completed_git_fetch(self):
         root, depot, git = self.make_partial_source()
         incoming = root / 'src/.git/objects/pack/tmp_pack_example'
@@ -175,11 +204,14 @@ class BuildGate(unittest.TestCase):
                 patch.object(builder, 'engine_id', return_value='same'), \
                 patch.object(subprocess, 'run') as invoked, contextlib.redirect_stdout(io.StringIO()):
             builder.verify(self.root, app)
-        signature, transport = invoked.call_args_list
+        signature, transport, downloads = invoked.call_args_list
         self.assertEqual(signature.args[0], ['codesign', '--verify', '--deep', '--strict', app])
         self.assertEqual(transport.kwargs['env']['CRA_APP'], str(app))
         self.assertEqual(transport.args[0][2:], [builder.REPO / 'Tests/PiAcceptance/pi20-live/transport.py'])
         self.assertTrue(transport.kwargs['check'])
+        self.assertEqual(downloads.kwargs['env']['CRA_APP'], str(app))
+        self.assertEqual(downloads.args[0][2:], [builder.REPO / 'Tests/PiAcceptance/pi21-download-live/run.py'])
+        self.assertTrue(downloads.kwargs['check'])
 
     def test_invalid_host_parallelism(self):
         with patch.dict(os.environ, CRA_SWIFT_JOBS='-j 20'), self.assertRaises(SystemExit):

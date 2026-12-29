@@ -2,7 +2,9 @@
 
 Pi is a local Apple silicon preview built from [Cra at 6c76d27](https://github.com/crabrowser/cra/tree/6c76d270a79b4d0a13b118da8dc6ccfd3f9de170), with changes in this tree. The original upstream README, [MIT license](LICENSE), notices, tests and engineering notes are included. Cra’s distribution and installation instructions describe a different build.
 
-See the [Preview 17 development notes](docs/pi/PREVIEW-17.md) for the current changes and targeted checks.
+Preview 21 has two engine choices. The [Chromium source build](engine/chromium/Pi.md) is the path for authenticated Live Folders, Gmail previews and independent controls for downloads with matching IDs in different profiles. The standard wrapper below still uses the upstream binary. On that binary Pi pauses authenticated refresh and retains the previous results. The Chromium version string alone cannot distinguish the two implementations.
+
+The [Preview 17 notes](docs/pi/PREVIEW-17.md) describe the earlier release.
 
 ## Build the app
 

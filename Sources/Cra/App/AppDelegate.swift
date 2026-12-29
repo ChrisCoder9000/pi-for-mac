@@ -1506,6 +1506,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         // Little Windows are not in the sidebar; keep their pages in the Library.
         for w in littleWindows { w.archivePage() }
         for w in mainWindows { w.saveFrameNow() }
+        DownloadHistory.shared.flush()
         store.saveAll()
         PageWatchService.shared.flush()
         // Each page's back and forward list, scroll positions included, as it is now (PageHistory,
@@ -1553,6 +1554,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         memoryPressureSource = nil
         MCPServer.shared.stop()
         MCPServer.shared.flushSaves()
+        DownloadHistory.shared.flush()
         store.saveAll()
         PageHistoryStore.shared.flushAll()
         PageWatchService.shared.flush()
@@ -1562,6 +1564,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     func prepareForUpdateRelaunch() {
         isRelaunching = true
         for w in mainWindows { w.saveFrameNow() }
+        DownloadHistory.shared.flush()
         store.saveAll()
         PageHistoryStore.shared.flushAll()
         PageWatchService.shared.flush()

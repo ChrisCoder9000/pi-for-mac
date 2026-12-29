@@ -41,12 +41,28 @@ On a busy Mac, set `CRA_CHROMIUM_JOBS=5` in the environment to limit simultaneou
 
 ### Verifying the result
 
-The final gate checks for the engine selector, compares the framework UUID with the compiled output, verifies the app signature and runs the full loopback transport test in a disposable profile. A redirect to `/login` must reach the caller as an empty HTTP 302 response without a request to that path. The lifecycle-only option skips this assertion and does not qualify as a rebuild check.
+The final gate checks for the engine selector, compares the framework UUID with the compiled output, verifies the app signature and runs the full loopback transport test in a disposable profile. A redirect to `/login` must reach the caller as an empty HTTP 302 response without a request to that path. The lifecycle-only option skips this assertion and does not qualify as a rebuild check. The same gate checks equal Chromium download IDs in separate profiles. It covers successful transfers, cancellation in both profile orders, immediate quit and readback of file contents, owners and database rows.
 
 To repeat verification, use the actual path printed during the build.
 
 ```sh
 python3 -uIBS scripts/pi-chromium.py verify --root "$HOME/pi-chromium.noindex" --app "$PI_APP"
 ```
+
+## Maintaining the pinned engine
+
+The Pi release maintainer owns the engine check before each preview and when a new desktop Chromium update appears. Record the date, release channel, candidate revision and decision in the release notes. The local checkout does not schedule an automatic check.
+
+1. Run `bash scripts/check-engine-update.sh --check` with network access. Review the upstream release notes and compare the affected branches with Pi’s patch series. If the check fails or an upstream source is unavailable, record that uncertainty and investigate before distributing the build. A higher version alone does not demonstrate coverage.
+2. Keep the last working checkout intact. Evaluate the new reference in a separate branch and set a new, empty `--root`. Update the tag in `scripts/build-chromium.sh`, review the local layer and replay the patch series. Check API changes in redirects, profiles and download observers. Update the version, release and both architecture digests in `scripts/fetch-engine.sh` only from corresponding verified artifacts. Check both pins before declaring a replacement build ready.
+3. Run the offline tests below. The first uses archived release data. The second uses local Git tags to rehearse a pin change. Neither contacts a live release service or compiles a successor revision.
+
+   ```sh
+   python3 -IBS Tests/test_engine_security.py
+   python3 -IBS scripts/test-pi-chromium.py
+   ```
+
+4. Run preflight and rebuild with the new root and the intended depot tools. Save the tag, source commit, patch set, GN arguments, framework UUID and full verification log. Compare the candidate bundle to the same build with the [local component audit](../../Tests/PiAcceptance/pi18-components/README.md). Exercise the browser fixtures with fresh profiles and a disposable copy of a previous test profile before changing the distribution channel.
+5. On a regression, hold the candidate and keep the previous checkout and signed artifacts available. Reproduce in a temporary profile. Review any data format changes before testing a return to the previous engine. Avoid opening a migrated personal profile with an older engine.
 
 The [pinned SimpleURLLoader contract](https://github.com/chromium/chromium/blob/159.0.8154.113/services/network/public/cpp/simple_url_loader.h#L156-L165) permits the callback to dispose of the loader. Its [redirect implementation](https://github.com/chromium/chromium/blob/159.0.8154.113/services/network/public/cpp/simple_url_loader.cc#L2064-L2078) checks the loader lifetime before following another hop. The Swift host decides separately whether a destination has approval.

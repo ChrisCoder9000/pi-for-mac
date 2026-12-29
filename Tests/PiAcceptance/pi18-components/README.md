@@ -11,6 +11,19 @@ Use a fresh output directory for each build. The first command compares the pack
 
 The command returns 1 for discrepancies. A zero status still requires reviewing the `review` entries. The binary and asset reports document the evidence available locally. They cannot establish rights or inspect a vendor’s entire build process.
 
+## Independently built Chromium
+
+For a Pi app built with `CRA_ENGINE_OUT`, pass the same GN output directory.
+
+```sh
+python3 Tests/PiAcceptance/pi18-components/audit.py "$PI_APP" /tmp/pi-components-local \
+  --engine-out "$HOME/pi-chromium.noindex/src/out/Cra_arm64"
+```
+
+This mode checks the pinned Chromium tag and target CPU, records the GN arguments digest, compares Pi’s copied bridge inputs with the patched checkout and verifies that the linker output and the framework in Cra.app are byte-identical. It compares all packaged Chromium native UUIDs and resource digests against that build, accounting for Pi’s helper icons and signing. Missing Chromium references fail the check. Sparkle retains its vendor and archive checks. Without `--engine-out`, both frameworks use the original vendor checks.
+
+The script selects the single isolated `host-*/build` icon cache beside the Chromium checkout when present. For multiple builds, pass `--host-root /path/to/host-xxxxxxxx` to select the Pi source tree that produced the icons. The audit checks the icon scripts, source artwork and generated files. For an in-place host build, use `--host-root "$PWD"`. The recorded hashes describe local inputs and outputs, without claiming a reproducible build.
+
 ## What the reports cover
 
 | Package area | Source and attribution evidence |

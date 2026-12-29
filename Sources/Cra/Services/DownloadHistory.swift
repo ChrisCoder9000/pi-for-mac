@@ -95,6 +95,10 @@ final class DownloadHistory {
         entries = file.load(or: { [] })
     }
 
+    /// Finish any pending list change before quitting, including an immediate
+    /// quit after a download. The queued snapshot already omits private rows.
+    func flush() { file.flush() }
+
     private(set) var live: [Live] = []
 
     // A second profile's save sheet can block (or unblock) an existing

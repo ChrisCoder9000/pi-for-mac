@@ -149,7 +149,11 @@ def verify(root, app):
     # disposable profile. Always run the full redirect case on the raw bridge.
     subprocess.run([sys.executable, '-uIBS', REPO / 'Tests/PiAcceptance/pi20-live/transport.py'],
                    env={**os.environ, 'CRA_APP': str(app)}, check=True)
-    print(f'PASS linked framework and restricted session redirects in {app}')
+    # Chromium reuses numeric download IDs across profiles. Verify both
+    # bridge targeting and the saved ownership list after an immediate quit.
+    subprocess.run([sys.executable, '-uIBS', REPO / 'Tests/PiAcceptance/pi21-download-live/run.py'],
+                   env={**os.environ, 'CRA_APP': str(app)}, check=True)
+    print(f'PASS linked framework, restricted session redirects and download ownership in {app}')
 
 
 def check_space(root):
