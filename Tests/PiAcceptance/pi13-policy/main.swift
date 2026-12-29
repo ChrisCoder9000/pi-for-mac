@@ -109,12 +109,16 @@ expect(PiUpdatePolicy.notes(limit + " ") == nil, "enforce byte limit before trim
 
 // The release checker inspects the actual plist and copied changelog, without launching a bundle.
 let notes = try Data(contentsOf: URL(fileURLWithPath: "resources/PiChangelog.txt"))
-func validatePlist(_ overrides: [String: Any] = [:], changelog: Data = notes) throws -> Bool {
+let catalog = try Data(contentsOf: URL(fileURLWithPath: "resources/PiModels.json"))
+func validatePlist(_ overrides: [String: Any] = [:], changelog: Data = notes, models: Data? = catalog) throws -> Bool {
     let dir = URL(fileURLWithPath: fixturePath + "/Contents")
     let plist = dir.appendingPathComponent("Info.plist")
     try PropertyListSerialization.data(fromPropertyList: release.merging(overrides) { _, new in new },
                                        format: .xml, options: 0).write(to: plist)
     try changelog.write(to: dir.appendingPathComponent("Resources/PiChangelog.txt"))
+    let modelURL = dir.appendingPathComponent("Resources/PiModels.json")
+    if let models { try models.write(to: modelURL) }
+    else if FileManager.default.fileExists(atPath: modelURL.path) { try FileManager.default.removeItem(at: modelURL) }
     let task = Process()
     task.executableURL = URL(fileURLWithPath: "/bin/bash")
     task.arguments = ["scripts/test-pi-isolation.sh", plist.path]
@@ -134,4 +138,6 @@ for (field, value) in [
     expect(try !validatePlist([field: value]), "invalid built plist \(field)")
 }
 expect(try !validatePlist(changelog: Data("changed".utf8)), "mismatched release notes")
+expect(try !validatePlist(models: nil), "missing model catalog")
+expect(try !validatePlist(models: Data("{}".utf8)), "mismatched model catalog")
 print("PASS — \(checks) update policy, fixture isolation, changelog and release checks")

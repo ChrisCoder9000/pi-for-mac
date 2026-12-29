@@ -28,6 +28,15 @@ export CRA_BUILD="$(date +%Y%m%d%H%M)"
 python3 scripts/notarize-pi.py "$CRA_BUILD"
 ```
 
+For the Preview 21 release, use the [verified source build](../../engine/chromium/Pi.md) in place of the vendor binary. The standard wrapper clears `CRA_ENGINE_OUT`. With the same identity and build number, replace the wrapper invocation above with these commands in a clean shell.
+
+```sh
+export CRA_ENGINE_OUT="$HOME/pi-chromium.noindex/src/out/Cra_arm64"
+export CRA_ARCH=arm64 CRA_BUNDLE_ID=local.pi.desktop CRA_VERSION=0.1.0-pi.21
+CRA_SIGN_IDENTITY="$PI_DEVELOPER_ID_SHA1" scripts/build.sh release
+scripts/verify-pi-developer-id.sh "build/pi-developer-id/$CRA_BUILD/Pi.app"
+```
+
 The build lives under `build/pi-developer-id/<build>/`. Existing builds are protected from accidental replacement. The verifier checks the Pi identifier and update settings, the preview storage marker, and each binary's architecture, Developer ID signature, secure timestamp, hardened runtime and entitlements. The second command prepares the submission ZIP and compares its contents with the signed app. It makes no submission.
 
 ## Submit to Apple

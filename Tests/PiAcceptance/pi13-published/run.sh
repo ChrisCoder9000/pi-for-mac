@@ -20,6 +20,7 @@ xcrun swiftc -swift-version 5 Tests/UpdateFeedCheck.swift -F vendor/sparkle -fra
 # Keep the first Sparkle client (Preview 13) and also exercise the immediately
 # preceding preview once those are distinct.
 modes=(current older)
+if [[ "$version" = "0.1.0-pi.21" ]]; then modes+=(published17); fi
 if (( 10#${version##*.} > 14 )); then modes+=(previous); fi
 for mode in "${modes[@]}"; do
     stub="$tmp/$mode.app"
@@ -34,7 +35,10 @@ data.update(CFBundleIdentifier="local.pi.feedtest."+uuid.uuid4().hex, SUEnableAu
 if mode!="current":
     prefix, preview = data["CFBundleShortVersionString"].rsplit(".", 1)
     client = "0.1.0-pi.13" if mode=="older" else f"{prefix}.{int(preview)-1}"
-    data.update(CFBundleVersion=str(int(data["CFBundleVersion"])-1), CFBundleShortVersionString=client)
+    if mode == "published17":
+        data.update(CFBundleVersion="202612261953", CFBundleShortVersionString="0.1.0-pi.17")
+    else:
+        data.update(CFBundleVersion=str(int(data["CFBundleVersion"])-1), CFBundleShortVersionString=client)
 Path(dst,"Contents","Info.plist").write_bytes(plistlib.dumps(data))
 PY
     actual=$(HOME="$tmp/home" CFFIXED_USER_HOME="$tmp/home" "$tmp/feedcheck" "$stub")

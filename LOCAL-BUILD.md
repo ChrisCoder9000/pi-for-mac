@@ -217,9 +217,9 @@ The optional renderer recovery test uses a disposable home and a local loopback 
 
 The local browser harness now always provides a per-process named board, and it refuses to start any pi-copy scenario whose own named board is missing. Avoid running ad hoc clipboard scenarios outside the test harness.
 
-## Preview 17 and future Pi releases
+## Preview 21 and future Pi releases
 
-Read [Preview 17](docs/pi/PREVIEW-17.md) for the installation and update flow. Update resources/PiChangelog.txt with one plain-text change per line. Set the preview version in build-local.sh and use an increasing numeric build number. The default comes from the build time. Run the updater suites on a Mac with a graphical login.
+Read [Preview 21](docs/pi/PREVIEW-21.md) for the installation and update flow. Update resources/PiChangelog.txt with one plain-text change per line. Set the preview version in build-local.sh and use an increasing numeric build number. The default comes from the build time. Run the updater suites on a Mac with a graphical login.
 
 ```sh
 bash build-local.sh
@@ -249,9 +249,9 @@ This checks the notarization record, verifies the app and DMG tickets, and copie
 
 1. Publish the DMG, ZIP, SHA256SUMS.txt and arm64.xml as a GitHub prerelease at the corresponding source commit, tagged v followed by the version. Verify the public downloads against the local hashes.
 2. Serve the signed arm64.xml unchanged at https://pi-browser.chrisss.me/updates/arm64.xml. Publish the feed only after the referenced ZIP is accessible. Keep the ZIP available while its feed is in use.
-3. Run `bash Tests/PiAcceptance/pi13-published/run.sh "$out/arm64.xml" "$app"`. This read-only check compares the remote feed byte for byte and uses Sparkle with disposable bundle IDs. The Preview 13 and 16 probes must find Preview 17. The current build must receive no offer.
+3. Run `bash Tests/PiAcceptance/pi13-published/run.sh "$out/arm64.xml" "$app"`. This read-only check compares the remote feed byte for byte and uses Sparkle with disposable bundle IDs. The Preview 13, 17 and 20 probes must find Preview 21. The current build must receive no offer.
 
-Preview 17 is an untagged Sparkle item, available to both update channels. For a future Experimental release, supply the existing signed feed to scripts/pi-appcast.py via `--experimental-with-preview path/to/previous/arm64.xml`. Use a separate output directory. The generator verifies the existing signature, requires an older untagged item and includes that item alongside the new tagged build. Publish the new feed only after both URLs have been verified and the new checksums generated. Do not publish an experimental-only feed. Use a larger build number for the next Preview.
+Preview 21 is an untagged Sparkle item, available to both update channels. For a future Experimental release, supply the existing signed feed to scripts/pi-appcast.py via `--experimental-with-preview path/to/previous/arm64.xml`. Use a separate output directory. The generator verifies the existing signature, requires an older untagged item and includes that item alongside the new tagged build. Publish the new feed only after both URLs have been verified and the new checksums generated. Do not publish an experimental-only feed. Use a larger build number for the next Preview.
 
 The static text viewer in site/view is served at /view/ on the Pi site. It uses the website’s existing fonts and artwork. See [Preview 14](docs/pi/PREVIEW-14.md) for the link format and test limits.
 

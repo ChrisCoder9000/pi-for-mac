@@ -466,7 +466,7 @@ def main():
     parser.add_argument('--case', choices=[*CASES, *CHANNEL_CASES, 'all'], default='auto')
     parser.add_argument('--prepare-only', action='store_true', help='build and verify temporary bundles without launching')
     args = parser.parse_args()
-    base = ROOT / 'build/Pi.app'
+    base = Path(os.environ.get('CRA_APP', ROOT / 'build/Pi.app'))
     require(not base.is_symlink() and base.resolve().is_relative_to(ROOT), 'Expected a local build')
     base_info = plistlib.loads((base / PLIST).read_bytes())
     require(base_info['CFBundleIdentifier'] == 'local.pi.desktop' and base_info['CFBundleExecutable'] == 'Pi',
