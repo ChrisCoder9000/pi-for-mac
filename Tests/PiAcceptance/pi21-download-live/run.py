@@ -22,7 +22,8 @@ HERE = Path(__file__).resolve().parent
 SIDEBAR = HERE.parents[1] / "Fixtures/TwoProfiles/sidebar.json"
 BLOCK = 65536
 PROGRESS = "65.5/262.1 KB"
-CASES = {"both": (False, False), "cancel": (False, True), "cancel-reverse": (True, True)}
+CASES = ("both", "cancel", "cancel-reverse", "shared-folder")
+EXISTING = b"previously saved report"
 
 
 class Fixture(BaseHTTPRequestHandler):
@@ -81,7 +82,7 @@ def fixture_only(server):
         conn.close()
 
 
-def seed(base, reverse):
+def seed(base, reverse, shared=False):
     store = base / "profile"
     store.mkdir()
     sidebar = SIDEBAR.read_bytes()
@@ -93,10 +94,15 @@ def seed(base, reverse):
     for code, space in zip("AB", spaces[::-1] if reverse else spaces):
         key = space.get("profileID", "Default")
         owner = "Default" if key == "Default" else "Profile " + key
-        folder = base / "files" / owner
-        folder.mkdir(parents=True)
+        folder = base / "files" / ("shared" if shared else owner)
+        folder.mkdir(parents=True, exist_ok=shared)
+        if shared and code == "A":
+            (folder / "report.bin").write_bytes(EXISTING)
         locations[key] = {"folder": str(folder), "askWhereToSave": False}
-        assignments[code] = (space["id"], owner, folder / "report.bin")
+        # A is already in progress when B starts. Both must avoid the
+        # existing file and B must also avoid A's reserved destination.
+        name = f"report ({1 if code == 'A' else 2}).bin" if shared else "report.bin"
+        assignments[code] = (space["id"], owner, folder / name)
     settings = dict(hasSeenImportPrompt=True, toolbarDefaultMigrated=True, showToolbar=False,
                     autoArchiveEnabled=False, searchSuggestions=False, downloadLocations=locations)
     (store / "settings.json").write_text(json.dumps(settings))
@@ -128,15 +134,20 @@ def check_disk(base, store, assignments, origin, cancel):
             expected[str(path)] = owner
     assert ids[0] == ids[1] and len(guids) == 2, f"Expected two distinct items with the same raw ID, got {ids}"
     actual = {str(p) for p in (base / "files").rglob("*") if p.is_file()}
-    assert actual == set(expected), actual
+    expected_files = set(expected)
+    if assignments["A"][2].parent == assignments["B"][2].parent:
+        original = base / "files/shared/report.bin"
+        assert original.read_bytes() == EXISTING
+        expected_files.add(str(original))
+    assert actual == expected_files, actual
     assert not list((base / "home/Downloads").iterdir()), "unexpected default download"
     saved = json.loads((store / "downloads.json").read_text())
     assert len(saved) == len(expected) and {i["path"]: i["profile"] for i in saved} == expected, saved
     return ids[0]
 
 
-def browser(base, server, session, reverse):
-    store, assignments = seed(base, reverse)
+def browser(base, server, session, case):
+    store, assignments = seed(base, case == "cancel-reverse", case == "shared-folder")
     origin = f"http://127.0.0.1:{server.server_port}"
     commands, log = base / "commands", base / "session.log"
     commands.touch()
@@ -235,7 +246,7 @@ def main():
         assert session["app"].name == "Pi.app" and "Applications" not in session["app"].parts
     cases = [args.case] if args.case else CASES
     for case in (["fixture"] if args.fixture_only else cases):
-        reverse, cancel = CASES.get(case, (False, False))
+        cancel = case in ("cancel", "cancel-reverse")
         with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server:
             server.requests, server.errors, server.cancel = [], [], cancel
             server.gates = {k: threading.Event() for k in "AB"}
@@ -245,10 +256,10 @@ def main():
                 with tempfile.TemporaryDirectory(dir="/tmp", prefix="pi-b10.") as tmp:
                     base = Path(tmp).resolve()
                     if args.fixture_only:
-                        seed(base, reverse)
+                        seed(base, False)
                         fixture_only(server)
                     else:
-                        raw = browser(base, server, session, reverse)
+                        raw = browser(base, server, session, case)
                 assert server.requests == ["A", "B"] and not server.errors, (server.requests, server.errors)
             finally:
                 for gate in server.gates.values():

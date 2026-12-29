@@ -6,7 +6,7 @@ Use the isolated ad hoc Pi.app from the Chromium rebuild. The browser test requi
 CRA_APP="$PI_APP" python3 -IBS Tests/PiAcceptance/pi21-download-live/run.py
 ```
 
-The default run checks two successful transfers, cancellation of the second transfer and cancellation with the profiles in reverse order. Add `--case both`, `--case cancel` or `--case cancel-reverse` to run a single case.
+The default run checks two successful transfers, cancellation of the second transfer, cancellation with the profiles in reverse order and two downloads in a shared folder. Add `--case both`, `--case cancel`, `--case cancel-reverse` or `--case shared-folder` to run a single case. The shared folder starts with an existing report. Both downloads must pick distinct numbered filenames without changing that file.
 
 The test quits as soon as the terminal rows appear. Keep that timing so a pending download list write lost at shutdown fails the test. The complete run is also part of `scripts/pi-chromium.py verify`.
 
